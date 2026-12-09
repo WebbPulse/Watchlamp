@@ -146,6 +146,24 @@ jobs:
       - name: Check formatting
         run: terraform fmt -check -recursive -diff infra
 
+  edge-functions:
+    name: CloudFront Functions
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the CloudFront Function tests
+        working-directory: infra/functions
+        run: node --test
+
   e2e-local:
     name: E2E on a local stack
     needs: changes
@@ -208,7 +226,7 @@ jobs:
     name: all-checks-passed
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, backend, dashboard, status-page, infra, e2e-local, workflow-lint, dependency-pins]
+    needs: [changes, backend, dashboard, status-page, infra, edge-functions, e2e-local, workflow-lint, dependency-pins]
     if: always()
     steps:
       - name: Fail unless every upstream job succeeded or was skipped

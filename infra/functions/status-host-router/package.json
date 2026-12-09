@@ -1,0 +1,9 @@
+{
+  "name": "status-host-router",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

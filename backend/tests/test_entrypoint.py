@@ -6,7 +6,7 @@ from app.lambda_api import API, build
 
 
 def test_entrypoint_builds_every_route() -> None:
-    """The deployed build carries the root, health, monitor, incident and maintenance routes."""
+    """The deployed build carries the root, health, monitor, incident, maintenance and status page routes."""
     paths = set(build().openapi()["paths"])
 
     assert paths == {
@@ -19,6 +19,8 @@ def test_entrypoint_builds_every_route() -> None:
         "/v1/incidents/{incident_id}/updates",
         "/v1/maintenance",
         "/v1/maintenance/{maintenance_id}",
+        "/v1/status-pages",
+        "/v1/status-pages/{page_id}",
     }
 
 
