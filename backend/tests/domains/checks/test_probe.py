@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ssl
+import time
 from dataclasses import dataclass, field
 from ipaddress import ip_address
 from typing import TYPE_CHECKING
@@ -668,6 +669,69 @@ async def test_shard_applies_each_checks_timeout() -> None:
     results = await probe.run_shard(configs)
     assert [result.outcome for result in results] == ["down", "up", "up"]
     assert results[0].error_kind == "timeout"
+
+
+async def slow_on_slow_paths(request: httpx.Request) -> httpx.Response:
+    """Hang on paths starting /slow, answer 200 elsewhere.
+
+    Args:
+        request: The request.
+
+    Returns:
+        A 200 response.
+    """
+    if request.url.path.startswith("/slow"):
+        await asyncio.sleep(5)
+    return httpx.Response(200)
+
+
+async def test_shard_budget_cancels_stragglers_and_keeps_finished_checks_in_order() -> None:
+    """When the shard budget ends, running checks time out and finished ones keep their results, in input order."""
+    probe, _, _ = prober(slow_on_slow_paths)
+    paths = ["/fast-0", "/slow-1", "/fast-2", "/slow-3"]
+    configs = [make_config(url=f"https://example.com{path}") for path in paths]
+    started = time.perf_counter()
+    results = await probe.run_shard(configs, budget_s=0.1)
+    assert time.perf_counter() - started < 1
+    assert [result.final_url for result in results] == [f"https://example.com{path}" for path in paths]
+    assert [result.outcome for result in results] == ["up", "down", "up", "down"]
+    assert [result.error_kind for result in results] == [None, "timeout", None, "timeout"]
+    assert [result.status_code for result in results] == [200, None, 200, None]
+    assert all(result.region == REGION for result in results)
+    assert results[1].error_detail == "cancelled when the shard's 0.1 s budget ran out"
+    assert results[1].latency_ms >= 100
+
+
+async def test_shard_budget_times_out_checks_still_waiting_for_a_slot() -> None:
+    """A check that never got a concurrency slot before the budget ended is reported as a timeout."""
+    probe, factory, _ = prober(slow_on_slow_paths)
+    configs = [make_config(url="https://example.com/slow"), make_config(url="https://example.com/fast")]
+    results = await probe.run_shard(configs, concurrency=1, budget_s=0.05)
+    assert [result.outcome for result in results] == ["down", "down"]
+    assert [result.error_kind for result in results] == ["timeout", "timeout"]
+    assert results[1].final_url == "https://example.com/fast"
+    assert results[1].error_detail == "not started before the shard's 0.05 s budget ran out"
+    assert [str(request.url) for request in factory.requests] == ["https://example.com/slow"]
+
+
+async def test_shard_within_budget_returns_every_real_result() -> None:
+    """A shard that finishes inside its budget returns every check's own result."""
+    probe, _, _ = prober(ok)
+    results = await probe.run_shard([make_config()] * 3, budget_s=5)
+    assert [result.outcome for result in results] == ["up", "up", "up"]
+
+
+async def test_empty_shard_returns_no_results() -> None:
+    """An empty shard returns an empty list."""
+    probe, _, _ = prober(ok)
+    assert await probe.run_shard([]) == []
+
+
+async def test_shard_budget_must_be_positive() -> None:
+    """A zero or negative budget is refused."""
+    probe, _, _ = prober(ok)
+    with pytest.raises(ValueError, match="budget_s"):
+        await probe.run_shard([make_config()], budget_s=0)
 
 
 async def test_shard_of_fifty_is_allowed_and_fifty_one_is_not() -> None:
