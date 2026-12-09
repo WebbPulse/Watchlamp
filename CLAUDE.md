@@ -105,8 +105,9 @@ Follows the global delivery pipeline. Repo-specific facts:
 - State lives on the WebbPulse Terraform control plane, workspaces
   `Watchlamp-staging` and `Watchlamp-production`, working directory `infra/`,
   declared in WebbPulse-Platform. There is no `cloud` or `backend` block: the
-  workspaces are VCS-driven. `env/<environment>.tfvars` carries per-environment
-  values.
+  workspaces are VCS-driven. Each workspace passes `env/<environment>.tfvars`
+  (environment, account, region, domain); the plan fails if the run role
+  resolves to a different account than `aws_account_id`.
 - DNS: production owns the `watchlamp.dev` apex zone (`Z01462541UQK6J7SFITT6`,
   created by the Route 53 Registrar), adopted by a production-only `import`
   block in `route53.tf`. Staging declares `parent_route53_zone_id` for the
@@ -119,6 +120,9 @@ Follows the global delivery pipeline. Repo-specific facts:
   then runs `update-function-code --publish`, moves `live` and smokes
   `GET /health`. Rollback is `update-alias live` to the previous version.
 - `deploy-frontend.yml` deploys both SPAs through `spa-deploy.yml@v3`.
+- Until `CI_AWS_ROLE_ARN` is set, `ci.yml` skips every job that needs AWS
+  or CodeArtifact (backend, both frontends, e2e local) and `all-checks-passed`
+  counts the skips as success.
 - `e2e.yml` runs on completion of either deploy through `workflow_run`, so the
   workflows keep the names `Deploy Backend` and `Deploy Frontend`.
 
@@ -126,7 +130,7 @@ Follows the global delivery pipeline. Repo-specific facts:
 
 | Variable | From |
 |---|---|
-| `AWS_DEPLOY_ROLE_ARN` | output `github_actions_deploy_role_arn` |
+| `AWS_DEPLOY_ROLE_ARN` | output `github_actions_role_arn` |
 | `CI_AWS_ROLE_ARN` | output `github_actions_ci_role_arn` (also needed at repo scope for PR CI) |
 | `CODEARTIFACT_DOMAIN_OWNER` | `432410731887` |
 | `LAMBDA_ARTIFACT_BUCKET` | `webbpulse-lambda-artifacts-<account>-us-west-2` |

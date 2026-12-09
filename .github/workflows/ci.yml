@@ -48,7 +48,7 @@ jobs:
   backend:
     name: Backend
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.backend == 'true' && vars.CI_AWS_ROLE_ARN != ''
     permissions:
       contents: read
       id-token: write
@@ -76,7 +76,7 @@ jobs:
   dashboard:
     name: Dashboard
     needs: changes
-    if: needs.changes.outputs.dashboard == 'true'
+    if: needs.changes.outputs.dashboard == 'true' && vars.CI_AWS_ROLE_ARN != ''
     permissions:
       id-token: write
       contents: read
@@ -101,7 +101,7 @@ jobs:
   status-page:
     name: Status page
     needs: changes
-    if: needs.changes.outputs.status-page == 'true'
+    if: needs.changes.outputs.status-page == 'true' && vars.CI_AWS_ROLE_ARN != ''
     permissions:
       id-token: write
       contents: read
@@ -149,7 +149,7 @@ jobs:
   e2e-local:
     name: E2E on a local stack
     needs: changes
-    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.dashboard == 'true'
+    if: (needs.changes.outputs.backend == 'true' || needs.changes.outputs.dashboard == 'true') && vars.CI_AWS_ROLE_ARN != ''
     permissions:
       contents: read
       id-token: write

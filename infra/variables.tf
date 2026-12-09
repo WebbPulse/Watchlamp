@@ -15,6 +15,21 @@ variable "environment" {
   }
 }
 
+variable "aws_account_id" {
+  description = "AWS account this workspace must deploy into: staging 774098480052, production 860922940110. The plan fails if the run role resolves to any other account."
+  type        = string
+
+  validation {
+    condition     = contains(["774098480052", "860922940110"], var.aws_account_id)
+    error_message = "aws_account_id must be a Watchlamp account: staging 774098480052 or production 860922940110."
+  }
+
+  validation {
+    condition     = (var.environment == "production") == (var.aws_account_id == "860922940110")
+    error_message = "environment and aws_account_id disagree: production deploys only into 860922940110 and staging only into 774098480052."
+  }
+}
+
 variable "staging_profile" {
   description = "How much of the stack this environment provisions. 'none' switches the environment off."
   type        = string

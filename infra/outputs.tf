@@ -63,7 +63,7 @@ output "status_page_distribution_id" {
   value       = module.status_page.distribution_id
 }
 
-output "github_actions_deploy_role_arn" {
+output "github_actions_role_arn" {
   description = "Role the staging and production GitHub Environments assume to deploy, the value of AWS_DEPLOY_ROLE_ARN"
   value       = module.github_actions_role.role_arn
 }
