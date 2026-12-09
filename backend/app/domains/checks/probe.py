@@ -24,6 +24,17 @@ if TYPE_CHECKING:
     from app.domains.checks.transport import TransportFactory
 
 
+SHARD_BUDGET_S = 45.0
+
+
+@dataclass(frozen=True, slots=True)
+class _Started:
+    """When a check in a shard got its concurrency slot and began."""
+
+    checked_at: datetime
+    perf: float
+
+
 class _ProbeError(Exception):
     """A check failed in a way that maps to one error kind."""
 
@@ -314,19 +325,29 @@ class Prober:
         )
 
     async def run_shard(
-        self, configs: Sequence[CheckConfig], *, concurrency: int = MAX_SHARD_SIZE
+        self,
+        configs: Sequence[CheckConfig],
+        *,
+        concurrency: int = MAX_SHARD_SIZE,
+        budget_s: float = SHARD_BUDGET_S,
     ) -> list[CheckResult]:
-        """Run one shard of checks concurrently, each under its own timeout.
+        """Run one shard of checks concurrently, each under its own timeout, within a wall-clock budget.
+
+        Checks still running or still waiting for a slot when the budget ends
+        are cancelled and reported `down` with the `timeout` error kind;
+        checks that finished keep their real results.
 
         Args:
             configs: Up to `MAX_SHARD_SIZE` checks.
             concurrency: The most checks in flight at once.
+            budget_s: The most seconds the whole shard may take.
 
         Returns:
             One result per check, in the order given.
 
         Raises:
-            ValueError: When the shard is too large or the concurrency is not positive.
+            ValueError: When the shard is too large, the concurrency is not
+                positive or the budget is not positive.
         """
         if len(configs) > MAX_SHARD_SIZE:
             msg = f"a shard holds at most {MAX_SHARD_SIZE} checks, got {len(configs)}"
@@ -334,20 +355,74 @@ class Prober:
         if concurrency < 1:
             msg = "concurrency must be at least 1"
             raise ValueError(msg)
+        if budget_s <= 0:
+            msg = "budget_s must be positive"
+            raise ValueError(msg)
+        if not configs:
+            return []
         limit = asyncio.Semaphore(concurrency)
+        started: dict[int, _Started] = {}
 
-        async def limited(config: CheckConfig) -> CheckResult:
-            """Run one check once a concurrency slot is free.
+        async def limited(index: int, config: CheckConfig) -> CheckResult:
+            """Run one check once a concurrency slot is free, recording when it started.
 
             Args:
+                index: The check's position in the shard.
                 config: The check to run.
 
             Returns:
                 The check's result.
             """
             async with limit:
+                started[index] = _Started(checked_at=datetime.now(UTC), perf=time.perf_counter())
                 return await self.check(config)
 
-        async with asyncio.TaskGroup() as group:
-            tasks = [group.create_task(limited(config)) for config in configs]
-        return [task.result() for task in tasks]
+        tasks = [asyncio.create_task(limited(index, config)) for index, config in enumerate(configs)]
+        try:
+            done, _ = await asyncio.wait(tasks, timeout=budget_s, return_when=asyncio.FIRST_EXCEPTION)
+        finally:
+            unfinished = [task for task in tasks if not task.done()]
+            for task in unfinished:
+                task.cancel()
+            await asyncio.gather(*unfinished, return_exceptions=True)
+        return [
+            task.result()
+            if task in done or (not task.cancelled() and task.exception() is None)
+            else self._over_budget(config, started.get(index), budget_s)
+            for index, (task, config) in enumerate(zip(tasks, configs, strict=True))
+        ]
+
+    def _over_budget(self, config: CheckConfig, started: _Started | None, budget_s: float) -> CheckResult:
+        """Report a check cancelled because its shard ran out of budget.
+
+        Args:
+            config: The cancelled check.
+            started: When the check started, or `None` if it never got a slot.
+            budget_s: The shard's budget in seconds.
+
+        Returns:
+            A `down` result with the `timeout` error kind.
+        """
+        if started is None:
+            return CheckResult(
+                outcome="down",
+                status_code=None,
+                latency_ms=0.0,
+                timings=Timings(),
+                error_kind="timeout",
+                error_detail=f"not started before the shard's {budget_s:g} s budget ran out",
+                final_url=str(config.url),
+                region=self.region,
+                checked_at=datetime.now(UTC),
+            )
+        return CheckResult(
+            outcome="down",
+            status_code=None,
+            latency_ms=(time.perf_counter() - started.perf) * 1000,
+            timings=Timings(),
+            error_kind="timeout",
+            error_detail=f"cancelled when the shard's {budget_s:g} s budget ran out",
+            final_url=str(config.url),
+            region=self.region,
+            checked_at=started.checked_at,
+        )
