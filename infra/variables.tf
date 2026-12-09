@@ -1,0 +1,43 @@
+variable "aws_region" {
+  description = "Primary AWS region for the stack. The confirmer Lambda lands in us-west-2 through the usw2 provider alias."
+  type        = string
+  default     = "us-east-1"
+}
+
+variable "environment" {
+  description = "Deployment environment (production, staging)"
+  type        = string
+  default     = "production"
+
+  validation {
+    condition     = contains(["production", "staging"], var.environment)
+    error_message = "environment must be 'production' or 'staging'"
+  }
+}
+
+variable "staging_profile" {
+  description = "How much of the stack this environment provisions. 'none' switches the environment off."
+  type        = string
+  default     = "full"
+
+  validation {
+    condition     = contains(["none", "reduced", "full"], var.staging_profile)
+    error_message = "staging_profile must be one of 'none', 'reduced', or 'full'."
+  }
+
+  validation {
+    condition     = var.staging_profile != "none"
+    error_message = "Refusing to plan: staging_profile is 'none', so this environment is switched off and no resources should be created in it. To stand this environment up, change staging_profile to 'reduced' or 'full' on the workspace in WebbPulse-Platform."
+  }
+}
+
+variable "bootstrap_artifact_s3_key" {
+  description = "Key of the zip, in this account's Lambda artifact bucket, that the API function is created from. It must already exist when the function is created; the module ignores it afterwards because the deploy workflow publishes the code. The deploy workflow seeds the bootstrap.zip key."
+  type        = string
+  default     = "lambda/watchlamp-api/bootstrap.zip"
+
+  validation {
+    condition     = can(regex("^lambda/watchlamp-api/[A-Za-z0-9._-]+\\.zip$", var.bootstrap_artifact_s3_key))
+    error_message = "bootstrap_artifact_s3_key must be a zip under lambda/watchlamp-api/, the prefix the zip build uploads to."
+  }
+}
