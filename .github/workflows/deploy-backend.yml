@@ -93,40 +93,44 @@ jobs:
 
       - name: Publish the zip and move the live alias
         env:
-          FUNCTION_NAME: watchlamp-${{ needs.zip-gate.outputs.environment }}-api
+          FUNCTION_PREFIX: watchlamp-${{ needs.zip-gate.outputs.environment }}
+          FUNCTION_KEYS: api alert-worker
           ALIAS: live
           BUCKET: ${{ needs.zip.outputs.s3-bucket }}
           KEY: ${{ needs.zip.outputs.s3-key }}
           OBJECT_VERSION: ${{ needs.zip.outputs.s3-object-version }}
         run: |
           set -euo pipefail
-          GET_ERR=$(mktemp)
-          if ! aws lambda get-function-configuration --function-name "$FUNCTION_NAME" > /dev/null 2> "$GET_ERR"; then
-            if grep -q -E "ResourceNotFoundException|AccessDeniedException" "$GET_ERR"; then
-              echo "::warning::${FUNCTION_NAME} is not provisioned yet, or the deploy role does not yet carry its deploy policy. Nothing is published; Terraform creates it from the bootstrap zip, and the next deploy publishes."
-              exit 0
-            fi
-            cat "$GET_ERR" >&2
-            exit 1
-          fi
           VERSION_ARGS=()
           if [ -n "$OBJECT_VERSION" ]; then
             VERSION_ARGS=(--s3-object-version "$OBJECT_VERSION")
           fi
-          VERSION=$(aws lambda update-function-code --function-name "$FUNCTION_NAME" \
-            --s3-bucket "$BUCKET" --s3-key "$KEY" "${VERSION_ARGS[@]}" \
-            --publish --query Version --output text)
-          aws lambda wait published-version-active --function-name "$FUNCTION_NAME" --qualifier "$VERSION"
-          aws lambda update-alias --function-name "$FUNCTION_NAME" --name "$ALIAS" \
-            --function-version "$VERSION" > /dev/null
-          echo "${FUNCTION_NAME}:${ALIAS} -> ${VERSION} (s3://${BUCKET}/${KEY})"
-          {
-            echo "### ${FUNCTION_NAME}"
-            echo ""
-            echo "| Alias | Version | Object |"
-            echo "| --- | --- | --- |"
-            echo "| \`${ALIAS}\` | ${VERSION} | \`s3://${BUCKET}/${KEY}\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
+          for FUNCTION_KEY in $FUNCTION_KEYS; do
+            FUNCTION_NAME="${FUNCTION_PREFIX}-${FUNCTION_KEY}"
+            GET_ERR=$(mktemp)
+            if ! aws lambda get-function-configuration --function-name "$FUNCTION_NAME" > /dev/null 2> "$GET_ERR"; then
+              if grep -q -E "ResourceNotFoundException|AccessDeniedException" "$GET_ERR"; then
+                echo "::warning::${FUNCTION_NAME} is not provisioned yet, or the deploy role does not yet carry its deploy policy. Nothing is published; Terraform creates it from the bootstrap zip, and the next deploy publishes."
+                continue
+              fi
+              cat "$GET_ERR" >&2
+              exit 1
+            fi
+            VERSION=$(aws lambda update-function-code --function-name "$FUNCTION_NAME" \
+              --s3-bucket "$BUCKET" --s3-key "$KEY" "${VERSION_ARGS[@]}" \
+              --publish --query Version --output text)
+            aws lambda wait published-version-active --function-name "$FUNCTION_NAME" --qualifier "$VERSION"
+            aws lambda update-alias --function-name "$FUNCTION_NAME" --name "$ALIAS" \
+              --function-version "$VERSION" > /dev/null
+            echo "${FUNCTION_NAME}:${ALIAS} -> ${VERSION} (s3://${BUCKET}/${KEY})"
+            {
+              echo "### ${FUNCTION_NAME}"
+              echo ""
+              echo "| Alias | Version | Object |"
+              echo "| --- | --- | --- |"
+              echo "| \`${ALIAS}\` | ${VERSION} | \`s3://${BUCKET}/${KEY}\` |"
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Smoke the live alias with GET /health
         env:

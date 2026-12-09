@@ -177,6 +177,12 @@ wheels = [
 secretsmanager = [
     { name = "mypy-boto3-secretsmanager" },
 ]
+sesv2 = [
+    { name = "mypy-boto3-sesv2" },
+]
+sqs = [
+    { name = "mypy-boto3-sqs" },
+]
 
 [[package]]
 name = "botocore"
@@ -1204,6 +1210,24 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/a7/a1/dd89735f1d78c49f22df2b3c44861d09aae1cf66d8e7ecc2da18b8881e87/mypy_boto3_secretsmanager-1.44.2.tar.gz", hash = "sha256:298bcffdbff85bf5dbe02ff7b444f2aff46110e0d7ffe5729ce8a2f33c56cfa5", size = 20905, upload-time = "2026-11-13T00:33:11.064Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/40/4c/9239424d9cd8377bb965727aaf4372c1462651aff025e802cd039e49a425/mypy_boto3_secretsmanager-1.44.2-py3-none-any.whl", hash = "sha256:a75e82a888171020ccc6c9011cb5b4c0212788d6b29fbe57d0f7af3c0614113e", size = 28995, upload-time = "2026-11-13T00:33:08.031Z" },
+]
+
+[[package]]
+name = "mypy-boto3-sesv2"
+version = "1.44.6"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f0/50/a3eebec0c4be5d8d6e87b79fa76796a5741538454e70ac6beea1e40cac1c/mypy_boto3_sesv2-1.44.6.tar.gz", hash = "sha256:f9314d1c80866006155fe7384810800d6d974f7bcf3427059ea028fb96214bb3", size = 50082, upload-time = "2026-11-19T00:43:00.055Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/22/4b/9743cc6691ef9bb149ee1b63e5518844b197d4d394f6c0cfd0243b49e45a/mypy_boto3_sesv2-1.44.6-py3-none-any.whl", hash = "sha256:c382293e8e04c3ceb731becfe70632fd3ddeadeca288957768a1096ac333a220", size = 56081, upload-time = "2026-11-19T00:42:56.967Z" },
+]
+
+[[package]]
+name = "mypy-boto3-sqs"
+version = "1.44.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c1/ab/b4980ce6108fdc8f3a1ba5c870eddbcb250ba325aa06a42cc32a6aefeebf/mypy_boto3_sqs-1.44.0.tar.gz", hash = "sha256:8225fff746c9e69e5067d3aa9f1918b6ade07e5da9eac5f77f3f8f38fb5bb969", size = 23605, upload-time = "2026-11-10T21:58:34.485Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/82/79/6d97bfb301a231739068fe6fcf09f0d58205f43bda5792b45479a7e56a0f/mypy_boto3_sqs-1.44.0-py3-none-any.whl", hash = "sha256:a25966f8db3018b367fdb4f27a39b2abe674276f3272795959e50a15056e12f7", size = 33764, upload-time = "2026-11-10T21:58:32.247Z" },
 ]
 
 [[package]]
@@ -2903,7 +2927,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "bandit" },
-    { name = "boto3-stubs", extra = ["secretsmanager"] },
+    { name = "boto3-stubs", extra = ["secretsmanager", "sesv2", "sqs"] },
     { name = "httpx" },
     { name = "moto", extra = ["dynamodb"] },
     { name = "mypy-boto3-dynamodb" },
@@ -2937,7 +2961,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "bandit", specifier = ">=1.9.2" },
-    { name = "boto3-stubs", extras = ["secretsmanager"], specifier = ">=1.40.0" },
+    { name = "boto3-stubs", extras = ["secretsmanager", "sesv2", "sqs"], specifier = ">=1.40.0" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "moto", extras = ["dynamodb"], specifier = ">=5.2.4" },
     { name = "mypy-boto3-dynamodb", specifier = ">=1.40.0" },

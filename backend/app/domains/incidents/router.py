@@ -15,7 +15,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_key, new_ulid
 from webbpulse.http import CursorPage
 
-from app.domains.incidents.dispatch import IncidentDispatch, IncidentDispatcher, NoopDispatcher
+from app.domains.alerts.dispatcher import alert_dispatcher
+from app.domains.incidents.dispatch import IncidentDispatch, IncidentDispatcher
 from app.domains.incidents.engine import release_open_incident
 from app.domains.incidents.lifecycle import IncidentResolvedError, declare, post_update
 from app.domains.incidents.records import Incident, IncidentCreate, IncidentUpdate, IncidentUpdateCreate
@@ -93,9 +94,9 @@ def get_dispatcher() -> IncidentDispatcher:
     """Return the dispatcher manual openings and resolutions go to.
 
     Returns:
-        The no-op dispatcher, until the alert sinks provide their own.
+        The queue dispatcher where sink queues are configured, the no-op one otherwise.
     """
-    return NoopDispatcher()
+    return alert_dispatcher(get_settings())
 
 
 OrgId = Annotated[str, Depends(current_org)]

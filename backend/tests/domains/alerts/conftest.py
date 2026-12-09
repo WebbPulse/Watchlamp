@@ -43,3 +43,13 @@ def trigger_event() -> AlertEvent:
         The alert event.
     """
     return make_event()
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    """Run async tests on asyncio only.
+
+    Returns:
+        The backend name.
+    """
+    return "asyncio"

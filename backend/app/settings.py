@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import SecretStr  # noqa: TC002
+from pydantic import Field, SecretStr
 from webbpulse.config import BaseServiceSettings
 
 
@@ -23,6 +23,10 @@ class Settings(BaseServiceSettings):
             key, `watchlamp/<env>/envelope-master`, empty where none is deployed.
         envelope_master_key: A master key for local runs and tests only, used when no
             secret is named.
+        alert_queue_urls: The SQS queue each alert sink type is delivered through, by sink
+            type, read from `ALERT_QUEUE_URLS` as JSON. A type with no queue is not dispatched.
+        alert_email_from: The verified SES address alert email is sent from, empty until one
+            is set up.
     """
 
     dynamodb_table_prefix: str = "watchlamp-local"
@@ -30,6 +34,8 @@ class Settings(BaseServiceSettings):
     event_bus_name: str = ""
     envelope_master_secret_id: str = ""
     envelope_master_key: SecretStr | None = None
+    alert_queue_urls: dict[str, str] = Field(default_factory=dict)
+    alert_email_from: str = ""
 
 
 @lru_cache(maxsize=1)
