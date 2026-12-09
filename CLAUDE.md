@@ -34,7 +34,10 @@ PORT=8013 uv run python -m app.lambda_api  # as deployed
 
 `webbpulse` resolves from the CodeArtifact `codeartifact` uv index; export
 `UV_INDEX_CODEARTIFACT_USERNAME=aws` and a token in
-`UV_INDEX_CODEARTIFACT_PASSWORD`.
+`UV_INDEX_CODEARTIFACT_PASSWORD`, straight from the CLI without echoing it:
+`export UV_INDEX_CODEARTIFACT_PASSWORD="$(aws codeartifact get-authorization-token --profile WebbPulse-Artifacts/AgentToolkit --region us-west-2 --domain webbpulse --query authorizationToken --output text)"`.
+The profile is `WebbPulse-Artifacts/AgentToolkit` (not `Artifacts/...`) and the
+domain lives in us-west-2; other regions answer "Domain not found".
 
 ### Infra (`infra/`)
 
