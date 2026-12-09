@@ -1,34 +1,54 @@
-"""Org-keyed storage for incidents and their updates on the single table.
+"""Org-keyed storage for incidents, their updates and each monitor's incident state.
 
 An incident lives in its org's partition, `ORG#<org>` / `INC#<id>`. Its updates live in a
 partition of their own, `ORG#<org>#INC#<id>` / `UPD#<posted_at>#<update_id>`, so reading an
 incident's timeline is one query in time order, and the org still leads every key this
 repository builds, so a read or write can only reach the org it was given.
+
+The state machine's view of each monitor lives beside the org's incidents, `ORG#<org>` /
+`MST#<monitor>`, versioned so that the state and the incident it opens or resolves are
+written in one transaction, and a writer that read a stale state loses instead of opening a
+second incident.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from boto3.dynamodb.conditions import Attr, Key
 from webbpulse.dynamodb import Repository, TransactionCanceled
 
 from app.db import TABLE
+from app.domains.incidents.models import MonitorState
 from app.domains.incidents.records import Incident, IncidentUpdate
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from app.settings import Settings
 
 INCIDENT_PREFIX: Final = "INC#"
 UPDATE_PREFIX: Final = "UPD#"
+STATE_PREFIX: Final = "MST#"
+STATE_ATTRIBUTE: Final = "state_json"
 INTEGER_ATTRIBUTES: Final = ("version",)
 """Numeric attributes DynamoDB hands back as `Decimal`, read back as integers."""
 
 
 class IncidentConflictError(Exception):
-    """A write lost a race: the incident changed, vanished or already exists."""
+    """A write lost a race: the incident or monitor state changed, vanished or already exists."""
+
+
+class StoredMonitorState(NamedTuple):
+    """A monitor's incident state and the version it was read at.
+
+    Attributes:
+        state: The state machine's view of the monitor.
+        version: The stored version, 0 when nothing has been stored yet.
+    """
+
+    state: MonitorState
+    version: int
 
 
 def org_pk(org_id: str) -> str:
@@ -83,6 +103,19 @@ def update_key(update: IncidentUpdate) -> dict[str, str]:
         "PK": updates_pk(update.org_id, update.incident_id),
         "SK": f"{UPDATE_PREFIX}{posted}#{update.update_id}",
     }
+
+
+def monitor_state_key(org_id: str, monitor_id: str) -> dict[str, str]:
+    """Return the primary key of one monitor's incident state.
+
+    Args:
+        org_id: The org that owns the monitor.
+        monitor_id: The monitor.
+
+    Returns:
+        The `PK` and `SK` pair.
+    """
+    return {"PK": org_pk(org_id), "SK": f"{STATE_PREFIX}{monitor_id}"}
 
 
 def _incident_item(incident: Incident) -> dict[str, Any]:
@@ -204,6 +237,91 @@ class IncidentRepository(Repository):
         )
         return [_update_from_item(item) for item in page.items], page.last_evaluated_key
 
+    def monitor_state(self, org_id: str, monitor_id: str) -> StoredMonitorState:
+        """Read a monitor's incident state, or its initial state when none is stored.
+
+        Args:
+            org_id: The org.
+            monitor_id: The monitor.
+
+        Returns:
+            The state and its version, version 0 for the initial state.
+        """
+        item = self.get(monitor_state_key(org_id, monitor_id), consistent=True)
+        if item is None:
+            return StoredMonitorState(state=MonitorState(org_id=org_id, monitor_id=monitor_id), version=0)
+        return StoredMonitorState(
+            state=MonitorState.model_validate_json(str(item[STATE_ATTRIBUTE])),
+            version=int(item["version"]),
+        )
+
+    def state_action(self, state: MonitorState, *, expected_version: int) -> dict[str, Any]:
+        """Build the write of a monitor's next state, if it is still at the version read.
+
+        Args:
+            state: The monitor's next state.
+            expected_version: The version it was read at, 0 when none was stored.
+
+        Returns:
+            The transaction action, which stores the state at `expected_version + 1`.
+        """
+        item: dict[str, Any] = {
+            **monitor_state_key(state.org_id, state.monitor_id),
+            STATE_ATTRIBUTE: state.model_dump_json(),
+            "version": expected_version + 1,
+        }
+        condition = "attribute_not_exists(PK)" if expected_version == 0 else Attr("version").eq(expected_version)
+        return self.put_action(item, condition=condition)
+
+    def create_actions(self, incident: Incident, first_update: IncidentUpdate) -> list[dict[str, Any]]:
+        """Build the writes of a new incident and its first update.
+
+        Args:
+            incident: The incident.
+            first_update: Its first update.
+
+        Returns:
+            The transaction actions, which fail when either already exists.
+        """
+        return [
+            self.put_action(_incident_item(incident), condition="attribute_not_exists(PK)"),
+            self.put_action(_update_item(first_update), condition="attribute_not_exists(PK)"),
+        ]
+
+    def post_actions(
+        self, incident: Incident, update: IncidentUpdate, *, expected_version: int
+    ) -> list[dict[str, Any]]:
+        """Build the writes of an update and the incident's next state.
+
+        Args:
+            incident: The incident's next state, carrying its next version.
+            update: The update to store.
+            expected_version: The version the update was based on.
+
+        Returns:
+            The transaction actions, which fail when the stored version differs.
+        """
+        return [
+            self.put_action(_incident_item(incident), condition=Attr("version").eq(expected_version)),
+            self.put_action(_update_item(update), condition="attribute_not_exists(PK)"),
+        ]
+
+    def commit(self, actions: Sequence[dict[str, Any]]) -> None:
+        """Write a set of actions in one transaction.
+
+        Args:
+            actions: The actions, from this repository's action builders.
+
+        Raises:
+            IncidentConflictError: When any action's condition failed.
+        """
+        try:
+            self.transact_write(actions)
+        except TransactionCanceled as error:
+            if error.conditional_check_failed:
+                raise IncidentConflictError from error
+            raise
+
     def create(self, incident: Incident, first_update: IncidentUpdate) -> None:
         """Store a new incident and its first update together.
 
@@ -214,41 +332,33 @@ class IncidentRepository(Repository):
         Raises:
             IncidentConflictError: When an incident with that id already exists.
         """
-        actions = [
-            self.put_action(_incident_item(incident), condition="attribute_not_exists(PK)"),
-            self.put_action(_update_item(first_update), condition="attribute_not_exists(PK)"),
-        ]
-        try:
-            self.transact_write(actions)
-        except TransactionCanceled as error:
-            if error.conditional_check_failed:
-                raise IncidentConflictError from error
-            raise
+        self.commit(self.create_actions(incident, first_update))
 
-    def post(self, incident: Incident, update: IncidentUpdate, *, expected_version: int) -> None:
+    def post(
+        self,
+        incident: Incident,
+        update: IncidentUpdate,
+        *,
+        expected_version: int,
+        monitor_state: StoredMonitorState | None = None,
+    ) -> None:
         """Store an update and the incident's next state, if it is still at the version read.
 
         Args:
             incident: The incident's next state, carrying its next version.
             update: The update to store.
             expected_version: The version the update was based on.
+            monitor_state: A monitor state to write in the same transaction, with the version
+                it was read at, or None to leave the monitor alone.
 
         Raises:
-            IncidentConflictError: When the stored version differs or the incident is gone.
+            IncidentConflictError: When the stored incident or monitor state version differs,
+                or the incident is gone.
         """
-        actions = [
-            self.put_action(
-                _incident_item(incident),
-                condition=Attr("version").eq(expected_version),
-            ),
-            self.put_action(_update_item(update), condition="attribute_not_exists(PK)"),
-        ]
-        try:
-            self.transact_write(actions)
-        except TransactionCanceled as error:
-            if error.conditional_check_failed:
-                raise IncidentConflictError from error
-            raise
+        actions = self.post_actions(incident, update, expected_version=expected_version)
+        if monitor_state is not None:
+            actions.append(self.state_action(monitor_state.state, expected_version=monitor_state.version))
+        self.commit(actions)
 
 
 def incident_repository(settings: Settings) -> IncidentRepository:
