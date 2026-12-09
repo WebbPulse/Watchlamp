@@ -1,0 +1,263 @@
+"""Org-keyed storage for incidents and their updates on the single table.
+
+An incident lives in its org's partition, `ORG#<org>` / `INC#<id>`. Its updates live in a
+partition of their own, `ORG#<org>#INC#<id>` / `UPD#<posted_at>#<update_id>`, so reading an
+incident's timeline is one query in time order, and the org still leads every key this
+repository builds, so a read or write can only reach the org it was given.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Final
+
+from boto3.dynamodb.conditions import Attr, Key
+from webbpulse.dynamodb import Repository, TransactionCanceled
+
+from app.db import TABLE
+from app.domains.incidents.records import Incident, IncidentUpdate
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from app.settings import Settings
+
+INCIDENT_PREFIX: Final = "INC#"
+UPDATE_PREFIX: Final = "UPD#"
+INTEGER_ATTRIBUTES: Final = ("version",)
+"""Numeric attributes DynamoDB hands back as `Decimal`, read back as integers."""
+
+
+class IncidentConflictError(Exception):
+    """A write lost a race: the incident changed, vanished or already exists."""
+
+
+def org_pk(org_id: str) -> str:
+    """Return the partition key holding one org's incidents.
+
+    Args:
+        org_id: The org.
+
+    Returns:
+        The partition key.
+    """
+    return f"ORG#{org_id}"
+
+
+def incident_key(org_id: str, incident_id: str) -> dict[str, str]:
+    """Return the primary key of one incident.
+
+    Args:
+        org_id: The org that owns it.
+        incident_id: The incident.
+
+    Returns:
+        The `PK` and `SK` pair.
+    """
+    return {"PK": org_pk(org_id), "SK": f"{INCIDENT_PREFIX}{incident_id}"}
+
+
+def updates_pk(org_id: str, incident_id: str) -> str:
+    """Return the partition key holding one incident's updates.
+
+    Args:
+        org_id: The org that owns the incident.
+        incident_id: The incident.
+
+    Returns:
+        The partition key.
+    """
+    return f"{org_pk(org_id)}#{INCIDENT_PREFIX}{incident_id}"
+
+
+def update_key(update: IncidentUpdate) -> dict[str, str]:
+    """Return the primary key of one update, ordered by when it was posted.
+
+    Args:
+        update: The update.
+
+    Returns:
+        The `PK` and `SK` pair.
+    """
+    posted = update.posted_at.isoformat(timespec="microseconds")
+    return {
+        "PK": updates_pk(update.org_id, update.incident_id),
+        "SK": f"{UPDATE_PREFIX}{posted}#{update.update_id}",
+    }
+
+
+def _incident_item(incident: Incident) -> dict[str, Any]:
+    """Render an incident as a table item.
+
+    Args:
+        incident: The incident.
+
+    Returns:
+        The item, keyed under the incident's org.
+    """
+    item: dict[str, Any] = incident.model_dump(mode="json", exclude_none=True)
+    item.update(incident_key(incident.org_id, incident.incident_id))
+    return item
+
+
+def _incident_from_item(item: Mapping[str, Any]) -> Incident:
+    """Read an incident back from a table item.
+
+    Args:
+        item: The stored item.
+
+    Returns:
+        The incident.
+    """
+    fields = {name: value for name, value in item.items() if name in Incident.model_fields}
+    for name in INTEGER_ATTRIBUTES:
+        fields[name] = int(item[name])
+    fields.setdefault("monitor_id", None)
+    fields.setdefault("resolved_at", None)
+    return Incident.model_validate(fields)
+
+
+def _update_item(update: IncidentUpdate) -> dict[str, Any]:
+    """Render an update as a table item.
+
+    Args:
+        update: The update.
+
+    Returns:
+        The item, keyed under its incident's update partition.
+    """
+    item: dict[str, Any] = update.model_dump(mode="json")
+    item.update(update_key(update))
+    return item
+
+
+def _update_from_item(item: Mapping[str, Any]) -> IncidentUpdate:
+    """Read an update back from a table item.
+
+    Args:
+        item: The stored item.
+
+    Returns:
+        The update.
+    """
+    fields = {name: value for name, value in item.items() if name in IncidentUpdate.model_fields}
+    return IncidentUpdate.model_validate(fields)
+
+
+class IncidentRepository(Repository):
+    """Incidents and their updates, on the single table."""
+
+    logical_name = TABLE
+
+    def find(self, org_id: str, incident_id: str) -> Incident | None:
+        """Read one of the org's incidents.
+
+        Args:
+            org_id: The org.
+            incident_id: The incident.
+
+        Returns:
+            The incident, or None when the org holds no incident by that id.
+        """
+        item = self.get(incident_key(org_id, incident_id), consistent=True)
+        return _incident_from_item(item) if item is not None else None
+
+    def list_page(
+        self, org_id: str, *, limit: int, start_key: dict[str, Any] | None
+    ) -> tuple[list[Incident], dict[str, Any] | None]:
+        """Read one page of the org's incidents, newest id first.
+
+        Args:
+            org_id: The org.
+            limit: The most incidents to return.
+            start_key: Where the previous page stopped, or None for the first page.
+
+        Returns:
+            The incidents and the key to resume after, None when there are no more.
+        """
+        page = self.query(
+            Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(INCIDENT_PREFIX),
+            limit=limit,
+            start_key=start_key,
+            ascending=False,
+        )
+        return [_incident_from_item(item) for item in page.items], page.last_evaluated_key
+
+    def updates_page(
+        self, org_id: str, incident_id: str, *, limit: int, start_key: dict[str, Any] | None
+    ) -> tuple[list[IncidentUpdate], dict[str, Any] | None]:
+        """Read one page of an incident's updates, newest first.
+
+        Args:
+            org_id: The org.
+            incident_id: The incident.
+            limit: The most updates to return.
+            start_key: Where the previous page stopped, or None for the first page.
+
+        Returns:
+            The updates and the key to resume after, None when there are no more.
+        """
+        page = self.query(
+            Key("PK").eq(updates_pk(org_id, incident_id)) & Key("SK").begins_with(UPDATE_PREFIX),
+            limit=limit,
+            start_key=start_key,
+            ascending=False,
+        )
+        return [_update_from_item(item) for item in page.items], page.last_evaluated_key
+
+    def create(self, incident: Incident, first_update: IncidentUpdate) -> None:
+        """Store a new incident and its first update together.
+
+        Args:
+            incident: The incident.
+            first_update: Its first update.
+
+        Raises:
+            IncidentConflictError: When an incident with that id already exists.
+        """
+        actions = [
+            self.put_action(_incident_item(incident), condition="attribute_not_exists(PK)"),
+            self.put_action(_update_item(first_update), condition="attribute_not_exists(PK)"),
+        ]
+        try:
+            self.transact_write(actions)
+        except TransactionCanceled as error:
+            if error.conditional_check_failed:
+                raise IncidentConflictError from error
+            raise
+
+    def post(self, incident: Incident, update: IncidentUpdate, *, expected_version: int) -> None:
+        """Store an update and the incident's next state, if it is still at the version read.
+
+        Args:
+            incident: The incident's next state, carrying its next version.
+            update: The update to store.
+            expected_version: The version the update was based on.
+
+        Raises:
+            IncidentConflictError: When the stored version differs or the incident is gone.
+        """
+        actions = [
+            self.put_action(
+                _incident_item(incident),
+                condition=Attr("version").eq(expected_version),
+            ),
+            self.put_action(_update_item(update), condition="attribute_not_exists(PK)"),
+        ]
+        try:
+            self.transact_write(actions)
+        except TransactionCanceled as error:
+            if error.conditional_check_failed:
+                raise IncidentConflictError from error
+            raise
+
+
+def incident_repository(settings: Settings) -> IncidentRepository:
+    """Return the incident repository over the single table for the given settings.
+
+    Args:
+        settings: The settings naming the table prefix and endpoint.
+
+    Returns:
+        A repository pointed at DynamoDB Local when an endpoint is set.
+    """
+    return IncidentRepository(prefix=settings.dynamodb_table_prefix, endpoint_url=settings.dynamodb_endpoint_url)
