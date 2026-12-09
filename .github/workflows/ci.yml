@@ -198,11 +198,17 @@ jobs:
     permissions:
       contents: read
 
+  dependency-pins:
+    name: Dependency pins
+    uses: WebbPulse/.github/.github/workflows/dependency-pins.yml@v3
+    permissions:
+      contents: read
+
   all-checks-passed:
     name: all-checks-passed
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, backend, dashboard, status-page, infra, e2e-local, workflow-lint]
+    needs: [changes, backend, dashboard, status-page, infra, e2e-local, workflow-lint, dependency-pins]
     if: always()
     steps:
       - name: Fail unless every upstream job succeeded or was skipped
