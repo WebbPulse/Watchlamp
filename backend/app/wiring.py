@@ -34,12 +34,30 @@ def _status_routers() -> Sequence[APIRouter]:
     return [router]
 
 
+def _monitors_routers() -> Sequence[APIRouter]:
+    """Import and return the monitors domain's routers.
+
+    Returns:
+        The monitors domain's routers.
+    """
+    from app.domains.monitors.router import router  # noqa: PLC0415
+
+    return [router]
+
+
 DOMAINS: Final = composition.DomainRegistry(
     [
         composition.Domain(
             name="status",
             title="Watchlamp status",
             load_routers=_status_routers,
+            service_name_template=SERVICE_NAME_TEMPLATE,
+            repositories=("main",),
+        ),
+        composition.Domain(
+            name="monitors",
+            title="Watchlamp monitors",
+            load_routers=_monitors_routers,
             service_name_template=SERVICE_NAME_TEMPLATE,
             repositories=("main",),
         ),
