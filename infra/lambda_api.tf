@@ -29,6 +29,7 @@ locals {
         Action   = ["events:PutEvents"]
         Resource = [aws_cloudwatch_event_bus.main.arn]
       },
+      merge(module.secrets.read_policy_statement, { Sid = "EnvelopeMasterKey" }),
     ]
   })
 }
@@ -55,6 +56,8 @@ module "api_lambda" {
     DYNAMODB_TABLE_PREFIX = local.prefix
     EVENT_BUS_NAME        = aws_cloudwatch_event_bus.main.name
     CORS_ALLOW_ORIGINS    = jsonencode(local.frontend_urls)
+
+    ENVELOPE_MASTER_SECRET_ID = module.secrets.arns["envelope-master"]
   }
 
   api_role = {

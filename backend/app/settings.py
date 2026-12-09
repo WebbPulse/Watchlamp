@@ -1,12 +1,14 @@
 """Watchlamp's settings, on top of the shared package's base.
 
-Nothing here is a secret, so constructing the settings reads no AWS.
+Constructing the settings reads no AWS: the envelope master key is named here by its
+secret and read from Secrets Manager only when a value is first sealed or opened.
 """
 
 from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import SecretStr  # noqa: TC002
 from webbpulse.config import BaseServiceSettings
 
 
@@ -17,11 +19,17 @@ class Settings(BaseServiceSettings):
         dynamodb_table_prefix: The prefix every physical table name starts with.
         dynamodb_endpoint_url: A DynamoDB Local endpoint, or None to reach AWS.
         event_bus_name: The product's EventBridge bus, empty where none exists.
+        envelope_master_secret_id: The Secrets Manager secret holding the envelope master
+            key, `watchlamp/<env>/envelope-master`, empty where none is deployed.
+        envelope_master_key: A master key for local runs and tests only, used when no
+            secret is named.
     """
 
     dynamodb_table_prefix: str = "watchlamp-local"
     dynamodb_endpoint_url: str | None = None
     event_bus_name: str = ""
+    envelope_master_secret_id: str = ""
+    envelope_master_key: SecretStr | None = None
 
 
 @lru_cache(maxsize=1)

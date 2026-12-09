@@ -1,4 +1,4 @@
-"""Fixtures for the monitors domain: org-bound credentials, the repository and a shard spy."""
+"""Fixtures for the monitors domain: org-bound credentials, the repository, a shard spy and keys."""
 
 from __future__ import annotations
 
@@ -7,22 +7,27 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from pydantic import SecretStr
 from webbpulse.testing import make_request_context_headers
 
 from app.domains.monitors.repository import MonitorRepository, monitor_repository
 from app.domains.monitors.router import get_shard_membership
-from app.settings import get_settings
+from app.domains.monitors.secrets import MonitorHeaderOpener, monitor_header_envelope
+from app.settings import get_settings, reset_settings_cache
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from fastapi.testclient import TestClient
     from mypy_boto3_dynamodb.service_resource import Table
+    from webbpulse.identity.crypto import SecretEnvelope
 
     from app.domains.monitors.models import Monitor
 
 ORG_A = "org-a"
 ORG_B = "org-b"
+MASTER_KEY = "watchlamp-test-master-key-0123456789"
+"""The in-memory master key every monitors test seals and opens with."""
 
 
 def auth_headers(org_id: str | None, *, subject: str = "user-1") -> dict[str, str]:
@@ -86,6 +91,46 @@ class RecordingShards:
             monitor: The monitor leaving.
         """
         self.left.append(monitor.monitor_id)
+
+
+@pytest.fixture(autouse=True)
+def master_key(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Give the app an in-memory envelope master key instead of Secrets Manager.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+
+    Yields:
+        Nothing; the settings cache is reset on either side of the test.
+    """
+    monkeypatch.setenv("ENVELOPE_MASTER_KEY", MASTER_KEY)
+    reset_settings_cache()
+    yield
+    reset_settings_cache()
+
+
+@pytest.fixture
+def envelope() -> SecretEnvelope:
+    """Return the monitor header envelope under the test master key.
+
+    Returns:
+        The envelope.
+    """
+    return monitor_header_envelope(SecretStr(MASTER_KEY))
+
+
+@pytest.fixture
+def opener(repository: MonitorRepository, envelope: SecretEnvelope) -> MonitorHeaderOpener:
+    """Return the prober's header opener over the mocked table.
+
+    Args:
+        repository: The monitor repository.
+        envelope: The monitor header envelope.
+
+    Returns:
+        The opener.
+    """
+    return MonitorHeaderOpener(repository, envelope)
 
 
 @pytest.fixture

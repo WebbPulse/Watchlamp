@@ -7,8 +7,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from app.domains.checks.models import CheckConfig
-from app.domains.monitors.models import REDACTED, MonitorCreate, MonitorUpdate, merge_redacted_headers
+from app.domains.monitors.models import MonitorCreate, MonitorUpdate
 
 
 def _create(url: str, **overrides: object) -> MonitorCreate:
@@ -118,22 +117,3 @@ def test_update_vets_a_replacement_target() -> None:
     """A PATCH that replaces the check is vetted like a create."""
     with pytest.raises(ValidationError):
         MonitorUpdate.model_validate({"version": 1, "check": {"url": "http://10.0.0.1/"}})
-
-
-def test_merge_restores_redacted_values_and_keeps_new_ones() -> None:
-    """Echoed redaction markers restore stored values, and real values replace them."""
-    check = CheckConfig.model_validate(
-        {"url": "https://example.com/", "headers": {"Authorization": REDACTED, "X-New": "fresh"}}
-    )
-
-    merged = merge_redacted_headers(check, {"Authorization": "Bearer s3cret", "X-Old": "gone"})
-
-    assert merged.headers == {"Authorization": "Bearer s3cret", "X-New": "fresh"}
-
-
-def test_merge_refuses_a_redacted_header_with_no_stored_value() -> None:
-    """A redaction marker cannot be stored as a literal header value."""
-    check = CheckConfig.model_validate({"url": "https://example.com/", "headers": {"X-Unknown": REDACTED}})
-
-    with pytest.raises(ValueError, match="X-Unknown"):
-        merge_redacted_headers(check, {})

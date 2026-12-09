@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from app.domains.monitors.models import REDACTED
-from app.domains.monitors.repository import COUNT_ATTRIBUTE, COUNTER_SK, MonitorConflictError, org_pk
+from app.domains.monitors.repository import COUNT_ATTRIBUTE, COUNTER_SK, MonitorConflictError, monitor_key, org_pk
+from app.settings import reset_settings_cache
 from tests.domains.monitors.conftest import ORG_A, ORG_B, auth_headers, monitor_body
 
 if TYPE_CHECKING:
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
 
     from app.domains.monitors.plans import Plan
     from app.domains.monitors.repository import MonitorRepository
+    from app.domains.monitors.secrets import MonitorHeaderOpener
     from tests.domains.monitors.conftest import RecordingShards
 
     Create = Callable[..., dict[str, Any]]
@@ -47,21 +49,37 @@ def test_create_then_read_round_trips(client: TestClient, create: Create) -> Non
     assert client.get(f"/v1/monitors/{created['monitor_id']}", headers=A).json() == created
 
 
-def test_header_values_are_never_returned(client: TestClient, create: Create, repository: MonitorRepository) -> None:
-    """Custom header values are redacted on create, read and list, and kept intact in storage."""
+def test_header_values_are_never_returned(client: TestClient, create: Create, opener: MonitorHeaderOpener) -> None:
+    """Custom header values are redacted on create, read and list, and open intact for the prober."""
     created = create()
     monitor_id = created["monitor_id"]
+    responses = [
+        client.get(f"/v1/monitors/{monitor_id}", headers=A),
+        client.get("/v1/monitors", headers=A),
+    ]
 
     assert created["check"]["headers"] == {"Authorization": REDACTED}
-    assert client.get(f"/v1/monitors/{monitor_id}", headers=A).json()["check"]["headers"] == {"Authorization": REDACTED}
-    assert client.get("/v1/monitors", headers=A).json()["items"][0]["check"]["headers"] == {"Authorization": REDACTED}
-    stored = repository.find(ORG_A, monitor_id)
-    assert stored is not None
-    assert stored.check.headers == {"Authorization": "Bearer s3cret"}
+    assert responses[0].json()["check"]["headers"] == {"Authorization": REDACTED}
+    assert responses[1].json()["items"][0]["check"]["headers"] == {"Authorization": REDACTED}
+    assert all("s3cret" not in response.text for response in responses)
+    check = opener.check_for(ORG_A, monitor_id)
+    assert check is not None
+    assert check.headers == {"Authorization": "Bearer s3cret"}
+
+
+def test_header_values_are_sealed_in_the_table(create: Create, repository: MonitorRepository) -> None:
+    """The stored item carries no plaintext header value anywhere, only its sealed form."""
+    created = create()
+
+    item = repository.get(monitor_key(ORG_A, created["monitor_id"]))
+
+    assert item is not None
+    assert "s3cret" not in repr(item)
+    assert set(item["sealed_headers"]) == {"Authorization"}
 
 
 def test_echoing_a_redacted_check_keeps_the_secret(
-    client: TestClient, create: Create, repository: MonitorRepository
+    client: TestClient, create: Create, opener: MonitorHeaderOpener
 ) -> None:
     """Sending a read check straight back in a PATCH does not overwrite the stored secret."""
     created = create()
@@ -70,10 +88,52 @@ def test_echoing_a_redacted_check_keeps_the_secret(
     response = client.patch(f"/v1/monitors/{created['monitor_id']}", json={"version": 1, "check": check}, headers=A)
 
     assert response.status_code == 200, response.text
-    stored = repository.find(ORG_A, created["monitor_id"])
-    assert stored is not None
-    assert str(stored.check.url) == "https://example.org/"
-    assert stored.check.headers == {"Authorization": "Bearer s3cret"}
+    opened = opener.check_for(ORG_A, created["monitor_id"])
+    assert opened is not None
+    assert str(opened.url) == "https://example.org/"
+    assert opened.headers == {"Authorization": "Bearer s3cret"}
+
+
+def test_patch_seals_a_replacement_header_value(
+    client: TestClient, create: Create, opener: MonitorHeaderOpener
+) -> None:
+    """A new header value in a PATCH is sealed, never echoed, and replaces the old one."""
+    created = create()
+    check = {"url": "https://example.com/", "headers": {"Authorization": "Bearer n3w", "X-Key": "k3y"}}
+
+    response = client.patch(f"/v1/monitors/{created['monitor_id']}", json={"version": 1, "check": check}, headers=A)
+
+    assert response.status_code == 200, response.text
+    assert "n3w" not in response.text
+    assert "k3y" not in response.text
+    assert response.json()["check"]["headers"] == {"Authorization": REDACTED, "X-Key": REDACTED}
+    opened = opener.check_for(ORG_A, created["monitor_id"])
+    assert opened is not None
+    assert opened.headers == {"Authorization": "Bearer n3w", "X-Key": "k3y"}
+
+
+def test_a_redacted_header_on_create_is_refused(client: TestClient, repository: MonitorRepository) -> None:
+    """A new monitor has nothing stored, so the redaction marker cannot stand in for a value."""
+    _ = repository
+    body = monitor_body(check={"url": "https://example.com/", "headers": {"Authorization": REDACTED}})
+
+    response = client.post("/v1/monitors", json=body, headers=A)
+
+    assert response.status_code == 422
+
+
+def test_without_a_master_key_header_values_are_refused(
+    client: TestClient, repository: MonitorRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no master key configured, a monitor with headers is refused rather than stored in plaintext."""
+    monkeypatch.delenv("ENVELOPE_MASTER_KEY")
+    reset_settings_cache()
+
+    response = client.post("/v1/monitors", json=monitor_body(), headers=A)
+
+    assert response.status_code == 503
+    assert response.json()["error_code"] == "SECRETS_UNAVAILABLE"
+    assert repository.monitor_count(ORG_A) == 0
 
 
 def test_a_redacted_header_with_nothing_stored_is_refused(client: TestClient, create: Create) -> None:
@@ -265,10 +325,11 @@ def test_a_lost_race_is_caught_by_the_conditional_write(create: Create, reposito
     created = create()
     stored = repository.find(ORG_A, created["monitor_id"])
     assert stored is not None
-    repository.replace(stored.model_copy(update={"version": 2}), expected_version=1)
+    monitor, sealed = stored.monitor, stored.sealed_headers
+    repository.replace(monitor.model_copy(update={"version": 2}), sealed, expected_version=1)
 
     with pytest.raises(MonitorConflictError):
-        repository.replace(stored.model_copy(update={"version": 2, "name": "late"}), expected_version=1)
+        repository.replace(monitor.model_copy(update={"version": 2, "name": "late"}), sealed, expected_version=1)
 
 
 def test_pause_and_resume_move_shard_membership(client: TestClient, create: Create, shards: RecordingShards) -> None:

@@ -3,6 +3,9 @@
 The org every route acts in is the one the verified credential is bound to, never one the
 client names, so no request can reach another org's monitors. A monitor id from another
 org reads as not found, which keeps ids in one org from confirming anything about another.
+
+Custom header values are sealed on create and PATCH, bound to the org and monitor from the
+request, and no response ever carries one: every read shows them redacted.
 """
 
 from typing import Annotated, Final
@@ -11,9 +14,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_key, new_ulid, now_iso
 from webbpulse.http import CursorPage
 from webbpulse.identity.claims import AuthorizerClaims
+from webbpulse.identity.crypto import MasterKeyUnavailable, SealedSecret, SecretEnvelope
 from webbpulse.identity.scopes import claims_or_api_key, claims_tenant
 
-from app.domains.monitors.models import Monitor, MonitorCreate, MonitorUpdate, merge_redacted_headers
+from app.crypto import master_key_source
+from app.domains.monitors.models import Monitor, MonitorCreate, MonitorUpdate, StoredMonitor
 from app.domains.monitors.plans import PLAN_LIMITS, PlanLimitExceededError, check_interval
 from app.domains.monitors.repository import (
     MonitorConflictError,
@@ -21,6 +26,7 @@ from app.domains.monitors.repository import (
     MonitorRepository,
     monitor_repository,
 )
+from app.domains.monitors.secrets import MissingHeaderValueError, monitor_header_envelope, seal_headers
 from app.domains.monitors.shards import NoopShardMembership, ShardMembership
 from app.settings import get_settings
 
@@ -32,6 +38,7 @@ NOT_FOUND: Final = "NOT_FOUND"
 VERSION_CONFLICT: Final = "VERSION_CONFLICT"
 INVALID_CURSOR: Final = "INVALID_CURSOR"
 INVALID_HEADERS: Final = "INVALID_HEADERS"
+SECRETS_UNAVAILABLE: Final = "SECRETS_UNAVAILABLE"
 
 
 class MonitorPage(CursorPage[Monitor]):
@@ -93,12 +100,22 @@ def get_shard_membership() -> ShardMembership:
     return NoopShardMembership()
 
 
+def get_header_envelope() -> SecretEnvelope:
+    """Return the envelope that seals custom header values, keyed by the process settings.
+
+    Returns:
+        The monitor header envelope.
+    """
+    return monitor_header_envelope(master_key_source(get_settings()))
+
+
 OrgId = Annotated[str, Depends(current_org)]
 Repo = Annotated[MonitorRepository, Depends(get_repository)]
 Shards = Annotated[ShardMembership, Depends(get_shard_membership)]
+Envelope = Annotated[SecretEnvelope, Depends(get_header_envelope)]
 
 
-def _found(repository: MonitorRepository, org_id: str, monitor_id: str) -> Monitor:
+def _found(repository: MonitorRepository, org_id: str, monitor_id: str) -> StoredMonitor:
     """Read one of the org's monitors or refuse with 404.
 
     Args:
@@ -107,15 +124,48 @@ def _found(repository: MonitorRepository, org_id: str, monitor_id: str) -> Monit
         monitor_id: The monitor.
 
     Returns:
-        The monitor.
+        The stored monitor.
 
     Raises:
         HTTPException: 404 when the org holds no monitor by that id.
     """
-    monitor = repository.find(org_id, monitor_id)
-    if monitor is None:
+    stored = repository.find(org_id, monitor_id)
+    if stored is None:
         raise _error(status.HTTP_404_NOT_FOUND, NOT_FOUND, "Monitor not found.")
-    return monitor
+    return stored
+
+
+def _sealed(
+    envelope: SecretEnvelope,
+    headers: dict[str, str],
+    *,
+    org_id: str,
+    monitor_id: str,
+    stored: dict[str, SealedSecret],
+) -> dict[str, SealedSecret]:
+    """Seal a request's header values, refusing what cannot be sealed.
+
+    Args:
+        envelope: The monitor header envelope.
+        headers: The headers from the request.
+        org_id: The caller's org.
+        monitor_id: The monitor from the request.
+        stored: The sealed values currently stored.
+
+    Returns:
+        The sealed value of each header, by name.
+
+    Raises:
+        HTTPException: 422 for a redacted header with no stored value, 503 when no master
+            key is available.
+    """
+    try:
+        return seal_headers(envelope, headers, org_id=org_id, monitor_id=monitor_id, stored=stored)
+    except MissingHeaderValueError as error:
+        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, INVALID_HEADERS, str(error)) from error
+    except MasterKeyUnavailable as error:
+        message = "Header values cannot be stored right now."
+        raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, SECRETS_UNAVAILABLE, message) from error
 
 
 def _plan_refusal(error: Exception) -> HTTPException:
@@ -131,7 +181,7 @@ def _plan_refusal(error: Exception) -> HTTPException:
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def create_monitor(body: MonitorCreate, org_id: OrgId, repository: Repo, shards: Shards) -> Monitor:
+def create_monitor(body: MonitorCreate, org_id: OrgId, repository: Repo, shards: Shards, envelope: Envelope) -> Monitor:
     """Create a monitor in the caller's org, within its plan's quota and interval.
 
     Args:
@@ -139,21 +189,25 @@ def create_monitor(body: MonitorCreate, org_id: OrgId, repository: Repo, shards:
         org_id: The caller's org.
         repository: The monitor repository.
         shards: The shard membership to join an active monitor to.
+        envelope: The envelope sealing its header values.
 
     Returns:
         The created monitor, with its header values redacted.
 
     Raises:
-        HTTPException: 403 when the plan's quota or minimum interval refuses it.
+        HTTPException: 403 when the plan's quota or minimum interval refuses it, 422 for a
+            redacted header value, and 503 when header values cannot be sealed.
     """
     plan = repository.plan(org_id)
     try:
         check_interval(plan, body.interval_s)
     except PlanLimitExceededError as error:
         raise _plan_refusal(error) from error
+    monitor_id = new_ulid()
+    sealed = _sealed(envelope, body.check.headers, org_id=org_id, monitor_id=monitor_id, stored={})
     created_at = now_iso()
     monitor = Monitor(
-        monitor_id=new_ulid(),
+        monitor_id=monitor_id,
         org_id=org_id,
         name=body.name,
         type=body.type,
@@ -170,7 +224,7 @@ def create_monitor(body: MonitorCreate, org_id: OrgId, repository: Repo, shards:
     )
     limit = PLAN_LIMITS[plan].max_monitors
     try:
-        repository.create(monitor, max_monitors=limit)
+        repository.create(monitor, sealed, max_monitors=limit)
     except MonitorQuotaExceededError as error:
         message = f"The {plan} plan allows {limit} monitors."
         raise _error(status.HTTP_403_FORBIDDEN, PLAN_LIMIT, message) from error
@@ -223,11 +277,13 @@ def get_monitor(monitor_id: str, org_id: OrgId, repository: Repo) -> Monitor:
     Returns:
         The monitor, with its header values redacted.
     """
-    return _found(repository, org_id, monitor_id).redacted()
+    return _found(repository, org_id, monitor_id).monitor
 
 
 @router.patch("/{monitor_id}")
-def update_monitor(monitor_id: str, body: MonitorUpdate, org_id: OrgId, repository: Repo, shards: Shards) -> Monitor:
+def update_monitor(  # noqa: PLR0913
+    monitor_id: str, body: MonitorUpdate, *, org_id: OrgId, repository: Repo, shards: Shards, envelope: Envelope
+) -> Monitor:
     """Change a monitor, provided it is still at the version the caller read.
 
     Pausing takes the monitor out of its shard and resuming puts it back.
@@ -238,15 +294,18 @@ def update_monitor(monitor_id: str, body: MonitorUpdate, org_id: OrgId, reposito
         org_id: The caller's org.
         repository: The monitor repository.
         shards: The shard membership to notify on pause and resume.
+        envelope: The envelope sealing replacement header values.
 
     Returns:
         The updated monitor, with its header values redacted.
 
     Raises:
         HTTPException: 404 when absent, 409 on a stale version, 403 for an interval the
-            plan refuses, and 422 for a redacted header with no stored value.
+            plan refuses, 422 for a redacted header with no stored value, and 503 when
+            header values cannot be sealed.
     """
-    current = _found(repository, org_id, monitor_id)
+    stored = _found(repository, org_id, monitor_id)
+    current = stored.monitor
     if body.version != current.version:
         raise _error(status.HTTP_409_CONFLICT, VERSION_CONFLICT, "The monitor changed since it was read.")
     if body.interval_s is not None:
@@ -255,11 +314,10 @@ def update_monitor(monitor_id: str, body: MonitorUpdate, org_id: OrgId, reposito
         except PlanLimitExceededError as error:
             raise _plan_refusal(error) from error
     changes: dict[str, object] = body.model_dump(exclude={"version", "check"}, exclude_none=True)
+    sealed = dict(stored.sealed_headers)
     if body.check is not None:
-        try:
-            changes["check"] = merge_redacted_headers(body.check, current.check.headers)
-        except ValueError as error:
-            raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, INVALID_HEADERS, str(error)) from error
+        sealed = _sealed(envelope, body.check.headers, org_id=org_id, monitor_id=monitor_id, stored=sealed)
+        changes["check"] = body.check
     paused = body.paused if body.paused is not None else current.paused
     if paused != current.paused:
         changes["state"] = "paused" if paused else "pending"
@@ -267,7 +325,7 @@ def update_monitor(monitor_id: str, body: MonitorUpdate, org_id: OrgId, reposito
     changes["updated_at"] = now_iso()
     updated = current.model_copy(update=changes)
     try:
-        repository.replace(updated, expected_version=current.version)
+        repository.replace(updated, sealed, expected_version=current.version)
     except MonitorConflictError as error:
         raise _error(status.HTTP_409_CONFLICT, VERSION_CONFLICT, "The monitor changed since it was read.") from error
     if paused and not current.paused:
@@ -293,7 +351,7 @@ def delete_monitor(monitor_id: str, org_id: OrgId, repository: Repo, shards: Sha
     Raises:
         HTTPException: 404 when the org holds no monitor by that id.
     """
-    current = _found(repository, org_id, monitor_id)
+    current = _found(repository, org_id, monitor_id).monitor
     if not repository.remove(org_id, monitor_id):
         raise _error(status.HTTP_404_NOT_FOUND, NOT_FOUND, "Monitor not found.")
     if not current.paused:
