@@ -177,7 +177,7 @@ jobs:
           "LOG_LEVEL": "INFO",
           "AWS_ACCESS_KEY_ID": "local",
           "AWS_SECRET_ACCESS_KEY": "local",
-          "AWS_DEFAULT_REGION": "us-east-1",
+          "AWS_DEFAULT_REGION": "us-west-2",
           "DYNAMODB_ENDPOINT_URL": "http://127.0.0.1:8001",
           "DYNAMODB_TABLE_PREFIX": "watchlamp-e2e-local"
         }

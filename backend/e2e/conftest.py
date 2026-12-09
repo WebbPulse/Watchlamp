@@ -22,7 +22,7 @@ pytest_plugins = ["webbpulse.e2e"]
 
 DOCUMENT_ENVIRONMENT: Final = {
     "TESTING": "1",
-    "AWS_DEFAULT_REGION": "us-east-1",
+    "AWS_DEFAULT_REGION": "us-west-2",
     "DYNAMODB_TABLE_PREFIX": "watchlamp-e2e-document",
     "ENVIRONMENT": "test",
     "LOG_LEVEL": "WARNING",

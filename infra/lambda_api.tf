@@ -46,8 +46,6 @@ module "api_lambda" {
     s3_key    = var.bootstrap_artifact_s3_key
   }
 
-  web_adapter_layer_arn = "arn:aws:lambda:${var.aws_region}:753240598075:layer:LambdaAdapterLayerArm64:28"
-
   memory_size = 1024
   timeout     = 15
 

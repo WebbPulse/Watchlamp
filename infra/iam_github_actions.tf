@@ -15,18 +15,17 @@ locals {
 
 locals {
   artifacts_account_id = "432410731887"
-  codeartifact_region  = "us-west-2"
 
-  codeartifact_domain_arn = "arn:aws:codeartifact:${local.codeartifact_region}:${local.artifacts_account_id}:domain/webbpulse"
+  codeartifact_domain_arn = "arn:aws:codeartifact:${var.aws_region}:${local.artifacts_account_id}:domain/webbpulse"
 
   codeartifact_repository_arns = [
     for name in ["npm", "npm-store", "pypi-store", "python", "shared"] :
-    "arn:aws:codeartifact:${local.codeartifact_region}:${local.artifacts_account_id}:repository/webbpulse/${name}"
+    "arn:aws:codeartifact:${var.aws_region}:${local.artifacts_account_id}:repository/webbpulse/${name}"
   ]
 
   codeartifact_package_arns = [
     for name in ["npm", "npm-store", "pypi-store", "python", "shared"] :
-    "arn:aws:codeartifact:${local.codeartifact_region}:${local.artifacts_account_id}:package/webbpulse/${name}/*"
+    "arn:aws:codeartifact:${var.aws_region}:${local.artifacts_account_id}:package/webbpulse/${name}/*"
   ]
 
   github_actions_codeartifact_statements = [

@@ -1,7 +1,7 @@
 variable "aws_region" {
-  description = "Primary AWS region for the stack. The confirmer Lambda lands in us-west-2 through the usw2 provider alias."
+  description = "Primary AWS region for the stack. The confirmer Lambda and any CloudFront certificate land in us-east-1 through the use1 provider alias."
   type        = string
-  default     = "us-east-1"
+  default     = "us-west-2"
 }
 
 variable "environment" {

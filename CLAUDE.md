@@ -99,8 +99,9 @@ Regenerate `.terraform.lock.hcl` after a provider change with
 Follows the global delivery pipeline. Repo-specific facts:
 
 - Accounts: staging `774098480052`, production `860922940110`. The stack is
-  in `us-east-1`; the `aws.usw2` provider alias reaches `us-west-2` for the
-  cross-region confirmer. CodeArtifact stays in `us-west-2`.
+  in `us-west-2`, the estate default, next to CodeArtifact and the Lambda
+  artifact buckets. The `aws.use1` provider alias reaches `us-east-1` for the
+  future cross-region confirmer and for any CloudFront ACM certificate.
 - State lives on the WebbPulse Terraform control plane, workspaces
   `Watchlamp-staging` and `Watchlamp-production`, working directory `infra/`,
   declared in WebbPulse-Platform. There is no `cloud` or `backend` block: the
@@ -112,7 +113,7 @@ Follows the global delivery pipeline. Repo-specific facts:
   `staging.watchlamp.dev` delegation PLAT-294 will wire; nothing is delegated yet.
 - Terraform never ships application code: the API function is created from
   `lambda/watchlamp-api/bootstrap.zip` in the account's
-  `webbpulse-lambda-artifacts-<account>-us-east-1` bucket, and CI publishes.
+  `webbpulse-lambda-artifacts-<account>-us-west-2` bucket, and CI publishes.
 - `deploy-backend.yml` builds the zip (WebbPulse-Artifacts
   `python-lambda-zip.yml`) when the Environment sets `LAMBDA_ARTIFACT_BUCKET`,
   then runs `update-function-code --publish`, moves `live` and smokes
@@ -128,7 +129,7 @@ Follows the global delivery pipeline. Repo-specific facts:
 | `AWS_DEPLOY_ROLE_ARN` | output `github_actions_deploy_role_arn` |
 | `CI_AWS_ROLE_ARN` | output `github_actions_ci_role_arn` (also needed at repo scope for PR CI) |
 | `CODEARTIFACT_DOMAIN_OWNER` | `432410731887` |
-| `LAMBDA_ARTIFACT_BUCKET` | `webbpulse-lambda-artifacts-<account>-us-east-1` |
+| `LAMBDA_ARTIFACT_BUCKET` | `webbpulse-lambda-artifacts-<account>-us-west-2` |
 | `DASHBOARD_S3_BUCKET`, `DASHBOARD_CLOUDFRONT_DISTRIBUTION_ID` | outputs `dashboard_*` |
 | `STATUS_PAGE_S3_BUCKET`, `STATUS_PAGE_CLOUDFRONT_DISTRIBUTION_ID` | outputs `status_page_*` |
 | `API_BASE_URL` | output `api_url` |
@@ -136,10 +137,9 @@ Follows the global delivery pipeline. Repo-specific facts:
 
 ## Gotchas
 
-- The Lambda Web Adapter layer is regional: `module.api_lambda` overrides the
-  module's `us-west-2` default with the `us-east-1` ARN.
-- The shared zip and SPA workflows take one `aws-region` for both CodeArtifact
-  and S3; they run with `us-west-2` and reach the `us-east-1` buckets through
-  S3's region redirect.
+- Keep the primary stack in `us-west-2`: Lambda zips must sit in a
+  same-region bucket, Platform's artifact buckets are `us-west-2` only, and
+  the shared zip and SPA workflows use one `aws-region` for CodeArtifact and
+  S3. Only the confirmer and CloudFront certificates use `aws.use1`.
 - `fastapi` includes routers lazily, so tests read routes from
   `app.openapi()["paths"]`, not `app.routes`.
