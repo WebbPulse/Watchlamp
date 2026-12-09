@@ -106,6 +106,10 @@ Follows the global delivery pipeline. Repo-specific facts:
   declared in WebbPulse-Platform. There is no `cloud` or `backend` block: the
   workspaces are VCS-driven. `env/<environment>.tfvars` carries per-environment
   values.
+- DNS: production owns the `watchlamp.dev` apex zone (`Z01462541UQK6J7SFITT6`,
+  created by the Route 53 Registrar), adopted by a production-only `import`
+  block in `route53.tf`. Staging declares `parent_route53_zone_id` for the
+  `staging.watchlamp.dev` delegation PLAT-294 will wire; nothing is delegated yet.
 - Terraform never ships application code: the API function is created from
   `lambda/watchlamp-api/bootstrap.zip` in the account's
   `webbpulse-lambda-artifacts-<account>-us-east-1` bucket, and CI publishes.

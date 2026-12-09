@@ -72,3 +72,13 @@ output "github_actions_ci_role_arn" {
   description = "Read-only CodeArtifact role pull request CI assumes, the value of CI_AWS_ROLE_ARN"
   value       = module.github_actions_ci_role.role_arn
 }
+
+output "apex_zone_id" {
+  description = "Hosted zone id of the apex domain, null outside production"
+  value       = one(aws_route53_zone.apex[*].zone_id)
+}
+
+output "apex_zone_name_servers" {
+  description = "Name servers of the apex hosted zone, null outside production"
+  value       = one(aws_route53_zone.apex[*].name_servers)
+}
