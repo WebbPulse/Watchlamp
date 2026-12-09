@@ -13,9 +13,7 @@ from typing import Annotated, Final
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_key, new_ulid, now_iso
 from webbpulse.http import CursorPage
-from webbpulse.identity.claims import AuthorizerClaims
 from webbpulse.identity.crypto import MasterKeyUnavailable, SealedSecret, SecretEnvelope
-from webbpulse.identity.scopes import claims_or_api_key, claims_tenant
 
 from app.crypto import master_key_source
 from app.domains.monitors.models import Monitor, MonitorCreate, MonitorUpdate, StoredMonitor
@@ -29,10 +27,10 @@ from app.domains.monitors.repository import (
 from app.domains.monitors.secrets import MissingHeaderValueError, monitor_header_envelope, seal_headers
 from app.domains.monitors.shards import NoopShardMembership, ShardMembership
 from app.settings import get_settings
+from app.tenancy import current_org
 
 DEFAULT_PAGE_SIZE: Final = 50
 MAX_PAGE_SIZE: Final = 100
-NO_ORGANIZATION: Final = "NO_ORGANIZATION"
 PLAN_LIMIT: Final = "PLAN_LIMIT_EXCEEDED"
 NOT_FOUND: Final = "NOT_FOUND"
 VERSION_CONFLICT: Final = "VERSION_CONFLICT"
@@ -47,8 +45,6 @@ class MonitorPage(CursorPage[Monitor]):
 
 router = APIRouter(prefix="/v1/monitors", tags=["monitors"])
 
-_claims = claims_or_api_key()
-
 
 def _error(status_code: int, error_code: str, message: str) -> HTTPException:
     """Build a refusal in the shared envelope's `message` and `error_code` shape.
@@ -62,24 +58,6 @@ def _error(status_code: int, error_code: str, message: str) -> HTTPException:
         The exception to raise.
     """
     return HTTPException(status_code=status_code, detail={"message": message, "error_code": error_code})
-
-
-async def current_org(claims: Annotated[AuthorizerClaims, Depends(_claims)]) -> str:
-    """Return the org the verified credential is bound to.
-
-    Args:
-        claims: The verified claims for this request.
-
-    Returns:
-        The org id.
-
-    Raises:
-        HTTPException: 403 when the credential is bound to no org.
-    """
-    org_id = claims_tenant(claims)
-    if not org_id:
-        raise _error(status.HTTP_403_FORBIDDEN, NO_ORGANIZATION, "This credential is not bound to an organization.")
-    return org_id
 
 
 def get_repository() -> MonitorRepository:

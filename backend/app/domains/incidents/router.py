@@ -2,6 +2,10 @@
 
 The org every route acts in is the one the verified credential is bound to, never one the
 client names, so an incident id from another org reads as not found.
+
+Resolving a monitor-detected incident by hand also releases the monitor's open incident in
+the same transaction, so the engine does not resolve it a second time and the monitor can
+open a new one if it fails again.
 """
 
 from datetime import UTC, datetime
@@ -11,11 +15,18 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_key, new_ulid
 from webbpulse.http import CursorPage
 
+from app.domains.incidents.dispatch import IncidentDispatch, IncidentDispatcher, NoopDispatcher
+from app.domains.incidents.engine import release_open_incident
 from app.domains.incidents.lifecycle import IncidentResolvedError, declare, post_update
 from app.domains.incidents.records import Incident, IncidentCreate, IncidentUpdate, IncidentUpdateCreate
-from app.domains.incidents.repository import IncidentConflictError, IncidentRepository, incident_repository
-from app.domains.monitors.router import current_org
+from app.domains.incidents.repository import (
+    IncidentConflictError,
+    IncidentRepository,
+    StoredMonitorState,
+    incident_repository,
+)
 from app.settings import get_settings
+from app.tenancy import current_org
 
 DEFAULT_PAGE_SIZE: Final = 50
 MAX_PAGE_SIZE: Final = 100
@@ -78,9 +89,19 @@ def get_clock() -> datetime:
     return datetime.now(UTC)
 
 
+def get_dispatcher() -> IncidentDispatcher:
+    """Return the dispatcher manual openings and resolutions go to.
+
+    Returns:
+        The no-op dispatcher, until the alert sinks provide their own.
+    """
+    return NoopDispatcher()
+
+
 OrgId = Annotated[str, Depends(current_org)]
 Repo = Annotated[IncidentRepository, Depends(get_repository)]
 Now = Annotated[datetime, Depends(get_clock)]
+Dispatcher = Annotated[IncidentDispatcher, Depends(get_dispatcher)]
 
 
 def _found(repository: IncidentRepository, org_id: str, incident_id: str) -> Incident:
@@ -103,6 +124,24 @@ def _found(repository: IncidentRepository, org_id: str, incident_id: str) -> Inc
     return incident
 
 
+def _released_monitor(repository: IncidentRepository, incident: Incident) -> StoredMonitorState | None:
+    """Read the monitor state a manual resolve must release, if any.
+
+    Args:
+        repository: The incident repository.
+        incident: The incident being resolved.
+
+    Returns:
+        The monitor's released state at the version it was read, or None when the incident
+        is manual or its monitor no longer holds it open.
+    """
+    if incident.monitor_id is None:
+        return None
+    stored = repository.monitor_state(incident.org_id, incident.monitor_id)
+    released = release_open_incident(stored.state, incident.incident_id)
+    return StoredMonitorState(state=released, version=stored.version) if released is not None else None
+
+
 def _start_key(cursor: str | None, scope: str) -> dict[str, Any] | None:
     """Decode a page cursor issued for one scope.
 
@@ -123,7 +162,9 @@ def _start_key(cursor: str | None, scope: str) -> dict[str, Any] | None:
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def declare_incident(body: IncidentCreate, org_id: OrgId, repository: Repo, now: Now) -> PostedUpdate:
+def declare_incident(
+    body: IncidentCreate, org_id: OrgId, repository: Repo, now: Now, dispatcher: Dispatcher
+) -> PostedUpdate:
     """Declare a manual incident in the caller's org with its first update.
 
     Args:
@@ -131,12 +172,14 @@ def declare_incident(body: IncidentCreate, org_id: OrgId, repository: Repo, now:
         org_id: The caller's org.
         repository: The incident repository.
         now: The current time.
+        dispatcher: Where the opening goes once stored.
 
     Returns:
         The first update, with the new incident.
     """
     declared = declare(org_id, body, incident_id=new_ulid(now), update_id=new_ulid(now), now=now)
     repository.create(declared.incident, declared.update)
+    dispatcher.dispatch(IncidentDispatch(org_id=org_id, monitor_id=None, effect=declared.effect))
     return PostedUpdate(**declared.update.model_dump(), incident=declared.incident)
 
 
@@ -178,8 +221,14 @@ def get_incident(incident_id: str, org_id: OrgId, repository: Repo) -> Incident:
 
 
 @router.post("/{incident_id}/updates", status_code=status.HTTP_201_CREATED)
-def post_incident_update(
-    incident_id: str, body: IncidentUpdateCreate, org_id: OrgId, repository: Repo, now: Now
+def post_incident_update(  # noqa: PLR0913
+    incident_id: str,
+    body: IncidentUpdateCreate,
+    *,
+    org_id: OrgId,
+    repository: Repo,
+    now: Now,
+    dispatcher: Dispatcher,
 ) -> PostedUpdate:
     """Post a human update on one of the caller's incidents.
 
@@ -189,6 +238,7 @@ def post_incident_update(
         org_id: The caller's org.
         repository: The incident repository.
         now: The current time.
+        dispatcher: Where a resolution goes once stored.
 
     Returns:
         The update, with the incident's state after it.
@@ -203,10 +253,13 @@ def post_incident_update(
         posted = post_update(current, body, update_id=new_ulid(now), now=now)
     except IncidentResolvedError as error:
         raise _error(status.HTTP_409_CONFLICT, INCIDENT_RESOLVED, "The incident is resolved.") from error
+    released = _released_monitor(repository, current) if posted.effect is not None else None
     try:
-        repository.post(posted.incident, posted.update, expected_version=current.version)
+        repository.post(posted.incident, posted.update, expected_version=current.version, monitor_state=released)
     except IncidentConflictError as error:
         raise _error(status.HTTP_409_CONFLICT, VERSION_CONFLICT, "The incident changed since it was read.") from error
+    if posted.effect is not None:
+        dispatcher.dispatch(IncidentDispatch(org_id=org_id, monitor_id=current.monitor_id, effect=posted.effect))
     return PostedUpdate(**posted.update.model_dump(), incident=posted.incident)
 
 

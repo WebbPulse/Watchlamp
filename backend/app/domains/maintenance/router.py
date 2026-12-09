@@ -23,8 +23,8 @@ from app.domains.maintenance.repository import (
     MaintenanceRepository,
     maintenance_repository,
 )
-from app.domains.monitors.router import current_org
 from app.settings import get_settings
+from app.tenancy import current_org
 
 DEFAULT_PAGE_SIZE: Final = 50
 MAX_PAGE_SIZE: Final = 100

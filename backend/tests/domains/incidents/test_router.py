@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pytest
 
+from app.domains.incidents.dispatch import InMemoryDispatcher
+from app.domains.incidents.models import MonitorState, OpenIncident, OpenIncidentRecord, ResolveIncident
 from app.domains.incidents.records import Incident
 from app.domains.incidents.repository import IncidentRepository, incident_key, incident_repository
-from app.domains.incidents.router import get_clock
+from app.domains.incidents.router import get_clock, get_dispatcher
 from app.settings import get_settings
 from tests.domains.monitors.conftest import ORG_A, ORG_B, auth_headers
 
@@ -75,6 +77,67 @@ def clock(client: TestClient, repository: IncidentRepository) -> Iterator[Clock]
     app.dependency_overrides[get_clock] = lambda: pinned.now
     yield pinned
     app.dependency_overrides.pop(get_clock, None)
+
+
+@pytest.fixture
+def dispatcher(client: TestClient) -> Iterator[InMemoryDispatcher]:
+    """Record what the router dispatches.
+
+    Args:
+        client: The test client whose app is overridden.
+
+    Yields:
+        The recording dispatcher.
+    """
+    recorder = InMemoryDispatcher()
+    app: Any = client.app
+    app.dependency_overrides[get_dispatcher] = lambda: recorder
+    yield recorder
+    app.dependency_overrides.pop(get_dispatcher, None)
+
+
+def _monitor_incident(repository: IncidentRepository, now: datetime, monitor_id: str = "mon1") -> Incident:
+    """Store a monitor-detected incident and the monitor state holding it open, as the engine does.
+
+    Args:
+        repository: The incident repository.
+        now: When it opened.
+        monitor_id: The monitor.
+
+    Returns:
+        The stored incident.
+    """
+    incident_id = f"{monitor_id}-20261209T120000000000Z"
+    incident = Incident(
+        incident_id=incident_id,
+        org_id=ORG_A,
+        source="monitor",
+        monitor_id=monitor_id,
+        dedup_key=f"{ORG_A}:{monitor_id}:{incident_id}",
+        title="Homepage is down",
+        severity="critical",
+        status="investigating",
+        components=(monitor_id,),
+        started_at=now,
+        resolved_at=None,
+        version=1,
+        created_at=now,
+        updated_at=now,
+    )
+    record = OpenIncidentRecord(
+        incident_id=incident_id, dedup_key=incident.dedup_key, severity="critical", started_at=now
+    )
+    state = MonitorState(
+        org_id=ORG_A,
+        monitor_id=monitor_id,
+        health="down",
+        confirmed_down=3,
+        failing_since=now,
+        open_incident=record,
+    )
+    repository.put({**incident.model_dump(mode="json", exclude_none=True), **incident_key(ORG_A, incident_id)})
+    repository.commit([repository.state_action(state, expected_version=0)])
+    return incident
 
 
 def _declare(client: TestClient, headers: dict[str, str] = A, **overrides: object) -> dict[str, Any]:
@@ -269,3 +332,79 @@ def test_a_monitor_incident_takes_human_updates(
 
     assert response.status_code == 201, response.body
     assert response.body["incident"]["monitor_id"] == "mon1"
+
+
+def test_resolving_a_monitor_incident_by_hand_releases_the_monitor(
+    client: TestClient, clock: Clock, repository: IncidentRepository, dispatcher: InMemoryDispatcher
+) -> None:
+    """A manual resolve clears the monitor's open incident and restarts it from up."""
+    incident = _monitor_incident(repository, clock.now)
+    clock.advance(10)
+
+    response = _post(client, incident.incident_id, "resolved", 1, body="Rolled back.")
+
+    assert response.status_code == 201, response.body
+    stored = repository.monitor_state(ORG_A, "mon1")
+    assert stored.state.open_incident is None
+    assert stored.state.health == "up"
+    assert stored.state.confirmed_down == 0
+    assert stored.version == 2
+    [change] = dispatcher.sent
+    assert isinstance(change.effect, ResolveIncident)
+    assert change.monitor_id == "mon1"
+    assert change.effect.dedup_key == incident.dedup_key
+
+
+def test_a_non_resolving_update_leaves_the_monitor_holding_its_incident(
+    client: TestClient, clock: Clock, repository: IncidentRepository, dispatcher: InMemoryDispatcher
+) -> None:
+    """Only a resolve touches the monitor state or dispatches anything."""
+    incident = _monitor_incident(repository, clock.now)
+
+    response = _post(client, incident.incident_id, "identified", 1)
+
+    assert response.status_code == 201, response.body
+    stored = repository.monitor_state(ORG_A, "mon1")
+    assert stored.state.open_incident is not None
+    assert stored.version == 1
+    assert dispatcher.sent == []
+
+
+def test_a_manual_resolve_leaves_a_monitor_holding_another_incident(
+    client: TestClient, clock: Clock, repository: IncidentRepository
+) -> None:
+    """Resolving an older incident by hand does not release the monitor's current one."""
+    stale = _monitor_incident(repository, clock.now)
+    current = OpenIncidentRecord(
+        incident_id="mon1-newer", dedup_key=f"{ORG_A}:mon1:mon1-newer", severity="critical", started_at=clock.now
+    )
+    held = repository.monitor_state(ORG_A, "mon1")
+    newer = held.state.model_copy(update={"open_incident": current})
+    repository.commit([repository.state_action(newer, expected_version=held.version)])
+
+    response = _post(client, stale.incident_id, "resolved", 1)
+
+    assert response.status_code == 201, response.body
+    stored = repository.monitor_state(ORG_A, "mon1")
+    assert stored.state.open_incident == current
+
+
+@pytest.mark.usefixtures("clock")
+def test_declaring_dispatches_an_opening_with_no_monitor(client: TestClient, dispatcher: InMemoryDispatcher) -> None:
+    """A manual incident's opening reaches the dispatcher with its manual dedup key."""
+    created = _declare(client)
+
+    [change] = dispatcher.sent
+    assert isinstance(change.effect, OpenIncident)
+    assert change.monitor_id is None
+    assert change.org_id == ORG_A
+    assert change.effect.dedup_key == created["incident"]["dedup_key"]
+
+
+def test_a_credential_bound_to_no_org_is_forbidden(client: TestClient, repository: IncidentRepository) -> None:
+    """The shared org dependency refuses an unbound credential here as it does for monitors."""
+    _ = repository
+    response = client.get("/v1/incidents", headers=auth_headers(None))
+
+    assert response.status_code == 403
+    assert response.json()["error_code"] == "NO_ORGANIZATION"
