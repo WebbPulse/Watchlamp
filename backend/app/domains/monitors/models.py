@@ -6,10 +6,12 @@ time; the prober resolves and vets it again before every request.
 """
 
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from ipaddress import ip_address
 from typing import Annotated, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, field_validator
+from webbpulse.identity.crypto import SealedSecret
 
 from app.domains.checks.models import CheckConfig
 from app.domains.checks.ssrf import is_allowed_port, is_blocked_address
@@ -174,26 +176,14 @@ class Monitor(BaseModel):
         return self.model_copy(update={"check": self.check.model_copy(update={"headers": headers})})
 
 
-def merge_redacted_headers(check: CheckConfig, stored: Mapping[str, str]) -> CheckConfig:
-    """Restore stored header values a client echoed back as the redaction marker.
+@dataclass(frozen=True, slots=True)
+class StoredMonitor:
+    """A monitor as the table holds it: redacted, with each header value sealed beside it.
 
-    Args:
-        check: The replacement check from the client.
-        stored: The headers currently stored.
-
-    Returns:
-        The check with every redacted value that names a stored header restored.
-
-    Raises:
-        ValueError: When a redacted value names a header that is not stored.
+    Attributes:
+        monitor: The monitor, every header value already `REDACTED`.
+        sealed_headers: The sealed value of each custom header, by header name.
     """
-    headers: dict[str, str] = {}
-    for name, value in check.headers.items():
-        if value != REDACTED:
-            headers[name] = value
-            continue
-        if name not in stored:
-            msg = f"header {name!r} is redacted but has no stored value"
-            raise ValueError(msg)
-        headers[name] = stored[name]
-    return check.model_copy(update={"headers": headers})
+
+    monitor: Monitor
+    sealed_headers: Mapping[str, SealedSecret] = field(default_factory=dict)

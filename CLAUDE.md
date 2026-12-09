@@ -95,7 +95,12 @@ Regenerate `.terraform.lock.hcl` after a provider change with
 - **Events**: one EventBridge bus, `watchlamp-<env>`, named to the app in
   `EVENT_BUS_NAME`
 - **Config**: `ENVIRONMENT`, `DYNAMODB_TABLE_PREFIX`, `DYNAMODB_ENDPOINT_URL`,
-  `EVENT_BUS_NAME`, `CORS_ALLOW_ORIGINS`, `LOG_LEVEL`
+  `EVENT_BUS_NAME`, `CORS_ALLOW_ORIGINS`, `LOG_LEVEL`, `ENVELOPE_MASTER_SECRET_ID`
+  (`ENVELOPE_MASTER_KEY` locally and in tests)
+- **Secrets at rest**: monitor header values and alert sink tokens are sealed with
+  `PurposeEnvelope` (`app/crypto.py`), one purpose per kind, held as `SecretEnvelope`.
+  The master key is the Secrets Manager secret `watchlamp/<env>/envelope-master`,
+  declared empty in `infra/secrets.tf` and populated by stdin from 1Password
 
 ## Deployment
 
