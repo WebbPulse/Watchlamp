@@ -38,11 +38,9 @@ jobs:
             dashboard:
               - 'frontend/dashboard/**'
               - '.github/workflows/ci.yml'
-              - '.github/workflows/playwright.yml'
             status-page:
               - 'frontend/status-page/**'
               - '.github/workflows/ci.yml'
-              - '.github/workflows/playwright.yml'
             infra:
               - 'infra/**'
               - '.github/workflows/ci.yml'
@@ -92,6 +90,8 @@ jobs:
       typecheck-command: ""
       test-command: npm run test:run -- --coverage
       build-command: npm run build
+      run-playwright: true
+      playwright-command: npm run test:e2e
       codeartifact-domain: webbpulse
       codeartifact-repository: npm
       codeartifact-namespace: "@webbpulse"
@@ -117,40 +117,12 @@ jobs:
       typecheck-command: ""
       test-command: npm run test:run -- --coverage
       build-command: npm run build
+      run-playwright: true
+      playwright-command: npm run test:e2e -- --reporter=list
       codeartifact-domain: webbpulse
       codeartifact-repository: npm
       codeartifact-namespace: "@webbpulse"
       aws-region: us-west-2
-    secrets:
-      role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
-      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
-
-  dashboard-playwright:
-    name: Dashboard browser
-    needs: changes
-    if: needs.changes.outputs.dashboard == 'true'
-    permissions:
-      contents: read
-      id-token: write
-    uses: ./.github/workflows/playwright.yml
-    with:
-      working-directory: frontend/dashboard
-      report-name: playwright-report-dashboard
-    secrets:
-      role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
-      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
-
-  status-page-playwright:
-    name: Status page browser
-    needs: changes
-    if: needs.changes.outputs.status-page == 'true'
-    permissions:
-      contents: read
-      id-token: write
-    uses: ./.github/workflows/playwright.yml
-    with:
-      working-directory: frontend/status-page
-      report-name: playwright-report-status-page
     secrets:
       role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
       codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
@@ -256,21 +228,27 @@ jobs:
     permissions:
       contents: read
 
+  standards:
+    name: Standards
+    uses: WebbPulse/.github/.github/workflows/standards.yml@f1abd15f83d8ebc0137a58f0c103283cd3ceb67c # v3.51.0
+    permissions:
+      contents: read
+
   all-checks-passed:
     name: all-checks-passed
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, backend, dashboard, status-page, dashboard-playwright, status-page-playwright, infra, edge-functions, e2e-local, workflow-lint, dependency-pins]
+    needs: [changes, backend, dashboard, status-page, infra, edge-functions, e2e-local, workflow-lint, dependency-pins, standards]
     if: always()
     steps:
-      - name: Fail unless every upstream job succeeded or was skipped
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          set -euo pipefail
-          echo "$RESULTS"
-          if echo "$RESULTS" | grep -Eq '"result": *"(failure|cancelled)"'; then
-            echo "::error::at least one upstream job failed or was cancelled"
-            exit 1
-          fi
-          echo "Every upstream job succeeded or was skipped."
+      - name: Fail unless every upstream job passed, and every job whose area changed ran
+        uses: WebbPulse/.github/actions/all-needs-passed@f1abd15f83d8ebc0137a58f0c103283cd3ceb67c # v3.51.0
+        with:
+          needs-json: ${{ toJSON(needs) }}
+          required-when-changed: |
+            backend: backend
+            dashboard: dashboard
+            status-page: status-page
+            infra: infra
+            edge-functions: infra
+            e2e-local: backend, dashboard
