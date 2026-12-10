@@ -27,6 +27,8 @@ class Settings(BaseServiceSettings):
             type, read from `ALERT_QUEUE_URLS` as JSON. A type with no queue is not dispatched.
         alert_email_from: The verified SES address alert email is sent from, empty until one
             is set up.
+        standupless_alerts_url: The Standupless alert intake (`POST /v1/alerts`) the
+            Standupless sink pages through, empty where none is configured.
     """
 
     dynamodb_table_prefix: str = "watchlamp-local"
@@ -36,6 +38,7 @@ class Settings(BaseServiceSettings):
     envelope_master_key: SecretStr | None = None
     alert_queue_urls: dict[str, str] = Field(default_factory=dict)
     alert_email_from: str = ""
+    standupless_alerts_url: str = ""
 
 
 @lru_cache(maxsize=1)

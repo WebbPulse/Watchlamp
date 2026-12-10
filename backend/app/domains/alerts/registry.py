@@ -23,6 +23,8 @@ from app.domains.checks.transport import pinned_transport
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
+    import httpx
+
     from app.domains.alerts.models import AlertEvent
     from app.domains.alerts.records import AlertSink, SinkType
     from app.domains.alerts.ses import EmailSender
@@ -237,6 +239,10 @@ class SinkDependencies:
         resolver: Resolves hostnames for the SSRF guard.
         transport_factory: Builds the transport pinned to a vetted address.
         clock: The current time, for signatures.
+        standupless_alerts_url: The Standupless alert intake (`POST /v1/alerts`) URL, empty
+            when none is configured.
+        http_transport: The transport for calls to fixed first-party and vendor APIs, None
+            for the default network one.
     """
 
     email_sender: EmailSender
@@ -244,6 +250,8 @@ class SinkDependencies:
     resolver: Resolver = field(default=system_resolver)
     transport_factory: TransportFactory = field(default=pinned_transport)
     clock: Callable[[], datetime] = field(default=_utc_now)
+    standupless_alerts_url: str = ""
+    http_transport: httpx.AsyncBaseTransport | None = None
 
 
 @dataclass(frozen=True, slots=True)

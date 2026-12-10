@@ -496,7 +496,11 @@ def default_worker() -> AlertWorker:
         repository=alert_sink_repository(settings),
         sealer=sink_sealer(settings),
         registry=default_registry(),
-        dependencies=SinkDependencies(email_sender=SesEmailSender(), email_from=settings.alert_email_from),
+        dependencies=SinkDependencies(
+            email_sender=SesEmailSender(),
+            email_from=settings.alert_email_from,
+            standupless_alerts_url=settings.standupless_alerts_url,
+        ),
         visibility=SqsVisibilityChanger(),
     )
 

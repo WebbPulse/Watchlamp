@@ -135,13 +135,36 @@ def test_unsafe_webhook_urls_are_refused_at_save(api: TestClient, url: str, erro
     assert WEBHOOK_SECRET not in response.text
 
 
-@pytest.mark.parametrize("sink_type", ["linear", "standupless"])
-def test_tracker_sinks_are_unavailable_until_their_module_lands(api: TestClient, sink_type: str) -> None:
+def test_a_tracker_sink_is_unavailable_until_its_module_lands(api: TestClient) -> None:
     """A known type with no registered module is refused, not stored."""
-    response = api.post(SINKS, json={"name": "x", "type": sink_type, "config": {}}, headers=A)
+    response = api.post(SINKS, json={"name": "x", "type": "linear", "config": {}}, headers=A)
 
     assert response.status_code == 422
     assert response.json()["error_code"] == "SINK_TYPE_UNAVAILABLE"
+
+
+def test_a_standupless_sink_is_saved_with_its_key_sealed(api: TestClient) -> None:
+    """The integration key is sealed at save and never returned."""
+    key = "stup_ik_0123456789abcdefSECRET"
+    response = api.post(
+        SINKS, json={"name": "on-call", "type": "standupless", "config": {"integration_key": key}}, headers=A
+    )
+
+    assert response.status_code == 201
+    created = response.json()
+    assert (created["config"], created["secrets_set"]) == ({}, ["integration_key"])
+    assert key not in response.text
+    stored = alert_sink_repository(get_settings()).find(ORG_A, created["sink_id"])
+    assert stored is not None
+    assert set(stored.sealed) == {"integration_key"}
+
+
+def test_a_standupless_sink_needs_its_key(api: TestClient) -> None:
+    """A Standupless sink without an integration key is refused."""
+    response = api.post(SINKS, json={"name": "x", "type": "standupless", "config": {}}, headers=A)
+
+    assert response.status_code == 422
+    assert response.json()["error_code"] == "INVALID_CONFIG"
 
 
 def test_a_webhook_needs_both_secrets(api: TestClient) -> None:

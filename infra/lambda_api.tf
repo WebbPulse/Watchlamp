@@ -73,9 +73,10 @@ module "api_lambda" {
       handler     = "app.alert_worker.handler"
       timeout     = local.alert_worker_timeout_seconds
       memory_size = 512
-      description = "Delivers queued incident alerts to email and webhook sinks"
+      description = "Delivers queued incident alerts to email, webhook and Standupless sinks"
       environment_variables = {
-        SERVICE_NAME = "watchlamp-alert-worker"
+        SERVICE_NAME           = "watchlamp-alert-worker"
+        STANDUPLESS_ALERTS_URL = local.standupless_alerts_url
       }
     }
   }

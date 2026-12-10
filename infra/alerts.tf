@@ -1,5 +1,7 @@
 locals {
-  alert_sink_types = toset(["email", "webhook"])
+  alert_sink_types = toset(["email", "standupless", "webhook"])
+
+  standupless_alerts_url = var.environment == "production" ? "https://api.standupless.dev/v1/alerts" : "https://api.staging.standupless.dev/v1/alerts"
 
   alert_worker_timeout_seconds = 60
 
