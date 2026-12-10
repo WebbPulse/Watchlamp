@@ -5,7 +5,11 @@ import prettier from 'eslint-plugin-prettier';
 
 export default [
   ...reactConfig({
-    project: ['./tsconfig.app.json', './tsconfig.node.json'],
+    project: [
+      './tsconfig.app.json',
+      './tsconfig.node.json',
+      './tsconfig.e2e.json',
+    ],
     tsconfigRootDir: import.meta.dirname,
     plugins: { 'react-hooks': reactHooks, 'react-refresh': reactRefresh },
   }),
