@@ -2,6 +2,8 @@
 
 Email sends an incident's opening and its resolution. It has no secrets, and nothing it
 sends can be edited later, so an update is skipped rather than sent as a fresh email.
+Only recipients that confirmed they want alert email are sent to, and each send spends the
+org's daily allowance; one the allowance cannot cover is dropped, not retried.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from app.domains.alerts.registry import (
 from app.domains.alerts.ses import EmailMessage
 
 if TYPE_CHECKING:
+    from app.domains.alerts.email_confirmations import ConfirmedRecipients, EmailSendCap
     from app.domains.alerts.registry import Delivery, Sink, SinkDependencies
     from app.domains.alerts.ses import EmailSender
 
@@ -77,15 +80,53 @@ class EmailSinkConfig(SinkConfig):
 class EmailSink:
     """Sends alert email through an `EmailSender`."""
 
-    def __init__(self, sender: EmailSender, from_address: str) -> None:
-        """Bind the sink to its sender and From address.
+    def __init__(
+        self,
+        sender: EmailSender,
+        from_address: str,
+        *,
+        recipients: ConfirmedRecipients | None,
+        cap: EmailSendCap | None,
+    ) -> None:
+        """Bind the sink to its sender, From address, confirmations and send cap.
 
         Args:
             sender: Sends the email.
             from_address: The verified From address, empty when none is configured.
+            recipients: Answers which recipients confirmed, None to treat none as confirmed.
+            cap: The org's daily allowance, None to send nothing.
         """
         self._sender = sender
         self._from = from_address
+        self._recipients = recipients
+        self._cap = cap
+
+    def _confirmed(self, org_id: str, addresses: list[str]) -> tuple[str, ...]:
+        """Keep the recipients that confirmed, in configured order.
+
+        Args:
+            org_id: The org that owns the sink.
+            addresses: The configured recipients.
+
+        Returns:
+            The confirmed recipients.
+        """
+        if self._recipients is None:
+            return ()
+        confirmed = self._recipients.confirmed(org_id, addresses)
+        return tuple(address for address in addresses if address in confirmed)
+
+    def _within_cap(self, org_id: str, count: int) -> bool:
+        """Spend the org's allowance on `count` recipients.
+
+        Args:
+            org_id: The org that owns the sink.
+            count: How many recipients the email goes to.
+
+        Returns:
+            True when the allowance covered them.
+        """
+        return self._cap is not None and self._cap.take(org_id, count)
 
     async def _send(self, delivery: Delivery) -> DeliveryResult:
         """Render and send the delivery's event.
@@ -94,7 +135,8 @@ class EmailSink:
             delivery: The event and the sink.
 
         Returns:
-            The outcome, carrying the provider's message id.
+            The outcome, carrying the provider's message id; `skipped` when no recipient
+            confirmed, `dropped_for_cap` when the org's daily allowance is spent.
 
         Raises:
             TransientDeliveryError: When no From address is configured yet.
@@ -107,17 +149,25 @@ class EmailSink:
         if not isinstance(config, EmailSinkConfig):
             msg = "the sink's configuration is not an email configuration"
             raise PermanentDeliveryError(msg, disable_sink=True)
+        org_id = delivery.sink.org_id
+        recipients = await asyncio.to_thread(self._confirmed, org_id, config.recipients)
+        if not recipients:
+            return DeliveryResult(status="skipped", detail="no recipient has confirmed alert email")
+        if not await asyncio.to_thread(self._within_cap, org_id, len(recipients)):
+            return DeliveryResult(status="dropped_for_cap", detail="the org's daily alert email cap is reached")
         rendered = render_alert_email(delivery.event)
         message = EmailMessage(
             sender=self._from,
-            recipients=tuple(config.recipients),
+            recipients=recipients,
             subject=rendered.subject,
             text=rendered.text,
             html=rendered.html,
             headers={DEDUP_HEADER: delivery.event.dedup_key},
         )
         message_id = await asyncio.to_thread(self._sender.send, message)
-        return DeliveryResult(status="delivered", external_id=message_id or None)
+        unconfirmed = len(config.recipients) - len(recipients)
+        detail = f"{unconfirmed} unconfirmed recipients left out" if unconfirmed else None
+        return DeliveryResult(status="delivered", external_id=message_id or None, detail=detail)
 
     async def trigger(self, delivery: Delivery) -> DeliveryResult:
         """Send the email that an incident opened.
@@ -158,12 +208,17 @@ def _build(dependencies: SinkDependencies) -> Sink:
     """Build the email sink from the shared dependencies.
 
     Args:
-        dependencies: The sender and From address.
+        dependencies: The sender, From address, confirmations and send cap.
 
     Returns:
         The sink.
     """
-    return EmailSink(dependencies.email_sender, dependencies.email_from)
+    return EmailSink(
+        dependencies.email_sender,
+        dependencies.email_from,
+        recipients=dependencies.email_recipients,
+        cap=dependencies.email_cap,
+    )
 
 
 SINK: Final = SinkPlugin(type="email", config_model=EmailSinkConfig, build=_build)

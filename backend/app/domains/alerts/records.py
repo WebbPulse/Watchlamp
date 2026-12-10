@@ -17,7 +17,9 @@ if TYPE_CHECKING:
 
 SinkType = Literal["email", "webhook", "standupless", "linear"]
 DeliveryKind = Literal["trigger", "update", "resolve"]
-DeliveryStatus = Literal["delivered", "skipped", "retrying", "rate_limited", "rejected", "sink_disabled"]
+DeliveryStatus = Literal[
+    "delivered", "skipped", "dropped_for_cap", "retrying", "rate_limited", "rejected", "sink_disabled"
+]
 SinkName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 SinkConfigBody = dict[str, JsonValue]
 

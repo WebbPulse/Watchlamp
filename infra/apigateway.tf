@@ -51,6 +51,9 @@ module "api" {
     "PATCH /v1/alert-sinks/{sink_id}"  = local.tenant_route
     "DELETE /v1/alert-sinks/{sink_id}" = local.tenant_route
 
+    "GET /v1/email-confirmations/{token}"  = { integration = "api" }
+    "POST /v1/email-confirmations/{token}" = { integration = "api" }
+
     "POST /v1/integrations/linear/install"              = local.tenant_route
     "POST /v1/integrations/linear/complete"             = local.tenant_route
     "GET /v1/integrations/linear/sinks/{sink_id}/teams" = local.tenant_route

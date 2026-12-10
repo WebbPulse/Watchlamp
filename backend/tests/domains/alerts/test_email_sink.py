@@ -13,7 +13,7 @@ from app.domains.alerts.registry import Delivery, PermanentDeliveryError, Transi
 from app.domains.alerts.ses import EmailMessage, SesEmailSender
 from app.domains.alerts.sinks.email import DEDUP_HEADER, EmailSink, EmailSinkConfig
 from tests.domains.alerts.conftest import make_event
-from tests.domains.alerts.fakes import FakeEmailSender, make_sink
+from tests.domains.alerts.fakes import FakeConfirmedRecipients, FakeEmailSender, FakeSendCap, make_sink
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -23,6 +23,29 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.anyio
 
 FROM = "alerts@watchlamp.dev"
+BOTH = frozenset({"oncall@example.com", "ops@example.com"})
+
+
+def _sink(
+    sender: FakeEmailSender,
+    from_address: str = FROM,
+    *,
+    confirmed: frozenset[str] = BOTH,
+    cap: FakeSendCap | None = None,
+) -> EmailSink:
+    """Build an email sink whose recipients confirmed and whose cap has room.
+
+    Args:
+        sender: The fake sender.
+        from_address: The From address.
+        confirmed: The addresses that confirmed.
+        cap: The allowance, or None for a roomy one.
+
+    Returns:
+        The sink.
+    """
+    allowance = cap if cap is not None else FakeSendCap()
+    return EmailSink(sender, from_address, recipients=FakeConfirmedRecipients(confirmed), cap=allowance)
 
 
 def _delivery(action: str = "trigger") -> Delivery:
@@ -43,7 +66,7 @@ async def test_a_trigger_is_rendered_and_sent_to_every_recipient() -> None:
     """The opening email goes to the configured recipients, tagged with the dedup key."""
     sender = FakeEmailSender()
 
-    result = await EmailSink(sender, FROM).trigger(_delivery())
+    result = await _sink(sender).trigger(_delivery())
 
     assert result.status == "delivered"
     assert result.external_id == "ses-1"
@@ -59,7 +82,7 @@ async def test_a_resolve_renders_the_recovery() -> None:
     """The resolution email reads as a recovery."""
     sender = FakeEmailSender()
 
-    await EmailSink(sender, FROM).resolve(_delivery("resolve"))
+    await _sink(sender).resolve(_delivery("resolve"))
 
     assert sender.sent[0].subject.startswith("[Watchlamp] Resolved")
 
@@ -68,7 +91,7 @@ async def test_an_update_is_skipped() -> None:
     """Email sends no updates."""
     sender = FakeEmailSender()
 
-    result = await EmailSink(sender, FROM).update(_delivery())
+    result = await _sink(sender).update(_delivery())
 
     assert result.status == "skipped"
     assert sender.sent == []
@@ -77,7 +100,53 @@ async def test_an_update_is_skipped() -> None:
 async def test_no_from_address_is_retried() -> None:
     """Without a verified From address, the delivery waits rather than being dropped."""
     with pytest.raises(TransientDeliveryError):
-        await EmailSink(FakeEmailSender(), "").trigger(_delivery())
+        await _sink(FakeEmailSender(), "").trigger(_delivery())
+
+
+async def test_unconfirmed_recipients_receive_no_alert() -> None:
+    """With nobody confirmed, nothing is sent and the delivery is skipped without spending the cap."""
+    sender = FakeEmailSender()
+    cap = FakeSendCap()
+
+    result = await _sink(sender, confirmed=frozenset(), cap=cap).trigger(_delivery())
+
+    assert (result.status, result.detail) == ("skipped", "no recipient has confirmed alert email")
+    assert sender.sent == []
+    assert cap.taken == []
+
+
+async def test_only_confirmed_recipients_are_sent_to() -> None:
+    """An unconfirmed recipient is left out of the email, and the outcome says so."""
+    sender = FakeEmailSender()
+    cap = FakeSendCap()
+
+    result = await _sink(sender, confirmed=frozenset({"ops@example.com"}), cap=cap).trigger(_delivery())
+
+    assert result.status == "delivered"
+    assert result.detail == "1 unconfirmed recipients left out"
+    assert sender.sent[0].recipients == ("ops@example.com",)
+    assert cap.taken == [("org-a", 1)]
+
+
+async def test_a_send_past_the_daily_cap_is_dropped() -> None:
+    """When the org's allowance cannot cover every recipient, nothing is sent and it is recorded."""
+    sender = FakeEmailSender()
+
+    result = await _sink(sender, cap=FakeSendCap(remaining=1)).trigger(_delivery())
+
+    assert (result.status, result.detail) == ("dropped_for_cap", "the org's daily alert email cap is reached")
+    assert sender.sent == []
+
+
+async def test_without_confirmations_or_a_cap_nothing_is_sent() -> None:
+    """A sink built with no confirmation store or cap fails closed."""
+    sender = FakeEmailSender()
+
+    unconfirmed = await EmailSink(sender, FROM, recipients=None, cap=FakeSendCap()).trigger(_delivery())
+    uncapped = await EmailSink(sender, FROM, recipients=FakeConfirmedRecipients(BOTH), cap=None).trigger(_delivery())
+
+    assert (unconfirmed.status, uncapped.status) == ("skipped", "dropped_for_cap")
+    assert sender.sent == []
 
 
 @pytest.mark.parametrize(

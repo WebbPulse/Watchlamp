@@ -4,15 +4,32 @@ The org every route acts in is the one the verified credential is bound to, so n
 can reach another org's sinks. A sink's secrets are sealed on create and update, bound to
 the org, the sink and the field, and no response ever carries one: a read names which are
 set. A webhook URL is vetted by the SSRF guard, DNS included, before it is saved.
+
+Saving an enabled email sink mails a confirmation link to each recipient that has not
+confirmed yet. The link opens a public page whose button confirms, so a mail scanner that
+fetches links cannot confirm on the recipient's behalf.
 """
 
+import asyncio
+import logging
+from datetime import UTC, datetime
+from html import escape
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ValidationError
 from webbpulse.dynamodb import new_ulid, now_iso
 from webbpulse.identity.crypto import MasterKeyUnavailable, SealedSecret
 
+from app.domains.alerts.email_confirmations import (
+    ConfirmationMailer,
+    EmailRecipientRepository,
+    daily_email_cap,
+    email_recipient_repository,
+    hash_secret,
+    parse_token,
+)
 from app.domains.alerts.records import (
     AlertSink,
     DeliveryRecord,
@@ -30,6 +47,8 @@ from app.domains.alerts.repository import (
     alert_sink_repository,
 )
 from app.domains.alerts.sealing import SinkSealer, sink_sealer
+from app.domains.alerts.ses import SesEmailSender
+from app.domains.alerts.sinks.email import EmailSinkConfig
 from app.domains.checks.ssrf import Resolver, system_resolver
 from app.settings import get_settings
 from app.tenancy import current_org
@@ -41,6 +60,9 @@ TARGET_REJECTED: Final = "TARGET_REJECTED"
 SINK_TYPE_UNAVAILABLE: Final = "SINK_TYPE_UNAVAILABLE"
 SINK_LIMIT: Final = "SINK_LIMIT_EXCEEDED"
 SECRETS_UNAVAILABLE: Final = "SECRETS_UNAVAILABLE"
+MAX_TOKEN_LENGTH: Final = 1024
+
+_log: Final = logging.getLogger(__name__)
 
 
 class AlertSinkList(BaseModel):
@@ -57,6 +79,7 @@ class DeliveryRecordList(BaseModel):
 
 router = APIRouter(prefix="/v1/alert-sinks", tags=["alert-sinks"])
 deliveries_router = APIRouter(prefix="/v1/incidents", tags=["alert-sinks"])
+confirmations_router = APIRouter(prefix="/v1/email-confirmations", tags=["alert-sinks"])
 
 
 def _error(status_code: int, error_code: str, message: str) -> HTTPException:
@@ -109,11 +132,39 @@ def get_resolver() -> Resolver:
     return system_resolver
 
 
+def get_recipients() -> EmailRecipientRepository:
+    """Return the email confirmation repository for the process settings.
+
+    Returns:
+        The repository.
+    """
+    return email_recipient_repository(get_settings())
+
+
+def get_mailer() -> ConfirmationMailer:
+    """Return the confirmation mailer for the process settings, sending through SES.
+
+    Returns:
+        The mailer.
+    """
+    settings = get_settings()
+    recipients = email_recipient_repository(settings)
+    return ConfirmationMailer(
+        repository=recipients,
+        sender=SesEmailSender(),
+        from_address=settings.alert_email_from,
+        api_url=settings.api_url,
+        cap=daily_email_cap(settings, recipients),
+    )
+
+
 OrgId = Annotated[str, Depends(current_org)]
 Repo = Annotated[AlertSinkRepository, Depends(get_repository)]
 Sealer = Annotated[SinkSealer, Depends(get_sealer)]
 Registry = Annotated[SinkRegistry, Depends(get_registry)]
 ResolverDep = Annotated[Resolver, Depends(get_resolver)]
+Mailer = Annotated[ConfirmationMailer, Depends(get_mailer)]
+Recipients = Annotated[EmailRecipientRepository, Depends(get_recipients)]
 
 
 def _found(repository: AlertSinkRepository, org_id: str, sink_id: str) -> StoredSink:
@@ -255,11 +306,39 @@ def _opened(sealer: SinkSealer, stored: StoredSink) -> dict[str, str]:
         ) from None
 
 
+async def _request_confirmations(mailer: ConfirmationMailer, sink: AlertSink) -> None:
+    """Mail confirmation links for an enabled email sink's unconfirmed recipients, best effort.
+
+    The sink is already saved, so a failure here is logged and never fails the request.
+
+    Args:
+        mailer: Mails the links.
+        sink: The saved sink.
+    """
+    if sink.type != "email" or not sink.enabled:
+        return
+    try:
+        config = EmailSinkConfig.model_validate(sink.config)
+        await asyncio.to_thread(mailer.request, sink.org_id, config.recipients)
+    except Exception as error:  # noqa: BLE001
+        _log.warning(
+            "email confirmation request failed",
+            extra={"org_id": sink.org_id, "sink_id": sink.sink_id, "error": type(error).__name__},
+        )
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_sink(  # noqa: PLR0913
-    body: SinkCreate, *, org_id: OrgId, repository: Repo, sealer: Sealer, registry: Registry, resolver: ResolverDep
+    body: SinkCreate,
+    *,
+    org_id: OrgId,
+    repository: Repo,
+    sealer: Sealer,
+    registry: Registry,
+    resolver: ResolverDep,
+    mailer: Mailer,
 ) -> AlertSink:
-    """Add an alert sink to the caller's org.
+    """Add an alert sink to the caller's org, mailing an email sink's confirmation links.
 
     Args:
         body: The sink to add, secrets included.
@@ -268,6 +347,7 @@ async def create_sink(  # noqa: PLR0913
         sealer: Seals the sink's secrets.
         registry: The sink types.
         resolver: Resolves hostnames for the SSRF guard.
+        mailer: Mails confirmation links to an email sink's unconfirmed recipients.
 
     Returns:
         The sink, without its secrets.
@@ -298,6 +378,7 @@ async def create_sink(  # noqa: PLR0913
         raise _error(status.HTTP_409_CONFLICT, SINK_LIMIT, "The org has the most alert sinks it may.") from None
     except SinkConflictError:
         raise _error(status.HTTP_409_CONFLICT, VERSION_CONFLICT, "The alert sink already exists.") from None
+    await _request_confirmations(mailer, sink)
     return sink
 
 
@@ -340,8 +421,9 @@ async def update_sink(  # noqa: PLR0913
     sealer: Sealer,
     registry: Registry,
     resolver: ResolverDep,
+    mailer: Mailer,
 ) -> AlertSink:
-    """Change one of the caller's alert sinks.
+    """Change one of the caller's alert sinks, mailing an email sink's confirmation links.
 
     Args:
         sink_id: The sink.
@@ -351,6 +433,7 @@ async def update_sink(  # noqa: PLR0913
         sealer: Seals and opens the sink's secrets.
         registry: The sink types.
         resolver: Resolves hostnames for the SSRF guard.
+        mailer: Mails confirmation links to an email sink's unconfirmed recipients.
 
     Returns:
         The sink as changed, without its secrets.
@@ -386,6 +469,7 @@ async def update_sink(  # noqa: PLR0913
         repository.replace(StoredSink(sink=changed, sealed=sealed), expected_version=body.version)
     except SinkConflictError:
         raise _error(status.HTTP_409_CONFLICT, VERSION_CONFLICT, "The alert sink changed since it was read.") from None
+    await _request_confirmations(mailer, changed)
     return changed
 
 
@@ -423,3 +507,81 @@ def list_deliveries(incident_id: str, org_id: OrgId, repository: Repo) -> Delive
         delivered or not the caller's.
     """
     return DeliveryRecordList(items=repository.deliveries(org_id, incident_id))
+
+
+def _page(title: str, body: str, status_code: int = status.HTTP_200_OK) -> HTMLResponse:
+    """Render a minimal confirmation page that no other site may frame.
+
+    Args:
+        title: The heading, plain text.
+        body: The page body, already escaped HTML.
+        status_code: The HTTP status.
+
+    Returns:
+        The page.
+    """
+    html = (
+        '<!DOCTYPE html><html><head><meta charset="utf-8">'
+        f"<title>{escape(title)}</title></head><body><h1>{escape(title)}</h1>{body}</body></html>"
+    )
+    headers = {
+        "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+    }
+    return HTMLResponse(html, status_code=status_code, headers=headers)
+
+
+def _invalid_link() -> HTMLResponse:
+    """Render the page for a malformed, unknown or expired link.
+
+    Returns:
+        A 400 page.
+    """
+    return _page(
+        "This link is not valid",
+        "<p>It may have expired. Ask the person who set up the alert to save it again for a new link.</p>",
+        status.HTTP_400_BAD_REQUEST,
+    )
+
+
+@confirmations_router.get("/{token}", response_class=HTMLResponse)
+def confirmation_page(token: str) -> HTMLResponse:
+    """Show the button that confirms an address wants Watchlamp alert email.
+
+    Following the link changes nothing, so a mail scanner that fetches it confirms nothing.
+
+    Args:
+        token: The token from the confirmation link.
+
+    Returns:
+        The page, or a 400 page for a malformed token.
+    """
+    claim = parse_token(token) if len(token) <= MAX_TOKEN_LENGTH else None
+    if claim is None:
+        return _invalid_link()
+    return _page(
+        "Confirm Watchlamp alert email",
+        f"<p>Send Watchlamp alert email to {escape(claim.address)}?</p>"
+        '<form method="post"><button type="submit">Confirm</button></form>',
+    )
+
+
+@confirmations_router.post("/{token}", response_class=HTMLResponse)
+def confirm_recipient(token: str, recipients: Recipients) -> HTMLResponse:
+    """Confirm that an address wants Watchlamp alert email.
+
+    Args:
+        token: The token from the confirmation link.
+        recipients: The confirmation repository.
+
+    Returns:
+        A confirmation page, or a 400 page for a malformed, unknown or expired link.
+    """
+    claim = parse_token(token) if len(token) <= MAX_TOKEN_LENGTH else None
+    if claim is None:
+        return _invalid_link()
+    now = datetime.now(UTC)
+    if not recipients.confirm(claim.org_id, claim.address, token_hash=hash_secret(claim.secret), now=now):
+        return _invalid_link()
+    return _page("Confirmed", f"<p>{escape(claim.address)} will now receive Watchlamp alert email.</p>")

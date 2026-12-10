@@ -32,7 +32,9 @@ from tests.domains.alerts.fakes import (
     WEBHOOK_HOST,
     WEBHOOK_SECRET,
     WEBHOOK_URL,
+    FakeConfirmedRecipients,
     FakeEmailSender,
+    FakeSendCap,
     MockFactory,
     RecordingVisibility,
     make_sink,
@@ -110,14 +112,16 @@ def _worker(
     *,
     sender: FakeEmailSender | None = None,
     resolver_ip: str = PUBLIC_IP,
+    cap: FakeSendCap | None = None,
 ) -> tuple[AlertWorker, RecordingVisibility, MockFactory]:
-    """Build a worker over fakes for email, HTTP and SQS visibility.
+    """Build a worker over fakes for email, HTTP and SQS visibility, with `oncall@example.com` confirmed.
 
     Args:
         repository: The sink repository.
         handler: Answers webhook requests.
         sender: The email sender, or None for a fresh fake.
         resolver_ip: Where the webhook host resolves.
+        cap: The org's email allowance, or None for a roomy one.
 
     Returns:
         The worker, its visibility recorder and its transport factory.
@@ -131,6 +135,8 @@ def _worker(
         dependencies=SinkDependencies(
             email_sender=sender or FakeEmailSender(),
             email_from="alerts@watchlamp.dev",
+            email_recipients=FakeConfirmedRecipients(frozenset({"oncall@example.com"})),
+            email_cap=cap if cap is not None else FakeSendCap(),
             resolver=FakeResolver({WEBHOOK_HOST: [[resolver_ip]]}),
             transport_factory=factory,
             clock=lambda: NOW,
@@ -199,6 +205,21 @@ async def test_each_change_kind_keeps_its_own_record(repository: AlertSinkReposi
         "trigger": ("s-mail", "delivered", "ses-1", 1),
         "resolve": ("s-mail", "delivered", "ses-2", 1),
     }
+
+
+async def test_an_email_past_the_daily_cap_is_recorded_and_not_sent(repository: AlertSinkRepository) -> None:
+    """A send the org's cap cannot cover is recorded as dropped for cap, and the message is done."""
+    stored = _store_email(repository)
+    sender = FakeEmailSender()
+    worker, visibility, _ = _worker(repository, lambda _request: httpx.Response(200), sender=sender, cap=FakeSendCap(0))
+
+    response = await worker.handle(_event(stored))
+
+    assert response["batchItemFailures"] == []
+    assert sender.sent == []
+    assert visibility.changes == []
+    [record] = repository.deliveries(ORG, "inc-1")
+    assert (record.status, record.detail) == ("dropped_for_cap", "the org's daily alert email cap is reached")
 
 
 async def test_a_late_trigger_retry_never_overwrites_a_delivered_resolve(repository: AlertSinkRepository) -> None:
