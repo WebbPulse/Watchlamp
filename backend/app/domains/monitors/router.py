@@ -25,7 +25,7 @@ from app.domains.monitors.repository import (
     monitor_repository,
 )
 from app.domains.monitors.secrets import MissingHeaderValueError, monitor_header_envelope, seal_headers
-from app.domains.monitors.shards import NoopShardMembership, ShardMembership
+from app.domains.monitors.shards import ShardMembership, shard_membership
 from app.settings import get_settings
 from app.tenancy import current_org
 
@@ -73,9 +73,9 @@ def get_shard_membership() -> ShardMembership:
     """Return the shard membership the write path notifies.
 
     Returns:
-        The no-op membership, until the check engine provides its own.
+        The scheduled membership, or the no-op one where no scheduler is configured.
     """
-    return NoopShardMembership()
+    return shard_membership(get_settings())
 
 
 def get_header_envelope() -> SecretEnvelope:
@@ -264,14 +264,15 @@ def update_monitor(  # noqa: PLR0913
 ) -> Monitor:
     """Change a monitor, provided it is still at the version the caller read.
 
-    Pausing takes the monitor out of its shard and resuming puts it back.
+    Pausing takes the monitor out of its shard and resuming puts it back. Changing an
+    active monitor's interval moves it to a shard for the new interval.
 
     Args:
         monitor_id: The monitor.
         body: The fields to change and the version they were based on.
         org_id: The caller's org.
         repository: The monitor repository.
-        shards: The shard membership to notify on pause and resume.
+        shards: The shard membership to notify on pause, resume and interval changes.
         envelope: The envelope sealing replacement header values.
 
     Returns:
@@ -309,6 +310,9 @@ def update_monitor(  # noqa: PLR0913
     if paused and not current.paused:
         shards.leave(current)
     elif current.paused and not paused:
+        shards.join(updated)
+    elif not paused and updated.interval_s != current.interval_s:
+        shards.leave(current)
         shards.join(updated)
     return updated.redacted()
 

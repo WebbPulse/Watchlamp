@@ -346,6 +346,19 @@ def test_pause_and_resume_move_shard_membership(client: TestClient, create: Crea
     assert shards.left == [monitor_id]
 
 
+def test_an_interval_change_moves_an_active_monitor_between_shards(
+    client: TestClient, create: Create, shards: RecordingShards
+) -> None:
+    """An active monitor whose interval changes leaves its shard and joins one for the new interval."""
+    monitor_id = create()["monitor_id"]
+
+    client.patch(f"/v1/monitors/{monitor_id}", json={"version": 1, "name": "renamed"}, headers=A)
+    client.patch(f"/v1/monitors/{monitor_id}", json={"version": 2, "interval_s": 180}, headers=A)
+
+    assert shards.joined == [monitor_id, monitor_id]
+    assert shards.left == [monitor_id]
+
+
 def test_a_monitor_created_paused_joins_no_shard(create: Create, shards: RecordingShards) -> None:
     """A paused create stores the monitor without scheduling it."""
     created = create(paused=True)

@@ -214,6 +214,12 @@ wheels = [
 cloudfront-keyvaluestore = [
     { name = "mypy-boto3-cloudfront-keyvaluestore" },
 ]
+lambda = [
+    { name = "mypy-boto3-lambda" },
+]
+scheduler = [
+    { name = "mypy-boto3-scheduler" },
+]
 secretsmanager = [
     { name = "mypy-boto3-secretsmanager" },
 ]
@@ -1255,6 +1261,24 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/f4/51/6bc879b0859f46d3beffd98e0e98946a305e00b59980a9f844aec592f88e/mypy_boto3_dynamodb-1.44.0.tar.gz", hash = "sha256:3fd6198fa9eb698919c1cb666b3a9f314d2b6f2258c3921a84a2bef3d47f2dd9", size = 52899, upload-time = "2026-11-10T21:52:03.894Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c3/f9/a139e76e4d5acbceaf9294c40a2f1d39fefc1a8f1a83e0ac5d11a97b7b95/mypy_boto3_dynamodb-1.44.0-py3-none-any.whl", hash = "sha256:a9b2052552e9c9c0c0a1db7306628552d6f289e8772bb4d324e522d19255c4c9", size = 63500, upload-time = "2026-11-10T21:52:00.192Z" },
+]
+
+[[package]]
+name = "mypy-boto3-lambda"
+version = "1.44.21"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ac/2e/78967d9ac8edcd4389bb17435d03e1a9f5f53f94c1fa40f6990a8a120a5d/mypy_boto3_lambda-1.44.21.tar.gz", hash = "sha256:933c474fd0a1540acdab046cf8cd8506408644bd3985e636f6709585a4c4f698", size = 54538, upload-time = "2026-12-08T20:48:31.46Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/41/96/af0431e6bc94ab3d00657345a1a59ff663f0e02043e750f86b89a25f4a90/mypy_boto3_lambda-1.44.21-py3-none-any.whl", hash = "sha256:bb66e42810173f94be5f43d62dc98fa5f7f32b141001ccaf3ba0dbb3d5a2ec43", size = 63195, upload-time = "2026-12-08T20:48:29.448Z" },
+]
+
+[[package]]
+name = "mypy-boto3-scheduler"
+version = "1.44.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/91/7e/6caa3db9730512195ff5164743a03edf69cc23326367ac179321ac93b4b8/mypy_boto3_scheduler-1.44.3.tar.gz", hash = "sha256:8e78db97e22950ec2228525538e31b825513189607a372ee1104a423169db187", size = 18875, upload-time = "2026-11-13T21:35:58.349Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f7/cc/63398b92121c9e5bda2e490b8e938a243cf442e8c8871788d4e65cd63f84/mypy_boto3_scheduler-1.44.3-py3-none-any.whl", hash = "sha256:c15fef3ca5484b743d50070f62e7daf1165b801a05f7c915761dfca336b8d99c", size = 25167, upload-time = "2026-11-13T21:35:56.435Z" },
 ]
 
 [[package]]
@@ -2981,7 +3005,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "bandit" },
-    { name = "boto3-stubs", extra = ["cloudfront-keyvaluestore", "secretsmanager", "sesv2", "sqs"] },
+    { name = "boto3-stubs", extra = ["cloudfront-keyvaluestore", "lambda", "scheduler", "secretsmanager", "sesv2", "sqs"] },
     { name = "httpx" },
     { name = "moto", extra = ["dynamodb"] },
     { name = "mypy-boto3-dynamodb" },
@@ -3015,7 +3039,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "bandit", specifier = ">=1.9.2" },
-    { name = "boto3-stubs", extras = ["cloudfront-keyvaluestore", "secretsmanager", "sesv2", "sqs"], specifier = ">=1.40.0" },
+    { name = "boto3-stubs", extras = ["cloudfront-keyvaluestore", "lambda", "scheduler", "secretsmanager", "sesv2", "sqs"], specifier = ">=1.40.0" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "moto", extras = ["dynamodb"], specifier = ">=5.2.4" },
     { name = "mypy-boto3-dynamodb", specifier = ">=1.40.0" },
