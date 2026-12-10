@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 GATEWAY_ROUTES_FILE: Final = BACKEND_DIR.parent / "infra" / "apigateway.tf"
+TENANT_PREFIX: Final = "/v1/"
 ROUTE_KEY: Final = re.compile(r'^\s*"(GET|POST|PUT|PATCH|DELETE) (/[^"]*)"\s*=', re.MULTILINE)
 TENANT_OPERATIONS: Final = {
     ("GET", "/v1/monitors"),
@@ -60,6 +61,17 @@ def test_the_document_names_the_published_servers() -> None:
 def test_the_document_carries_every_monitor_operation() -> None:
     """Every monitor operation the gateway routes is in the published document."""
     assert _committed_operations() >= TENANT_OPERATIONS
+
+
+def test_every_tenant_operation_has_a_gateway_route() -> None:
+    """Each `/v1` operation in the committed document has an explicit API Gateway route key.
+
+    A router added to the app without a matching route would otherwise be answered with a
+    gateway 404 only once deployed.
+    """
+    tenant_operations = {(method, path) for method, path in _committed_operations() if path.startswith(TENANT_PREFIX)}
+    assert tenant_operations >= TENANT_OPERATIONS
+    assert tenant_operations - _gateway_route_keys(GATEWAY_ROUTES_FILE) == set()
 
 
 def test_every_gateway_route_is_an_operation_the_app_serves() -> None:
