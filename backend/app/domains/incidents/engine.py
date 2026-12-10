@@ -6,7 +6,9 @@ state together with the incident it opens or resolves in one transaction. A writ
 a stale state loses that transaction and retries from a fresh read, where the state machine
 drops a redelivered result as a duplicate, so a monitor never holds two open incidents.
 
-Only once the write lands does the engine dispatch the opening or resolution. A confirmation
+Only once the write lands does the engine dispatch the opening or resolution. Every check
+pipeline builds its engine through `incident_engine`, which hands those changes to the alert
+dispatcher, so a detected outage alerts every enabled sink as a declared one does. A confirmation
 request goes to the injected `Confirmer`; a confirmer that answers at once has its result
 applied as the confirmation, and one that answers later hands it to `observe` with
 `is_confirmation=True`.
@@ -22,6 +24,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from webbpulse.dynamodb import new_ulid
 
+from app.domains.alerts.dispatcher import alert_dispatcher
 from app.domains.incidents.dispatch import IncidentDispatch, IncidentDispatcher, NoopDispatcher
 from app.domains.incidents.models import (
     IncidentPolicy,
@@ -33,8 +36,14 @@ from app.domains.incidents.models import (
     TransitionResult,
 )
 from app.domains.incidents.records import Incident, IncidentUpdate
-from app.domains.incidents.repository import IncidentConflictError, IncidentRepository, StoredMonitorState
+from app.domains.incidents.repository import (
+    IncidentConflictError,
+    IncidentRepository,
+    StoredMonitorState,
+    incident_repository,
+)
 from app.domains.incidents.state_machine import transition
+from app.domains.maintenance.repository import maintenance_repository
 from app.domains.maintenance.suppression import stamp_maintenance
 
 if TYPE_CHECKING:
@@ -44,6 +53,7 @@ if TYPE_CHECKING:
 
     from app.domains.checks.models import CheckConfig, CheckResult
     from app.domains.maintenance.models import MaintenanceWindow
+    from app.settings import Settings
 
 MAX_ATTEMPTS: Final = 3
 MAX_TITLE_LENGTH: Final = 200
@@ -429,3 +439,27 @@ class IncidentEngine:
         if actions or not _only_stamps_changed(stored.state, applied.state):
             actions.append(self._repository.state_action(applied.state, expected_version=stored.version))
         return actions, dispatches
+
+
+def incident_engine(settings: Settings, confirmer: Confirmer) -> IncidentEngine:
+    """Return the engine a check pipeline runs, wired to the stored state and the alert sinks.
+
+    Openings and resolutions go to `alert_dispatcher`, the same dispatcher manual incidents
+    use, so each one is enqueued once per enabled sink. Maintenance holds an opening back
+    twice: the state machine opens nothing from an observation a window covers, and the
+    dispatcher drops an opening while a window covers its monitor.
+
+    Args:
+        settings: The settings naming the table and the sink queues.
+        confirmer: Re-runs failing checks from a second region.
+
+    Returns:
+        The engine over the single table, the org's maintenance windows and the alert
+        dispatcher.
+    """
+    return IncidentEngine(
+        incident_repository(settings),
+        maintenance_repository(settings),
+        confirmer,
+        alert_dispatcher(settings),
+    )

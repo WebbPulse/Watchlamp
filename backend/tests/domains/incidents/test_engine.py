@@ -5,9 +5,12 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+import boto3
 import httpx
 import pytest
 
+from app.domains.alerts.dispatcher import AlertMessage
+from app.domains.alerts.repository import alert_sink_repository
 from app.domains.checks.models import CheckConfig, CheckResult, Outcome, Timings
 from app.domains.checks.probe import Prober
 from app.domains.incidents.dispatch import InMemoryDispatcher
@@ -16,6 +19,7 @@ from app.domains.incidents.engine import (
     IncidentEngine,
     MonitoredCheck,
     ProberConfirmer,
+    incident_engine,
     release_open_incident,
 )
 from app.domains.incidents.models import (
@@ -29,13 +33,16 @@ from app.domains.incidents.models import (
 from app.domains.incidents.records import IncidentUpdate
 from app.domains.incidents.repository import IncidentConflictError, IncidentRepository
 from app.domains.maintenance.models import MaintenanceWindow
-from app.settings import get_settings
+from app.domains.maintenance.repository import maintenance_repository
+from app.settings import Settings, get_settings
+from tests.domains.alerts.fakes import make_sink
 from tests.domains.checks.fakes import FakeResolver
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from mypy_boto3_dynamodb.service_resource import Table
+    from mypy_boto3_sqs import SQSClient
 
     from app.domains.checks.ssrf import VettedTarget
 
@@ -630,3 +637,98 @@ def test_release_clears_only_the_incident_it_names() -> None:
     assert released.health == "up"
     assert released.confirmed_down == 0
     assert released.failing_since is None
+
+
+@pytest.fixture
+def sqs(table: Table) -> SQSClient:
+    """Return an SQS client in the same mocked AWS as the table.
+
+    Args:
+        table: The created single table, which starts the mock.
+
+    Returns:
+        The client.
+    """
+    _ = table
+    client: SQSClient = boto3.client("sqs")
+    return client
+
+
+@pytest.fixture
+def alert_settings(sqs: SQSClient) -> Settings:
+    """Create an email and a webhook alert queue and return settings naming them.
+
+    Args:
+        sqs: The mocked SQS client.
+
+    Returns:
+        The settings, with every other value from the test environment.
+    """
+    urls = {
+        kind: sqs.create_queue(QueueName=f"watchlamp-test-alerts-{kind}")["QueueUrl"] for kind in ("email", "webhook")
+    }
+    return Settings(alert_queue_urls=urls)
+
+
+def queued(sqs: SQSClient, queue_url: str) -> list[AlertMessage]:
+    """Drain every message waiting on a queue.
+
+    Args:
+        sqs: The mocked SQS client.
+        queue_url: The queue.
+
+    Returns:
+        The messages, parsed, in the order they were sent.
+    """
+    messages: list[AlertMessage] = []
+    while batch := sqs.receive_message(QueueUrl=queue_url, MaxNumberOfMessages=10).get("Messages", []):
+        for message in batch:
+            messages.append(AlertMessage.model_validate_json(message.get("Body", "")))
+            sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=message.get("ReceiptHandle", ""))
+    return messages
+
+
+async def test_the_wired_engine_enqueues_one_trigger_and_one_resolve_per_enabled_sink(
+    sqs: SQSClient, alert_settings: Settings
+) -> None:
+    """A detected outage and its recovery reach every enabled sink once each, keyed alike."""
+    sinks = alert_sink_repository(alert_settings)
+    sinks.create(make_sink("email", sink_id="s-email"))
+    sinks.create(make_sink("webhook", sink_id="s-hook"))
+    sinks.create(make_sink("webhook", sink_id="s-off", enabled=False))
+    engine = incident_engine(alert_settings, ScriptedConfirmer())
+
+    await feed(engine, [*failures(2), "up"])
+
+    by_queue = {kind: queued(sqs, url) for kind, url in alert_settings.alert_queue_urls.items()}
+    assert {kind: [(m.sink_id, m.kind) for m in sent] for kind, sent in by_queue.items()} == {
+        "email": [("s-email", "trigger"), ("s-email", "resolve")],
+        "webhook": [("s-hook", "trigger"), ("s-hook", "resolve")],
+    }
+    for trigger, resolve in by_queue.values():
+        assert trigger.org_id == ORG
+        assert trigger.event.monitor_id == MONITOR
+        assert trigger.event.action == "trigger"
+        assert resolve.event.action == "resolve"
+        assert resolve.incident_id == trigger.incident_id
+        assert resolve.event.dedup_key == trigger.event.dedup_key == f"{ORG}:{MONITOR}:{trigger.incident_id}"
+
+
+async def test_the_wired_engine_alerts_nobody_while_maintenance_covers_the_monitor(
+    sqs: SQSClient, alert_settings: Settings
+) -> None:
+    """Failures inside a stored window enqueue nothing; the first one after it alerts."""
+    alert_sink_repository(alert_settings).create(make_sink("webhook", sink_id="s-hook"))
+    maintenance_repository(alert_settings).create(window(0, 5))
+    engine = incident_engine(alert_settings, ScriptedConfirmer())
+    webhook_queue = alert_settings.alert_queue_urls["webhook"]
+
+    await feed(engine, failures(5))
+
+    assert queued(sqs, webhook_queue) == []
+
+    await feed(engine, ["down"], start=5)
+
+    [trigger] = queued(sqs, webhook_queue)
+    assert trigger.kind == "trigger"
+    assert trigger.event.occurred_at == at(0)
