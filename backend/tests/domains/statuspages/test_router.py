@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from app.domains.monitors.repository import MonitorRepository, monitor_repository
+from app.domains.statuspages.hosts import HostRouter, InMemoryHostRouteStore
 from app.domains.statuspages.repository import StatusPageRepository, status_page_repository
-from app.domains.statuspages.router import get_clock
+from app.domains.statuspages.router import get_clock, get_host_router
 from app.settings import get_settings
 from tests.domains.monitors.conftest import ORG_A, ORG_B, auth_headers
 
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 A = auth_headers(ORG_A)
 B = auth_headers(ORG_B)
 T0 = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+STATUS_DOMAIN = "status.watchlamp.dev"
 
 
 @pytest.fixture
@@ -337,3 +339,90 @@ def test_delete_releases_every_claim(
     assert repository.claim_for_slug("acme") is None
     assert repository.claim_for_domain("status.acme.com") is None
     assert client.delete(path, headers=A).status_code == 404
+
+
+@pytest.fixture
+def routes(client: TestClient, repository: StatusPageRepository) -> Iterator[InMemoryHostRouteStore]:
+    """Route hostnames into memory under a pinned status domain.
+
+    Args:
+        client: The test client whose host router is replaced.
+        repository: Requested so the table exists.
+
+    Yields:
+        The route store the API writes to.
+    """
+    _ = repository
+    store = InMemoryHostRouteStore()
+    app: Any = client.app
+    app.dependency_overrides[get_host_router] = lambda: HostRouter(status_domain=STATUS_DOMAIN, store=store)
+    yield store
+    app.dependency_overrides.pop(get_host_router, None)
+
+
+def test_hostnames_route_to_the_page(
+    client: TestClient, plans: MonitorRepository, routes: InMemoryHostRouteStore
+) -> None:
+    """Creating a page routes its slug host and its custom domain to it."""
+    _set_plan(plans, "team")
+    created = _create(client, custom_domain="status.acme.com")
+
+    assert routes.routes == {
+        f"acme.{STATUS_DOMAIN}": created["page_id"],
+        "status.acme.com": created["page_id"],
+    }
+
+
+def test_changing_hostnames_reroutes_the_page(
+    client: TestClient, plans: MonitorRepository, routes: InMemoryHostRouteStore
+) -> None:
+    """A new slug and a removed custom domain drop their old routes."""
+    _set_plan(plans, "team")
+    created = _create(client, custom_domain="status.acme.com")
+    response = client.patch(
+        f"/v1/status-pages/{created['page_id']}",
+        json={"version": 1, "slug": "acme-co", "custom_domain": None},
+        headers=A,
+    )
+
+    assert response.status_code == 200, response.text
+    assert routes.routes == {f"acme-co.{STATUS_DOMAIN}": created["page_id"]}
+
+
+def test_deleting_a_page_drops_its_routes(
+    client: TestClient, plans: MonitorRepository, routes: InMemoryHostRouteStore
+) -> None:
+    """A deleted page leaves no hostname routing to it."""
+    _set_plan(plans, "team")
+    created = _create(client, custom_domain="status.acme.com")
+
+    assert client.delete(f"/v1/status-pages/{created['page_id']}", headers=A).status_code == 204
+    assert routes.routes == {}
+
+
+def test_refused_write_routes_nothing(client: TestClient, routes: InMemoryHostRouteStore) -> None:
+    """A write the table refuses leaves the routes as they were."""
+    first = _create(client)
+    taken = client.post("/v1/status-pages", json=_body(), headers=B)
+
+    assert taken.status_code == 409
+    assert routes.routes == {f"acme.{STATUS_DOMAIN}": first["page_id"]}
+
+
+@pytest.mark.parametrize("domain", [STATUS_DOMAIN, f"other.{STATUS_DOMAIN}", f"a.b.{STATUS_DOMAIN}"])
+def test_custom_domain_under_the_status_domain_is_refused(
+    client: TestClient, plans: MonitorRepository, routes: InMemoryHostRouteStore, domain: str
+) -> None:
+    """No plan may claim a custom domain the status domain wildcard already serves."""
+    _set_plan(plans, "business")
+    refused = client.post("/v1/status-pages", json=_body(custom_domain=domain), headers=A)
+    created = _create(client)
+    patched = client.patch(
+        f"/v1/status-pages/{created['page_id']}", json={"version": 1, "custom_domain": domain}, headers=A
+    )
+
+    assert refused.status_code == 422
+    assert refused.json()["error_code"] == "RESERVED_DOMAIN"
+    assert patched.status_code == 422
+    assert patched.json()["error_code"] == "RESERVED_DOMAIN"
+    assert domain not in routes.routes

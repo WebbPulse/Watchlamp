@@ -81,3 +81,67 @@ variable "identity_issuer" {
     error_message = "identity_issuer must be an https URL without a trailing slash, or null."
   }
 }
+
+variable "status_page_domain" {
+  description = "Shared status domain: each page is served at <slug>.<status_page_domain> through a wildcard certificate and record in this environment's hosted zone. Null serves status pages only from the CloudFront default hostname, which is the case until the environment holds a zone."
+  type        = string
+  default     = null
+  nullable    = true
+
+  validation {
+    condition     = var.status_page_domain == null || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", var.status_page_domain))
+    error_message = "status_page_domain must be a lowercase hostname without a wildcard or trailing dot."
+  }
+
+  validation {
+    condition     = var.status_page_domain == null || endswith(coalesce(var.status_page_domain, "-"), ".${var.domain_name}")
+    error_message = "status_page_domain must sit under domain_name, the zone its certificate validates and its wildcard record lives in."
+  }
+}
+
+variable "status_page_custom_domains" {
+  description = "Tenant custom domains the status page distribution serves, each an alternate domain name and a name on its certificate. Add a domain here only once the tenant has published the ACM validation CNAME that status_page_pending_certificate_validation lists for it, or the certificate cannot issue."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for host in var.status_page_custom_domains : can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", host))])
+    error_message = "Every status page custom domain must be a lowercase hostname without a wildcard or trailing dot."
+  }
+
+  validation {
+    condition     = length(distinct(var.status_page_custom_domains)) == length(var.status_page_custom_domains)
+    error_message = "status_page_custom_domains contains a duplicate hostname."
+  }
+
+  validation {
+    condition     = length(var.status_page_custom_domains) <= 99
+    error_message = "A CloudFront distribution takes 100 alternate domain names by default, one of them the status domain wildcard."
+  }
+
+  validation {
+    condition     = var.status_page_domain == null ? length(var.status_page_custom_domains) == 0 : alltrue([for host in var.status_page_custom_domains : !endswith(host, ".${coalesce(var.status_page_domain, "-")}")])
+    error_message = "Custom domains need status_page_domain set, and none may sit under the status domain, which the wildcard already serves."
+  }
+}
+
+variable "status_page_pending_custom_domains" {
+  description = "Tenant custom domains awaiting DNS validation. They get a certificate of their own that is never attached, so ACM issues the validation CNAMEs the tenant must publish; once a domain validates, move it to status_page_custom_domains. ACM reuses the same CNAME for a domain across certificates in one account."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for host in var.status_page_pending_custom_domains : can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", host))])
+    error_message = "Every pending custom domain must be a lowercase hostname without a wildcard or trailing dot."
+  }
+
+  validation {
+    condition     = length(distinct(var.status_page_pending_custom_domains)) == length(var.status_page_pending_custom_domains)
+    error_message = "status_page_pending_custom_domains contains a duplicate hostname."
+  }
+
+  validation {
+    condition     = length(setintersection(var.status_page_pending_custom_domains, var.status_page_custom_domains)) == 0
+    error_message = "A custom domain is either pending or served, not both."
+  }
+}

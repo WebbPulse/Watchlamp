@@ -13,5 +13,5 @@ locals {
 
   api_connect_src = "https://*.execute-api.${var.aws_region}.amazonaws.com"
 
-  frontend_urls = [module.dashboard.frontend_url, module.status_page.frontend_url]
+  frontend_urls = [module.dashboard.frontend_url]
 }

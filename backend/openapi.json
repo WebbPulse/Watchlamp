@@ -2879,7 +2879,7 @@
         ]
       },
       "post": {
-        "description": "Create a status page in the caller's org.\n\nArgs:\n    body: The page.\n    org_id: The caller's org.\n    repository: The status page repository.\n    plans: The plan reader.\n    now: The current time.\n\nReturns:\n    The created page.\n\nRaises:\n    HTTPException: 403 for a custom domain on Free, 409 when the slug or domain is taken.",
+        "description": "Create a status page in the caller's org and route its hostnames to it.\n\nArgs:\n    body: The page.\n    org_id: The caller's org.\n    repository: The status page repository.\n    plans: The plan reader.\n    hosts: The host router.\n    now: The current time.\n\nReturns:\n    The created page.\n\nRaises:\n    HTTPException: 403 for a custom domain on Free, 422 for one under the status domain,\n        409 when the slug or domain is taken.",
         "operationId": "create_status_page_v1_status_pages_post",
         "requestBody": {
           "content": {
@@ -2921,7 +2921,7 @@
     },
     "/v1/status-pages/{page_id}": {
       "delete": {
-        "description": "Delete one of the caller's status pages and release its slug and domain.\n\nArgs:\n    page_id: The page.\n    org_id: The caller's org.\n    repository: The status page repository.\n\nReturns:\n    An empty 204.\n\nRaises:\n    HTTPException: 404 when the org holds no page by that id, 409 when it changed since.",
+        "description": "Delete one of the caller's status pages, release its slug and domain and drop their routes.\n\nArgs:\n    page_id: The page.\n    org_id: The caller's org.\n    repository: The status page repository.\n    hosts: The host router.\n\nReturns:\n    An empty 204.\n\nRaises:\n    HTTPException: 404 when the org holds no page by that id, 409 when it changed since.",
         "operationId": "delete_status_page_v1_status_pages__page_id__delete",
         "parameters": [
           {
@@ -2996,7 +2996,7 @@
         ]
       },
       "patch": {
-        "description": "Change a page, provided it is still at the version the caller read.\n\nArgs:\n    page_id: The page.\n    body: The fields to change and the version they were based on.\n    org_id: The caller's org.\n    repository: The status page repository.\n    plans: The plan reader.\n    now: The current time.\n\nReturns:\n    The updated page.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version or a taken slug or domain,\n        and 403 for a custom domain on Free.",
+        "description": "Change a page, provided it is still at the version the caller read, and reroute its hostnames.\n\nArgs:\n    page_id: The page.\n    body: The fields to change and the version they were based on.\n    org_id: The caller's org.\n    repository: The status page repository.\n    plans: The plan reader.\n    hosts: The host router.\n    now: The current time.\n\nReturns:\n    The updated page.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version or a taken slug or domain,\n        403 for a custom domain on Free and 422 for one under the status domain.",
         "operationId": "update_status_page_v1_status_pages__page_id__patch",
         "parameters": [
           {
