@@ -48,7 +48,7 @@ jobs:
   backend:
     name: Backend
     needs: changes
-    if: needs.changes.outputs.backend == 'true' && vars.CI_AWS_ROLE_ARN != ''
+    if: needs.changes.outputs.backend == 'true'
     permissions:
       contents: read
       id-token: write
@@ -70,13 +70,13 @@ jobs:
       codeartifact-domain: webbpulse
       aws-region: us-west-2
     secrets:
-      role-to-assume: ${{ vars.CI_AWS_ROLE_ARN }}
-      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER }}
+      role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
+      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
 
   dashboard:
     name: Dashboard
     needs: changes
-    if: needs.changes.outputs.dashboard == 'true' && vars.CI_AWS_ROLE_ARN != ''
+    if: needs.changes.outputs.dashboard == 'true'
     permissions:
       id-token: write
       contents: read
@@ -95,13 +95,13 @@ jobs:
       codeartifact-namespace: "@webbpulse"
       aws-region: us-west-2
     secrets:
-      role-to-assume: ${{ vars.CI_AWS_ROLE_ARN }}
-      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER }}
+      role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
+      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
 
   status-page:
     name: Status page
     needs: changes
-    if: needs.changes.outputs.status-page == 'true' && vars.CI_AWS_ROLE_ARN != ''
+    if: needs.changes.outputs.status-page == 'true'
     permissions:
       id-token: write
       contents: read
@@ -120,8 +120,8 @@ jobs:
       codeartifact-namespace: "@webbpulse"
       aws-region: us-west-2
     secrets:
-      role-to-assume: ${{ vars.CI_AWS_ROLE_ARN }}
-      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER }}
+      role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
+      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
 
   infra:
     name: Terraform format
@@ -167,7 +167,7 @@ jobs:
   e2e-local:
     name: E2E on a local stack
     needs: changes
-    if: (needs.changes.outputs.backend == 'true' || needs.changes.outputs.dashboard == 'true') && vars.CI_AWS_ROLE_ARN != ''
+    if: (needs.changes.outputs.backend == 'true' || needs.changes.outputs.dashboard == 'true')
     permissions:
       contents: read
       id-token: write
@@ -207,8 +207,8 @@ jobs:
       dynamodb-port: 8001
       check-name: "e2e (local)"
     secrets:
-      role-to-assume: ${{ vars.CI_AWS_ROLE_ARN }}
-      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER }}
+      role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
+      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
 
   workflow-lint:
     name: Workflow lint
