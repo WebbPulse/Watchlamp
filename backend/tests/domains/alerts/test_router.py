@@ -19,6 +19,8 @@ if TYPE_CHECKING:
     from fastapi.testclient import TestClient
     from mypy_boto3_dynamodb.service_resource import Table
 
+    from app.domains.alerts.records import DeliveryKind, DeliveryStatus
+
 A = auth_headers(ORG_A)
 B = auth_headers(ORG_B)
 SINKS = "/v1/alert-sinks"
@@ -202,20 +204,25 @@ def test_another_org_cannot_see_or_change_a_sink(api: TestClient) -> None:
 
 
 def test_deliveries_are_listed_per_incident(api: TestClient) -> None:
-    """Each sink's last outcome for an incident is readable by its org only."""
+    """Each sink's last outcome per change kind for an incident is readable by its org only."""
     repository = alert_sink_repository(get_settings())
-    repository.record_delivery(
-        ORG_A,
-        "inc-1",
-        sink_id="s-1",
-        sink_type="webhook",
-        kind="trigger",
-        status="delivered",
-        external_id=None,
-        detail=None,
-    )
+    outcomes: tuple[tuple[DeliveryKind, DeliveryStatus], ...] = (("trigger", "delivered"), ("resolve", "retrying"))
+    for kind, outcome in outcomes:
+        repository.record_delivery(
+            ORG_A,
+            "inc-1",
+            sink_id="s-1",
+            sink_type="webhook",
+            kind=kind,
+            status=outcome,
+            external_id=None,
+            detail=None,
+        )
 
     items = api.get("/v1/incidents/inc-1/deliveries", headers=A).json()["items"]
 
-    assert [(item["sink_id"], item["status"]) for item in items] == [("s-1", "delivered")]
+    assert sorted((item["sink_id"], item["kind"], item["status"]) for item in items) == [
+        ("s-1", "resolve", "retrying"),
+        ("s-1", "trigger", "delivered"),
+    ]
     assert api.get("/v1/incidents/inc-1/deliveries", headers=B).json()["items"] == []

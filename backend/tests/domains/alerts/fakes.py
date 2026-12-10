@@ -10,7 +10,7 @@ import httpx
 from app.domains.alerts.records import AlertSink, StoredSink
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncIterator, Callable
 
     from app.domains.alerts.records import SinkConfigBody, SinkType
     from app.domains.alerts.ses import EmailMessage
@@ -184,6 +184,26 @@ class StaticWindows:
         return list(self.windows)
 
 
+class _UnreadBody(httpx.AsyncByteStream):
+    """A response body not yet read, as a real transport hands it over."""
+
+    def __init__(self, body: bytes) -> None:
+        """Keep the body.
+
+        Args:
+            body: The bytes to stream.
+        """
+        self._body = body
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        """Stream the body in one chunk.
+
+        Yields:
+            The body.
+        """
+        yield self._body
+
+
 class MockFactory:
     """A transport factory answering every hop from one handler, recording each vetted target."""
 
@@ -215,10 +235,13 @@ class MockFactory:
                 request: The request.
 
             Returns:
-                The handler's response.
+                The handler's response, its body left unread as a real transport leaves it.
             """
             request.read()
             self.requests.append(request)
-            return self._handler(request)
+            response = self._handler(request)
+            if not response.is_stream_consumed:
+                return response
+            return httpx.Response(response.status_code, headers=response.headers, stream=_UnreadBody(response.content))
 
         return httpx.MockTransport(handle)

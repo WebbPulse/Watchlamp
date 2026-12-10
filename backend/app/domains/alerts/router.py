@@ -419,7 +419,7 @@ def list_deliveries(incident_id: str, org_id: OrgId, repository: Repo) -> Delive
         repository: The sink repository.
 
     Returns:
-        One record per sink attempted; empty for an incident never delivered or not the
-        caller's.
+        One record per sink and change kind attempted; empty for an incident never
+        delivered or not the caller's.
     """
     return DeliveryRecordList(items=repository.deliveries(org_id, incident_id))

@@ -2,12 +2,15 @@
 
 The URL and the signing secret are both sealed, since a webhook URL often carries a token
 of its own. The URL is vetted by the SSRF guard when the sink is saved, and again before
-every delivery and every redirect hop, each hop pinned to the address that was vetted.
+every delivery and every redirect hop, each hop pinned to the address that was vetted and
+refused unless it is https, so a redirect cannot send the signed body in the clear. Each
+hop has one deadline for the whole exchange, and at most a few KB of the answer are read.
 Importing it quiets httpx's per-request INFO log, which would print the URL and its token.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, ClassVar, Final
 
@@ -33,13 +36,14 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from app.domains.alerts.registry import Delivery, Sink, SinkDependencies
-    from app.domains.checks.ssrf import Resolver
+    from app.domains.checks.ssrf import Resolver, VettedTarget
     from app.domains.checks.transport import TransportFactory
 
 MIN_SECRET_LENGTH: Final = 16
 MAX_SECRET_LENGTH: Final = 256
 MAX_URL_LENGTH: Final = 2048
 DELIVERY_TIMEOUT_S: Final = 10.0
+MAX_RESPONSE_BYTES: Final = 4096
 HTTP_UNAUTHORIZED: Final = 401
 HTTP_FORBIDDEN: Final = 403
 HTTP_REQUEST_TIMEOUT: Final = 408
@@ -180,31 +184,71 @@ def _classify(response: httpx.Response, now: datetime) -> DeliveryResult:
 class WebhookSink:
     """POSTs signed webhooks, re-vetting the target on every hop."""
 
-    def __init__(self, resolver: Resolver, transport_factory: TransportFactory, clock: Callable[[], datetime]) -> None:
+    def __init__(
+        self,
+        resolver: Resolver,
+        transport_factory: TransportFactory,
+        clock: Callable[[], datetime],
+        deadline_s: float = DELIVERY_TIMEOUT_S,
+    ) -> None:
         """Bind the sink to its network seams.
 
         Args:
             resolver: Resolves hostnames for the SSRF guard.
             transport_factory: Builds the transport pinned to each vetted address.
             clock: The current time, for the signature timestamp.
+            deadline_s: The most one hop may take, from connecting to the last byte read.
         """
         self._resolver = resolver
         self._transport_factory = transport_factory
         self._clock = clock
+        self._deadline_s = deadline_s
+
+    async def _exchange(self, request: httpx.Request, target: VettedTarget) -> httpx.Response:
+        """Send one hop pinned to its vetted address, reading at most `MAX_RESPONSE_BYTES`.
+
+        Args:
+            request: The request for this hop.
+            target: The vetted target to connect to.
+
+        Returns:
+            The response, closed, its status and headers intact.
+        """
+        async with httpx.AsyncClient(
+            transport=self._transport_factory(target),
+            trust_env=False,
+            follow_redirects=False,
+            timeout=httpx.Timeout(self._deadline_s),
+        ) as client:
+            response = await client.send(request, stream=True)
+            try:
+                received = 0
+                async for chunk in response.aiter_raw():
+                    received += len(chunk)
+                    if received >= MAX_RESPONSE_BYTES:
+                        break
+            finally:
+                await response.aclose()
+            return response
 
     async def _send_hop(self, request: httpx.Request) -> httpx.Response:
-        """Vet one hop's URL and send the request pinned to the vetted address.
+        """Vet one hop's URL and send the request pinned to the vetted address, within the deadline.
 
         Args:
             request: The request for this hop.
 
         Returns:
-            The response, read in full.
+            The response, its body read no further than `MAX_RESPONSE_BYTES`.
 
         Raises:
-            PermanentDeliveryError: When the hop's target is blocked, disabling the sink.
-            TransientDeliveryError: When the host does not resolve or the request fails.
+            PermanentDeliveryError: When the hop is not https, or its target is blocked,
+                which disables the sink.
+            TransientDeliveryError: When the host does not resolve, the hop overruns its
+                deadline, or the request fails.
         """
+        if request.url.scheme != "https":
+            msg = "the webhook was redirected to a URL that is not https"
+            raise PermanentDeliveryError(msg, disable_sink=False)
         try:
             target = await vet_url(request.url, self._resolver)
         except SsrfBlockedError as error:
@@ -214,14 +258,9 @@ class WebhookSink:
             msg = "the webhook host does not resolve"
             raise TransientDeliveryError(msg) from error
         try:
-            async with httpx.AsyncClient(
-                transport=self._transport_factory(target),
-                trust_env=False,
-                follow_redirects=False,
-                timeout=httpx.Timeout(DELIVERY_TIMEOUT_S),
-            ) as client:
-                return await client.send(request)
-        except httpx.TimeoutException as error:
+            async with asyncio.timeout(self._deadline_s):
+                return await self._exchange(request, target)
+        except (TimeoutError, httpx.TimeoutException) as error:
             msg = "the webhook timed out"
             raise TransientDeliveryError(msg) from error
         except httpx.HTTPError as error:

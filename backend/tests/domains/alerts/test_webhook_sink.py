@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import httpx
 import pytest
 from pydantic import SecretStr, ValidationError
 
 from app.domains.alerts.registry import Delivery, PermanentDeliveryError, RateLimitedError, TransientDeliveryError
-from app.domains.alerts.sinks.webhook import WebhookSink, WebhookSinkConfig
+from app.domains.alerts.sinks.webhook import MAX_RESPONSE_BYTES, WebhookSink, WebhookSinkConfig
 from app.domains.alerts.webhook import SIGNATURE_HEADER, verify_webhook_signature
 from tests.domains.alerts.conftest import make_event
 from tests.domains.alerts.fakes import (
@@ -22,6 +24,9 @@ from tests.domains.alerts.fakes import (
     make_sink,
 )
 from tests.domains.checks.fakes import FakeResolver
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 pytestmark = pytest.mark.anyio
 
@@ -52,18 +57,21 @@ def _delivery(url: str = WEBHOOK_URL) -> Delivery:
     return Delivery(sink=make_sink("webhook").sink, config=_config(url), event=make_event())
 
 
-def _sink(factory: MockFactory, answers: dict[str, list[list[str]]] | None = None) -> tuple[WebhookSink, FakeResolver]:
+def _sink(
+    factory: MockFactory, answers: dict[str, list[list[str]]] | None = None, *, deadline_s: float = 10.0
+) -> tuple[WebhookSink, FakeResolver]:
     """Build a webhook sink over a mock transport and a scripted resolver.
 
     Args:
         factory: The mock transport factory.
         answers: The resolver's script; the webhook host resolves publicly by default.
+        deadline_s: The per-hop deadline.
 
     Returns:
         The sink and its resolver.
     """
     resolver = FakeResolver(answers or {WEBHOOK_HOST: [[PUBLIC_IP]]})
-    return WebhookSink(resolver, factory, lambda: NOW), resolver
+    return WebhookSink(resolver, factory, lambda: NOW, deadline_s), resolver
 
 
 async def test_a_trigger_is_signed_and_posted_to_the_vetted_address() -> None:
@@ -120,6 +128,71 @@ async def test_a_timeout_is_transient() -> None:
 
     with pytest.raises(TransientDeliveryError, match="timed out"):
         await sink.trigger(_delivery())
+
+
+async def test_a_slow_drip_receiver_is_cut_off_at_the_deadline() -> None:
+    """A receiver that trickles its answer cannot hold the worker past one hop's deadline."""
+
+    async def drip() -> AsyncIterator[bytes]:
+        """Send one byte every 50ms for two seconds.
+
+        Yields:
+            One byte at a time.
+        """
+        for _ in range(40):
+            await asyncio.sleep(0.05)
+            yield b"x"
+
+    sink, _ = _sink(MockFactory(lambda _request: httpx.Response(200, content=drip())), deadline_s=0.2)
+
+    with pytest.raises(TransientDeliveryError, match="timed out"):
+        await sink.trigger(_delivery())
+
+
+async def test_an_oversize_answer_is_not_read_in_full() -> None:
+    """Only the first few KB of the answer are read; the rest is never pulled into memory."""
+    chunk = b"x" * 1024
+    pulled: list[int] = []
+
+    async def flood() -> AsyncIterator[bytes]:
+        """Offer ten megabytes in 1 KB chunks, counting each one pulled.
+
+        Yields:
+            One chunk at a time.
+        """
+        for index in range(10_000):
+            pulled.append(index)
+            yield chunk
+
+    sink, _ = _sink(MockFactory(lambda _request: httpx.Response(200, content=flood())))
+
+    assert (await sink.trigger(_delivery())).status == "delivered"
+    assert len(pulled) * len(chunk) <= MAX_RESPONSE_BYTES
+
+
+async def test_a_redirect_to_plain_http_is_refused_without_disabling() -> None:
+    """The signed body and signature never travel in the clear, and the sink stays on."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        """Redirect https to http, accept on http.
+
+        Args:
+            request: The request.
+
+        Returns:
+            A 307 or a 200.
+        """
+        if request.url.scheme == "https":
+            return httpx.Response(307, headers={"Location": f"http://{WEBHOOK_HOST}/in"})
+        return httpx.Response(200)
+
+    factory = MockFactory(handle)
+    sink, _ = _sink(factory)
+
+    with pytest.raises(PermanentDeliveryError, match="not https") as raised:
+        await sink.trigger(_delivery())
+    assert raised.value.disable_sink is False
+    assert [request.url.scheme for request in factory.requests] == ["https"]
 
 
 async def test_429_carries_its_retry_after() -> None:

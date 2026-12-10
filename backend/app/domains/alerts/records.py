@@ -22,6 +22,7 @@ SinkName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 SinkConfigBody = dict[str, JsonValue]
 
 SINK_TYPES: Final[tuple[SinkType, ...]] = get_args(SinkType)
+DELIVERY_KINDS: Final[tuple[DeliveryKind, ...]] = get_args(DeliveryKind)
 
 
 class _Strict(BaseModel):
@@ -110,18 +111,18 @@ class StoredSink:
 
 
 class DeliveryRecord(BaseModel):
-    """The latest outcome of delivering one incident to one sink.
+    """The latest outcome of delivering one kind of incident change to one sink.
 
     Attributes:
         incident_id: The incident.
         sink_id: The sink.
         sink_type: Where the sink delivers.
-        kind: The latest change delivered or attempted.
-        status: How that attempt ended.
-        external_id: The id the sink's far end gave the first delivery, such as an email
-            message id, kept so later changes can refer to it.
+        kind: The change this record tracks.
+        status: How the latest attempt at that change ended.
+        external_id: The id the sink's far end gave the first delivery of this change,
+            such as an email message id, kept so later changes can refer to it.
         detail: Why an attempt did not deliver, without any secret.
-        attempts: How many attempts have been made across every change.
+        attempts: How many attempts have been made at this change.
         updated_at: When the latest attempt ended.
     """
 

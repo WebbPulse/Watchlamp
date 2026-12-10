@@ -2,9 +2,9 @@
 
 A sink is `ORG#<org>` / `SINK#<id>`: its public configuration as JSON and each secret
 sealed beside it, so no secret is ever written in plaintext. The outcome of delivering an
-incident to a sink is its own item in the incident's side partition,
-`ORG#<org>#INC#<incident>` / `SINK#<sink>`, written field by field so retries never clobber
-the incident item or each other.
+incident to a sink is one item per change kind in the incident's side partition,
+`ORG#<org>#INC#<incident>` / `SINK#<sink>#<kind>`, written field by field so retries never
+clobber the incident item, and a late trigger never overwrites a delivered resolve.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from webbpulse.dynamodb import ConditionFailed, Repository, now_iso
 from webbpulse.identity.crypto import SealedSecret
 
 from app.db import TABLE
-from app.domains.alerts.records import AlertSink, DeliveryRecord, StoredSink
+from app.domains.alerts.records import DELIVERY_KINDS, AlertSink, DeliveryRecord, StoredSink
 from app.domains.incidents.repository import org_pk, updates_pk
 
 if TYPE_CHECKING:
@@ -55,18 +55,31 @@ def sink_key(org_id: str, sink_id: str) -> dict[str, str]:
     return {"PK": org_pk(org_id), "SK": f"{SINK_PREFIX}{sink_id}"}
 
 
-def delivery_key(org_id: str, incident_id: str, sink_id: str) -> dict[str, str]:
-    """Return the primary key of one incident's delivery record for one sink.
+def delivery_prefix(sink_id: str) -> str:
+    """Return the sort key prefix shared by every delivery record of one sink.
+
+    Args:
+        sink_id: The sink.
+
+    Returns:
+        `SINK#<sink>#`.
+    """
+    return f"{SINK_PREFIX}{sink_id}#"
+
+
+def delivery_key(org_id: str, incident_id: str, sink_id: str, kind: DeliveryKind) -> dict[str, str]:
+    """Return the primary key of one incident's delivery record for one sink and change kind.
 
     Args:
         org_id: The org that owns both.
         incident_id: The incident.
         sink_id: The sink.
+        kind: The change.
 
     Returns:
         The `PK` and `SK` pair.
     """
-    return {"PK": updates_pk(org_id, incident_id), "SK": f"{SINK_PREFIX}{sink_id}"}
+    return {"PK": updates_pk(org_id, incident_id), "SK": f"{delivery_prefix(sink_id)}{kind}"}
 
 
 def _to_item(stored: StoredSink) -> dict[str, Any]:
@@ -281,9 +294,10 @@ class AlertSinkRepository(Repository):
         external_id: str | None = None,
         detail: str | None = None,
     ) -> DeliveryRecord:
-        """Record how an attempt to deliver an incident change to a sink ended.
+        """Record how an attempt to deliver one kind of incident change to a sink ended.
 
-        The first external id the far end gives is kept, so later changes can refer to it.
+        Each kind keeps its own status and attempts. The first external id the far end
+        gives for a kind is kept, so later changes can refer to it.
 
         Args:
             org_id: The org.
@@ -332,7 +346,7 @@ class AlertSinkRepository(Repository):
             values[":external"] = external_id
             assignments.append("#external = if_not_exists(#external, :external)")
         item = self.update(
-            delivery_key(org_id, incident_id, sink_id),
+            delivery_key(org_id, incident_id, sink_id, kind),
             update_expression=f"SET {', '.join(assignments)} ADD #attempts :one",
             expression_names=names,
             expression_values=values,
@@ -340,8 +354,23 @@ class AlertSinkRepository(Repository):
         )
         return _record_from_item(item or {})
 
-    def delivery(self, org_id: str, incident_id: str, sink_id: str) -> DeliveryRecord | None:
-        """Read the delivery record of one incident for one sink.
+    def delivery(self, org_id: str, incident_id: str, sink_id: str, kind: DeliveryKind) -> DeliveryRecord | None:
+        """Read the delivery record of one incident for one sink and change kind.
+
+        Args:
+            org_id: The org.
+            incident_id: The incident.
+            sink_id: The sink.
+            kind: The change.
+
+        Returns:
+            The record, or None when that change was not attempted yet.
+        """
+        item = self.get(delivery_key(org_id, incident_id, sink_id, kind), consistent=True)
+        return _record_from_item(item) if item is not None else None
+
+    def sink_deliveries(self, org_id: str, incident_id: str, sink_id: str) -> dict[DeliveryKind, DeliveryRecord]:
+        """Read every delivery record of one incident for one sink, in one consistent query.
 
         Args:
             org_id: The org.
@@ -349,10 +378,14 @@ class AlertSinkRepository(Repository):
             sink_id: The sink.
 
         Returns:
-            The record, or None when nothing was attempted yet.
+            The record of each change kind attempted, by kind.
         """
-        item = self.get(delivery_key(org_id, incident_id, sink_id), consistent=True)
-        return _record_from_item(item) if item is not None else None
+        items = self.iter_query(
+            Key("PK").eq(updates_pk(org_id, incident_id)) & Key("SK").begins_with(delivery_prefix(sink_id)),
+            consistent=True,
+        )
+        records = (_record_from_item(item) for item in items)
+        return {record.kind: record for record in records}
 
     def deliveries(self, org_id: str, incident_id: str) -> list[DeliveryRecord]:
         """Read every delivery record of one incident.
@@ -362,11 +395,11 @@ class AlertSinkRepository(Repository):
             incident_id: The incident.
 
         Returns:
-            One record per sink attempted, by sink id.
+            One record per sink and change kind attempted, by sink id then kind.
         """
         items = self.iter_query(
             Key("PK").eq(updates_pk(org_id, incident_id)) & Key("SK").begins_with(SINK_PREFIX),
-            max_items=MAX_SINKS_PER_ORG,
+            max_items=MAX_SINKS_PER_ORG * len(DELIVERY_KINDS),
         )
         return [_record_from_item(item) for item in items]
 

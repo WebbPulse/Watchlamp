@@ -9,9 +9,17 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from app.alert_worker import AlertWorker, SqsEvent, SqsRecord, queue_url_from_arn, retry_delay
+from app.alert_worker import (
+    MAX_RETRY_DELAY_S,
+    MAX_TRIGGER_WAITS,
+    AlertWorker,
+    SqsEvent,
+    SqsRecord,
+    queue_url_from_arn,
+    retry_delay,
+)
 from app.domains.alerts.dispatcher import AlertMessage
-from app.domains.alerts.records import DeliveryKind, StoredSink
+from app.domains.alerts.records import DeliveryKind, DeliveryRecord, DeliveryStatus, SinkType, StoredSink
 from app.domains.alerts.registry import SinkDependencies, SinkRegistry, discover_plugins
 from app.domains.alerts.repository import AlertSinkRepository, alert_sink_repository
 from app.domains.alerts.sealing import EnvelopeSinkSealer
@@ -35,6 +43,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from mypy_boto3_dynamodb.service_resource import Table
+
+    from app.settings import Settings
 
 pytestmark = pytest.mark.anyio
 
@@ -168,13 +178,13 @@ async def test_a_webhook_delivery_is_recorded(repository: AlertSinkRepository) -
     assert response == {"batchItemFailures": []}
     assert visibility.changes == []
     assert len(factory.requests) == 1
-    record = repository.delivery(ORG, "inc-1", "s-hook")
+    record = repository.delivery(ORG, "inc-1", "s-hook", "trigger")
     assert record is not None
     assert (record.status, record.kind, record.attempts) == ("delivered", "trigger", 1)
 
 
-async def test_email_keeps_the_first_message_id(repository: AlertSinkRepository) -> None:
-    """The first external id is kept, so a later change can refer to it."""
+async def test_each_change_kind_keeps_its_own_record(repository: AlertSinkRepository) -> None:
+    """A trigger and a resolve are recorded apart, each with its own message id and attempts."""
     stored = _store_email(repository)
     sender = FakeEmailSender()
     worker, _, _ = _worker(repository, lambda _request: httpx.Response(200), sender=sender)
@@ -183,10 +193,156 @@ async def test_email_keeps_the_first_message_id(repository: AlertSinkRepository)
     await worker.handle(_event(stored, "resolve"))
 
     assert len(sender.sent) == 2
-    record = repository.delivery(ORG, "inc-1", "s-mail")
+    records = {record.kind: record for record in repository.deliveries(ORG, "inc-1")}
+    assert {kind: (r.sink_id, r.status, r.external_id, r.attempts) for kind, r in records.items()} == {
+        "trigger": ("s-mail", "delivered", "ses-1", 1),
+        "resolve": ("s-mail", "delivered", "ses-2", 1),
+    }
+
+
+async def test_a_late_trigger_retry_never_overwrites_a_delivered_resolve(repository: AlertSinkRepository) -> None:
+    """A failing trigger attempt after the resolve leaves the resolve recorded as delivered."""
+    stored = _store_webhook(repository)
+    worker, _, _ = _worker(repository, lambda _request: httpx.Response(200))
+    await worker.handle(_event(stored))
+    await worker.handle(_event(stored, "resolve"))
+
+    repository.record_delivery(
+        ORG, "inc-1", sink_id="s-hook", sink_type="webhook", kind="trigger", status="retrying", detail="late"
+    )
+
+    resolve = repository.delivery(ORG, "inc-1", "s-hook", "resolve")
+    trigger = repository.delivery(ORG, "inc-1", "s-hook", "trigger")
+    assert resolve is not None
+    assert trigger is not None
+    assert (resolve.status, resolve.attempts) == ("delivered", 1)
+    assert (trigger.status, trigger.attempts) == ("retrying", 2)
+
+
+async def test_a_redelivered_message_is_not_sent_twice(repository: AlertSinkRepository) -> None:
+    """SQS may deliver a message again after it was delivered; the far end gets it once."""
+    stored = _store_webhook(repository)
+    worker, _, factory = _worker(repository, lambda _request: httpx.Response(200))
+
+    first = await worker.handle(_event(stored))
+    second = await worker.handle(_event(stored, receive_count=2))
+
+    assert first == second == {"batchItemFailures": []}
+    assert len(factory.requests) == 1
+    record = repository.delivery(ORG, "inc-1", "s-hook", "trigger")
     assert record is not None
-    assert (record.external_id, record.kind, record.attempts) == ("ses-1", "resolve", 2)
-    assert [item.sink_id for item in repository.deliveries(ORG, "inc-1")] == ["s-mail"]
+    assert (record.status, record.attempts) == ("delivered", 1)
+
+
+class _LosesDeliveredWrites(AlertSinkRepository):
+    """A repository whose write of a delivered outcome fails."""
+
+    def record_delivery(  # noqa: PLR0913
+        self,
+        org_id: str,
+        incident_id: str,
+        *,
+        sink_id: str,
+        sink_type: SinkType,
+        kind: DeliveryKind,
+        status: DeliveryStatus,
+        external_id: str | None = None,
+        detail: str | None = None,
+    ) -> DeliveryRecord:
+        """Fail a delivered outcome, record any other.
+
+        Args:
+            org_id: The org.
+            incident_id: The incident.
+            sink_id: The sink.
+            sink_type: Where the sink delivers.
+            kind: The change attempted.
+            status: How the attempt ended.
+            external_id: The id the far end gave, if any.
+            detail: Why it did not deliver.
+
+        Returns:
+            The record as it now stands.
+
+        Raises:
+            ConnectionError: For a delivered outcome.
+        """
+        if status == "delivered":
+            msg = "table unreachable"
+            raise ConnectionError(msg)
+        return super().record_delivery(
+            org_id,
+            incident_id,
+            sink_id=sink_id,
+            sink_type=sink_type,
+            kind=kind,
+            status=status,
+            external_id=external_id,
+            detail=detail,
+        )
+
+
+async def test_a_failed_record_write_after_delivery_is_not_retried(table: Table) -> None:
+    """Once the far end accepted the change, a lost record write must not send it again."""
+    _ = table
+    settings: Settings = get_settings()
+    repository = _LosesDeliveredWrites(
+        prefix=settings.dynamodb_table_prefix, endpoint_url=settings.dynamodb_endpoint_url
+    )
+    stored = _store_webhook(repository)
+    worker, visibility, factory = _worker(repository, lambda _request: httpx.Response(200))
+
+    response = await worker.handle(_event(stored))
+
+    assert response == {"batchItemFailures": []}
+    assert visibility.changes == []
+    assert len(factory.requests) == 1
+
+
+async def test_a_trigger_after_its_resolve_is_dropped(repository: AlertSinkRepository) -> None:
+    """A trigger that arrives after the resolve was delivered would reopen a closed incident."""
+    stored = _store_webhook(repository)
+    worker, _, factory = _worker(repository, lambda _request: httpx.Response(200))
+    await worker.handle(_event(stored, "resolve", receive_count=MAX_TRIGGER_WAITS))
+    assert len(factory.requests) == 1
+
+    response = await worker.handle(_event(stored))
+
+    assert response == {"batchItemFailures": []}
+    assert len(factory.requests) == 1
+    trigger = repository.delivery(ORG, "inc-1", "s-hook", "trigger")
+    assert trigger is not None
+    assert trigger.status == "skipped"
+
+
+async def test_a_resolve_waits_while_its_trigger_is_retrying(repository: AlertSinkRepository) -> None:
+    """A resolve is pushed back, unsent, until its trigger has been delivered."""
+    stored = _store_webhook(repository)
+    worker, visibility, factory = _worker(repository, lambda _request: httpx.Response(503))
+    await worker.handle(_event(stored))
+    visibility.changes.clear()
+
+    response = await worker.handle(_event(stored, "resolve", receive_count=MAX_TRIGGER_WAITS + 2))
+
+    assert response == {"batchItemFailures": [{"itemIdentifier": "m-1"}]}
+    assert visibility.changes == [(QUEUE_URL, "rh-1", 480)]
+    assert len(factory.requests) == 1
+    resolve = repository.delivery(ORG, "inc-1", "s-hook", "resolve")
+    assert resolve is not None
+    assert resolve.status == "retrying"
+
+
+async def test_a_resolve_waits_briefly_for_a_trigger_not_yet_attempted(repository: AlertSinkRepository) -> None:
+    """A resolve that overtakes its trigger waits a few receives, then goes out on its own."""
+    stored = _store_webhook(repository)
+    worker, _, factory = _worker(repository, lambda _request: httpx.Response(200))
+
+    held = await worker.handle(_event(stored, "resolve"))
+    sent = await worker.handle(_event(stored, "resolve", receive_count=MAX_TRIGGER_WAITS))
+
+    assert held == {"batchItemFailures": [{"itemIdentifier": "m-1"}]}
+    assert sent == {"batchItemFailures": []}
+    assert len(factory.requests) == 1
 
 
 async def test_a_server_error_is_retried_with_backoff(repository: AlertSinkRepository) -> None:
@@ -198,7 +354,7 @@ async def test_a_server_error_is_retried_with_backoff(repository: AlertSinkRepos
 
     assert response == {"batchItemFailures": [{"itemIdentifier": "m-1"}]}
     assert visibility.changes == [(QUEUE_URL, "rh-1", 120)]
-    record = repository.delivery(ORG, "inc-1", "s-hook")
+    record = repository.delivery(ORG, "inc-1", "s-hook", "trigger")
     assert record is not None
     assert record.status == "retrying"
     stored_after = repository.find(ORG, "s-hook")
@@ -215,9 +371,19 @@ async def test_a_rate_limit_waits_for_retry_after(repository: AlertSinkRepositor
 
     assert response["batchItemFailures"] == [{"itemIdentifier": "m-1"}]
     assert visibility.changes == [(QUEUE_URL, "rh-1", 90)]
-    record = repository.delivery(ORG, "inc-1", "s-hook")
+    record = repository.delivery(ORG, "inc-1", "s-hook", "trigger")
     assert record is not None
     assert record.status == "rate_limited"
+
+
+async def test_a_long_retry_after_is_capped(repository: AlertSinkRepository) -> None:
+    """A receiver asking for an hour is retried after the retry ceiling instead."""
+    stored = _store_webhook(repository)
+    worker, visibility, _ = _worker(repository, lambda _request: httpx.Response(429, headers={"Retry-After": "3600"}))
+
+    await worker.handle(_event(stored))
+
+    assert visibility.changes == [(QUEUE_URL, "rh-1", MAX_RETRY_DELAY_S)]
 
 
 async def test_an_auth_failure_disables_the_sink(repository: AlertSinkRepository) -> None:
@@ -234,7 +400,7 @@ async def test_an_auth_failure_disables_the_sink(repository: AlertSinkRepository
     assert stored_after.sink.disabled_reason is not None
     assert "401" in stored_after.sink.disabled_reason
     assert stored_after.sink.version == 2
-    record = repository.delivery(ORG, "inc-1", "s-hook")
+    record = repository.delivery(ORG, "inc-1", "s-hook", "trigger")
     assert record is not None
     assert record.status == "sink_disabled"
 
@@ -262,19 +428,20 @@ async def test_a_disabled_sink_is_skipped(repository: AlertSinkRepository) -> No
 
     assert response == {"batchItemFailures": []}
     assert factory.requests == []
-    record = repository.delivery(ORG, "inc-1", "s-hook")
+    record = repository.delivery(ORG, "inc-1", "s-hook", "trigger")
     assert record is not None
     assert record.status == "skipped"
 
 
-async def test_an_unreadable_message_goes_back_to_the_queue(repository: AlertSinkRepository) -> None:
-    """A malformed body fails, so it reaches the dead-letter queue rather than vanishing."""
-    worker, _, _ = _worker(repository, lambda _request: httpx.Response(200))
+async def test_an_unreadable_message_goes_straight_back_to_the_queue(repository: AlertSinkRepository) -> None:
+    """A malformed body fails and is visible again at once, so it reaches the DLQ without the backoff."""
+    worker, visibility, _ = _worker(repository, lambda _request: httpx.Response(200))
     event: SqsEvent = {
         "Records": [{"messageId": "m-9", "receiptHandle": "rh-9", "body": "{}", "eventSourceARN": QUEUE_ARN}]
     }
 
     assert await worker.handle(event) == {"batchItemFailures": [{"itemIdentifier": "m-9"}]}
+    assert visibility.changes == [(QUEUE_URL, "rh-9", 0)]
 
 
 async def test_no_secret_reaches_the_delivery_record_or_logs(
@@ -287,7 +454,7 @@ async def test_no_secret_reaches_the_delivery_record_or_logs(
     with caplog.at_level("INFO"):
         await worker.handle(_event(stored))
 
-    record = repository.delivery(ORG, "inc-1", "s-hook")
+    record = repository.delivery(ORG, "inc-1", "s-hook", "trigger")
     assert record is not None
     logged = " ".join(f"{entry.getMessage()} {entry.__dict__}" for entry in caplog.records)
     for secret in ("t0ps3cret", WEBHOOK_SECRET):
@@ -304,8 +471,8 @@ def test_queue_url_is_built_from_the_source_arn() -> None:
 
 @pytest.mark.parametrize(
     ("receive_count", "requested", "expected"),
-    [(1, None, 30), (2, None, 60), (5, None, 480), (9, None, 900), (1, 12.2, 13), (1, 10**6, 43_200)],
+    [(1, None, 30), (2, None, 60), (5, None, 480), (9, None, 900), (1, 12.2, 13), (1, 10**6, 900)],
 )
 def test_retry_delay_schedule(receive_count: int, requested: float | None, expected: int) -> None:
-    """Backoff doubles from 30s to 15 minutes; a requested wait wins, within the SQS ceiling."""
+    """Backoff doubles from 30s to 15 minutes; a requested wait wins, capped at 15 minutes."""
     assert retry_delay(receive_count, requested) == expected
