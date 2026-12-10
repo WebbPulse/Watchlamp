@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import io
-import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import httpx
 import pytest
 from pydantic import SecretStr
-from webbpulse.logging import configure_logging
 
 from app.alert_worker import (
     MAX_RETRY_DELAY_S,
@@ -43,7 +40,8 @@ from tests.domains.alerts.fakes import (
 from tests.domains.checks.fakes import FakeResolver
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    import io
+    from collections.abc import Callable
 
     from mypy_boto3_dynamodb.service_resource import Table
 
@@ -445,27 +443,6 @@ async def test_an_unreadable_message_goes_straight_back_to_the_queue(repository:
 
     assert await worker.handle(event) == {"batchItemFailures": [{"itemIdentifier": "m-9"}]}
     assert visibility.changes == [(QUEUE_URL, "rh-9", 0)]
-
-
-@pytest.fixture
-def service_logs() -> Iterator[io.StringIO]:
-    """Configure logging as the worker's Lambda does, writing to a buffer, and restore it after.
-
-    Yields:
-        The buffer every log line is written to.
-    """
-    root = logging.getLogger()
-    handlers, level = root.handlers[:], root.level
-    quieted = {name: logging.getLogger(name).level for name in ("botocore", "urllib3", "httpx", "httpcore")}
-    for name in quieted:
-        logging.getLogger(name).setLevel(logging.NOTSET)
-    buffer = io.StringIO()
-    configure_logging(service="watchlamp-test-alert-worker", environment="test", force=True, stream=buffer)
-    yield buffer
-    root.handlers[:] = handlers
-    root.setLevel(level)
-    for name, previous in quieted.items():
-        logging.getLogger(name).setLevel(previous)
 
 
 async def test_no_secret_reaches_the_delivery_record_or_logs(
