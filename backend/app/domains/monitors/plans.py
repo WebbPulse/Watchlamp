@@ -1,6 +1,7 @@
-"""Plan entitlements that gate monitors: how many an org may hold and how often they run.
+"""Plan entitlements: how many monitors an org may hold, how often they run, and custom domains.
 
 The tiers and quotas are the UPTM-2 pricing decision: Free, Starter, Team and Business.
+Custom status page domains are a paid feature: every plan but Free may attach one.
 """
 
 from __future__ import annotations
@@ -37,6 +38,13 @@ PLAN_LIMITS: Final[Mapping[Plan, PlanLimits]] = {
     "business": PlanLimits(max_monitors=300, min_interval_s=30),
 }
 
+CUSTOM_DOMAINS: Final[Mapping[Plan, bool]] = {
+    "free": False,
+    "starter": True,
+    "team": True,
+    "business": True,
+}
+
 _PLANS_BY_NAME: Final[Mapping[str, Plan]] = {plan: plan for plan in PLAN_LIMITS}
 
 
@@ -71,4 +79,33 @@ def check_interval(plan: Plan, interval_s: int) -> None:
     minimum = PLAN_LIMITS[plan].min_interval_s
     if interval_s < minimum:
         msg = f"The {plan} plan checks at most every {minimum} seconds."
+        raise PlanLimitExceededError(msg)
+
+
+def allows_custom_domain(plan: Plan) -> bool:
+    """Report whether a plan may attach a custom domain to a status page.
+
+    Args:
+        plan: The org's plan.
+
+    Returns:
+        True on every paid plan.
+    """
+    return CUSTOM_DOMAINS[plan]
+
+
+def check_custom_domain(plan: Plan, custom_domain: str | None) -> None:
+    """Refuse a custom domain on a plan that does not include one.
+
+    Removing a domain is always allowed, so an org that drops to Free can still clear it.
+
+    Args:
+        plan: The org's plan.
+        custom_domain: The hostname being attached, or None when none is.
+
+    Raises:
+        PlanLimitExceededError: When a domain is attached on a plan without the feature.
+    """
+    if custom_domain is not None and not allows_custom_domain(plan):
+        msg = f"Custom domains are not included in the {plan} plan."
         raise PlanLimitExceededError(msg)
