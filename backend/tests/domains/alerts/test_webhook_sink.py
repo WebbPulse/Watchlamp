@@ -58,7 +58,11 @@ def _delivery(url: str = WEBHOOK_URL) -> Delivery:
 
 
 def _sink(
-    factory: MockFactory, answers: dict[str, list[list[str]]] | None = None, *, deadline_s: float = 10.0
+    factory: MockFactory,
+    answers: dict[str, list[list[str]]] | None = None,
+    *,
+    deadline_s: float = 10.0,
+    total_deadline_s: float = 40.0,
 ) -> tuple[WebhookSink, FakeResolver]:
     """Build a webhook sink over a mock transport and a scripted resolver.
 
@@ -66,12 +70,13 @@ def _sink(
         factory: The mock transport factory.
         answers: The resolver's script; the webhook host resolves publicly by default.
         deadline_s: The per-hop deadline.
+        total_deadline_s: The deadline for the whole delivery.
 
     Returns:
         The sink and its resolver.
     """
     resolver = FakeResolver(answers or {WEBHOOK_HOST: [[PUBLIC_IP]]})
-    return WebhookSink(resolver, factory, lambda: NOW, deadline_s), resolver
+    return WebhookSink(resolver, factory, lambda: NOW, deadline_s, total_deadline_s), resolver
 
 
 async def test_a_trigger_is_signed_and_posted_to_the_vetted_address() -> None:
@@ -147,6 +152,37 @@ async def test_a_slow_drip_receiver_is_cut_off_at_the_deadline() -> None:
 
     with pytest.raises(TransientDeliveryError, match="timed out"):
         await sink.trigger(_delivery())
+
+
+async def test_slow_redirect_hops_are_cut_off_at_the_delivery_deadline() -> None:
+    """Hops that each finish inside their own deadline still cannot add up past the delivery's."""
+
+    def slow_redirect(_request: httpx.Request) -> httpx.Response:
+        """Redirect back to the webhook after a pause in the body.
+
+        Args:
+            _request: The request.
+
+        Returns:
+            A 307 whose body takes 150ms.
+        """
+
+        async def pause() -> AsyncIterator[bytes]:
+            """Wait, then end the body.
+
+            Yields:
+                An empty chunk.
+            """
+            await asyncio.sleep(0.15)
+            yield b""
+
+        return httpx.Response(307, headers={"Location": WEBHOOK_URL}, content=pause())
+
+    sink, resolver = _sink(MockFactory(slow_redirect), deadline_s=1.0, total_deadline_s=0.4)
+
+    with pytest.raises(TransientDeliveryError, match="overran its deadline"):
+        await sink.trigger(_delivery())
+    assert len(resolver.calls) < 6
 
 
 async def test_an_oversize_answer_is_not_read_in_full() -> None:

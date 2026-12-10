@@ -5,6 +5,9 @@ of its own. The URL is vetted by the SSRF guard when the sink is saved, and agai
 every delivery and every redirect hop, each hop pinned to the address that was vetted and
 refused unless it is https, so a redirect cannot send the signed body in the clear. Each
 hop has one deadline for the whole exchange, and at most a few KB of the answer are read.
+The whole delivery, every hop together, has its own deadline well inside the worker
+Lambda's 60s timeout, so an overrun is a retry the worker records rather than a timeout
+that kills the invocation.
 """
 
 from __future__ import annotations
@@ -41,6 +44,7 @@ MIN_SECRET_LENGTH: Final = 16
 MAX_SECRET_LENGTH: Final = 256
 MAX_URL_LENGTH: Final = 2048
 DELIVERY_TIMEOUT_S: Final = 10.0
+DELIVERY_DEADLINE_S: Final = 40.0
 MAX_RESPONSE_BYTES: Final = 4096
 HTTP_UNAUTHORIZED: Final = 401
 HTTP_FORBIDDEN: Final = 403
@@ -186,6 +190,7 @@ class WebhookSink:
         transport_factory: TransportFactory,
         clock: Callable[[], datetime],
         deadline_s: float = DELIVERY_TIMEOUT_S,
+        total_deadline_s: float = DELIVERY_DEADLINE_S,
     ) -> None:
         """Bind the sink to its network seams.
 
@@ -194,11 +199,13 @@ class WebhookSink:
             transport_factory: Builds the transport pinned to each vetted address.
             clock: The current time, for the signature timestamp.
             deadline_s: The most one hop may take, from connecting to the last byte read.
+            total_deadline_s: The most a whole delivery may take, every redirect hop included.
         """
         self._resolver = resolver
         self._transport_factory = transport_factory
         self._clock = clock
         self._deadline_s = deadline_s
+        self._total_deadline_s = total_deadline_s
 
     async def _exchange(self, request: httpx.Request, target: VettedTarget) -> httpx.Response:
         """Send one hop pinned to its vetted address, reading at most `MAX_RESPONSE_BYTES`.
@@ -263,8 +270,30 @@ class WebhookSink:
             msg = f"the webhook request failed: {type(error).__name__}"
             raise TransientDeliveryError(msg) from error
 
+    async def _follow(self, request: httpx.Request, now: datetime) -> DeliveryResult:
+        """Send the request, following and re-vetting a bounded number of redirects.
+
+        Args:
+            request: The signed first request.
+            now: When it was signed, for a Retry-After date.
+
+        Returns:
+            The outcome of the final response.
+
+        Raises:
+            PermanentDeliveryError: When the redirects loop.
+        """
+        for _ in range(MAX_REDIRECTS + 1):
+            response = await self._send_hop(request)
+            next_request = response.next_request if response.is_redirect else None
+            if next_request is None:
+                return _classify(response, now)
+            request = next_request
+        msg = f"the webhook redirected more than {MAX_REDIRECTS} times"
+        raise PermanentDeliveryError(msg, disable_sink=False)
+
     async def _deliver(self, delivery: Delivery) -> DeliveryResult:
-        """Sign the event and POST it, following and re-vetting a bounded number of redirects.
+        """Sign the event and POST it within the delivery deadline, redirects included.
 
         Args:
             delivery: The event and the sink.
@@ -274,6 +303,7 @@ class WebhookSink:
 
         Raises:
             PermanentDeliveryError: When the configuration is incomplete or redirects loop.
+            TransientDeliveryError: When the delivery as a whole overruns its deadline.
         """
         config = delivery.config
         if not isinstance(config, WebhookSinkConfig) or config.url is None or config.secret is None:
@@ -284,14 +314,12 @@ class WebhookSink:
         request = httpx.Request(
             "POST", config.url.get_secret_value(), content=signed["body"], headers=signed["headers"]
         )
-        for _ in range(MAX_REDIRECTS + 1):
-            response = await self._send_hop(request)
-            next_request = response.next_request if response.is_redirect else None
-            if next_request is None:
-                return _classify(response, now)
-            request = next_request
-        msg = f"the webhook redirected more than {MAX_REDIRECTS} times"
-        raise PermanentDeliveryError(msg, disable_sink=False)
+        try:
+            async with asyncio.timeout(self._total_deadline_s):
+                return await self._follow(request, now)
+        except TimeoutError as error:
+            msg = "the webhook delivery overran its deadline"
+            raise TransientDeliveryError(msg) from error
 
     async def trigger(self, delivery: Delivery) -> DeliveryResult:
         """POST an incident's opening.
