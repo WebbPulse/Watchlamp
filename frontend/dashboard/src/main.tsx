@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { readApiBaseUrl } from './config';
 
 const root = document.getElementById('root');
 
@@ -10,6 +11,6 @@ if (root === null) {
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <App apiBaseUrl={readApiBaseUrl(import.meta.env)} />
   </StrictMode>
 );
