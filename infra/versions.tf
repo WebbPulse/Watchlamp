@@ -11,5 +11,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.46"
     }
+
+    stripe = {
+      source  = "stripe/stripe"
+      version = "0.4.0"
+    }
   }
 }
