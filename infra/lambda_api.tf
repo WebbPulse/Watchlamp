@@ -1,0 +1,105 @@
+locals {
+  lambda_artifact_bucket_name = "webbpulse-lambda-artifacts-${data.aws_caller_identity.current.account_id}-${var.aws_region}"
+
+  api_runtime_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "MainTable"
+        Effect = "Allow"
+        Action = [
+          "dynamodb:BatchGetItem",
+          "dynamodb:BatchWriteItem",
+          "dynamodb:ConditionCheckItem",
+          "dynamodb:DeleteItem",
+          "dynamodb:DescribeTable",
+          "dynamodb:GetItem",
+          "dynamodb:PutItem",
+          "dynamodb:Query",
+          "dynamodb:UpdateItem",
+        ]
+        Resource = concat(
+          module.dynamodb.table_arns_list,
+          [for arn in module.dynamodb.table_arns_list : "${arn}/index/*"],
+        )
+      },
+      {
+        Sid      = "EventBus"
+        Effect   = "Allow"
+        Action   = ["events:PutEvents"]
+        Resource = [aws_cloudwatch_event_bus.main.arn]
+      },
+      merge(module.secrets.read_policy_statement, { Sid = "EnvelopeMasterKey" }),
+    ]
+  })
+}
+
+module "api_lambda" {
+  source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-api"
+  version = "2.52.0"
+
+  name = local.prefix
+
+  code_delivery = "ci"
+
+  artifact = {
+    s3_bucket = local.lambda_artifact_bucket_name
+    s3_key    = var.bootstrap_artifact_s3_key
+  }
+
+  memory_size = 1024
+  timeout     = 15
+
+  environment_variables = {
+    ENVIRONMENT           = var.environment
+    SERVICE_NAME          = "watchlamp-api"
+    DYNAMODB_TABLE_PREFIX = local.prefix
+    EVENT_BUS_NAME        = aws_cloudwatch_event_bus.main.name
+    CORS_ALLOW_ORIGINS    = jsonencode(local.frontend_urls)
+
+    ENVELOPE_MASTER_SECRET_ID = module.secrets.arns["envelope-master"]
+    ALERT_QUEUE_URLS          = jsonencode(local.alert_queue_urls)
+  }
+
+  api_role = {
+    inline_policies = {
+      api-runtime    = local.api_runtime_policy
+      alert-producer = local.alert_producer_policy
+    }
+  }
+
+  workers = {
+    alert-worker = {
+      handler     = "app.alert_worker.handler"
+      timeout     = local.alert_worker_timeout_seconds
+      memory_size = 512
+      description = "Delivers queued incident alerts to email, webhook and Standupless sinks"
+      environment_variables = {
+        SERVICE_NAME           = "watchlamp-alert-worker"
+        STANDUPLESS_ALERTS_URL = local.standupless_alerts_url
+      }
+    }
+  }
+
+  worker_role = {
+    inline_policies = {
+      alert-worker = local.alert_worker_policy
+    }
+    secret_arns = [module.secrets.arns["envelope-master"]]
+  }
+
+  log_retention_days    = 7
+  log_format            = "JSON"
+  application_log_level = "INFO"
+  system_log_level      = "INFO"
+
+  tracing_mode = "Active"
+
+  lambda_permission_statement_id = "AllowAPIGatewayInvokeLive-api"
+}
+
+resource "aws_iam_role_policy" "github_actions_api_lambda_deploy" {
+  name   = "lambda-api-deploy"
+  role   = module.github_actions_role.role_name
+  policy = module.api_lambda.deploy_policy_json
+}

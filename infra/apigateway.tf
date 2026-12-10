@@ -1,0 +1,96 @@
+locals {
+  identity_audience = "${local.prefix}-api"
+
+  tenant_route = { integration = "api", require_identity_jwt = true }
+}
+
+module "api" {
+  source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/http-api"
+  version = "2.52.0"
+
+  name = "${local.prefix}-api"
+
+  integrations = {
+    api = module.api_lambda.http_api_integration
+  }
+
+  default_integration = null
+
+  routes = {
+    "GET /health" = { integration = "api" }
+    "GET /"       = { integration = "api" }
+
+    "GET /v1/monitors"                 = local.tenant_route
+    "POST /v1/monitors"                = local.tenant_route
+    "GET /v1/monitors/{monitor_id}"    = local.tenant_route
+    "PATCH /v1/monitors/{monitor_id}"  = local.tenant_route
+    "DELETE /v1/monitors/{monitor_id}" = local.tenant_route
+
+    "GET /v1/incidents"                          = local.tenant_route
+    "POST /v1/incidents"                         = local.tenant_route
+    "GET /v1/incidents/{incident_id}"            = local.tenant_route
+    "GET /v1/incidents/{incident_id}/updates"    = local.tenant_route
+    "POST /v1/incidents/{incident_id}/updates"   = local.tenant_route
+    "GET /v1/incidents/{incident_id}/deliveries" = local.tenant_route
+
+    "GET /v1/maintenance"                     = local.tenant_route
+    "POST /v1/maintenance"                    = local.tenant_route
+    "GET /v1/maintenance/{maintenance_id}"    = local.tenant_route
+    "PATCH /v1/maintenance/{maintenance_id}"  = local.tenant_route
+    "DELETE /v1/maintenance/{maintenance_id}" = local.tenant_route
+
+    "GET /v1/status-pages"              = local.tenant_route
+    "POST /v1/status-pages"             = local.tenant_route
+    "GET /v1/status-pages/{page_id}"    = local.tenant_route
+    "PATCH /v1/status-pages/{page_id}"  = local.tenant_route
+    "DELETE /v1/status-pages/{page_id}" = local.tenant_route
+
+    "GET /v1/alert-sinks"              = local.tenant_route
+    "POST /v1/alert-sinks"             = local.tenant_route
+    "GET /v1/alert-sinks/{sink_id}"    = local.tenant_route
+    "PATCH /v1/alert-sinks/{sink_id}"  = local.tenant_route
+    "DELETE /v1/alert-sinks/{sink_id}" = local.tenant_route
+  }
+
+  identity_jwt = var.identity_issuer == null ? null : {
+    issuer   = var.identity_issuer
+    audience = local.identity_audience
+  }
+
+  throttling_burst_limit = 200
+  throttling_rate_limit  = 100
+
+  access_log_retention_days = 7
+
+  lambda_permission_statement_id = "AllowAPIGatewayInvoke"
+
+  access_log_format = {
+    requestId               = "$context.requestId"
+    ip                      = "$context.identity.sourceIp"
+    requestTime             = "$context.requestTime"
+    httpMethod              = "$context.httpMethod"
+    routeKey                = "$context.routeKey"
+    path                    = "$context.path"
+    status                  = "$context.status"
+    responseLength          = "$context.responseLength"
+    integrationErrorMessage = "$context.integrationErrorMessage"
+    integrationLatency      = "$context.integrationLatency"
+  }
+
+  cors_configuration = {
+    allow_origins = local.frontend_urls
+    allow_methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+    allow_headers = [
+      "Accept",
+      "Accept-Language",
+      "Authorization",
+      "Content-Language",
+      "Content-Type",
+      "Origin",
+      "X-Request-ID",
+      "X-Retry-Attempt",
+    ]
+    allow_credentials = true
+    max_age           = 86400
+  }
+}

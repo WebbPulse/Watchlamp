@@ -1,0 +1,294 @@
+"""Org-keyed storage for monitors on the single table.
+
+Every key this repository builds starts with the org's partition, `ORG#<org>`, so a read
+or write can only ever reach the org it was given. Beside the monitors the partition holds
+a counter of them, which a create and a delete move in the same transaction as the monitor
+itself, so the plan's quota holds under concurrent writes.
+
+A monitor's check is stored with every header value redacted, and each value is stored
+sealed beside it, so no header value is ever written to the table in plaintext.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Final
+
+from boto3.dynamodb.conditions import Attr, Key
+from webbpulse.dynamodb import ConditionFailed, Repository, TransactionCanceled
+from webbpulse.identity.crypto import SealedSecret
+
+from app.db import TABLE
+from app.domains.checks.models import CheckConfig
+from app.domains.monitors.models import Monitor, StoredMonitor
+from app.domains.monitors.plans import Plan, parse_plan
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from app.settings import Settings
+
+MONITOR_PREFIX: Final = "MON#"
+COUNTER_SK: Final = "COUNTER#MON"
+PLAN_SK: Final = "PLAN"
+COUNT_ATTRIBUTE: Final = "monitor_count"
+CHECK_ATTRIBUTE: Final = "check_json"
+SEALED_HEADERS_ATTRIBUTE: Final = "sealed_headers"
+SEALED_VALUE_PREFIX: Final = "value"
+INTEGER_ATTRIBUTES: Final = ("interval_s", "threshold", "consecutive_failures", "version")
+"""Numeric attributes DynamoDB hands back as `Decimal`, read back as integers."""
+
+
+class MonitorQuotaExceededError(Exception):
+    """Creating a monitor would take the org past its plan's monitor count."""
+
+
+class MonitorConflictError(Exception):
+    """A write lost a race: the monitor changed or vanished since the caller read it."""
+
+
+def org_pk(org_id: str) -> str:
+    """Return the partition key holding one org's items.
+
+    Args:
+        org_id: The org.
+
+    Returns:
+        The partition key.
+    """
+    return f"ORG#{org_id}"
+
+
+def monitor_key(org_id: str, monitor_id: str) -> dict[str, str]:
+    """Return the primary key of one monitor.
+
+    Args:
+        org_id: The org that owns it.
+        monitor_id: The monitor.
+
+    Returns:
+        The `PK` and `SK` pair.
+    """
+    return {"PK": org_pk(org_id), "SK": f"{MONITOR_PREFIX}{monitor_id}"}
+
+
+def _to_item(monitor: Monitor, sealed_headers: Mapping[str, SealedSecret]) -> dict[str, Any]:
+    """Render a monitor and its sealed header values as a table item.
+
+    The check is stored as JSON so its free-form assertion values keep their exact types,
+    and with its header values redacted, whatever the monitor carries.
+
+    Args:
+        monitor: The monitor.
+        sealed_headers: The sealed value of each custom header, by name.
+
+    Returns:
+        The item, keyed under the monitor's org.
+    """
+    item: dict[str, Any] = monitor.model_dump(mode="json", exclude={"check", "shard_id"})
+    item.update(monitor_key(monitor.org_id, monitor.monitor_id))
+    item[CHECK_ATTRIBUTE] = monitor.redacted().check.model_dump_json()
+    if sealed_headers:
+        item[SEALED_HEADERS_ATTRIBUTE] = {
+            name: sealed.to_fields(SEALED_VALUE_PREFIX) for name, sealed in sealed_headers.items()
+        }
+    if monitor.shard_id is not None:
+        item["shard_id"] = monitor.shard_id
+    return item
+
+
+def _sealed_headers(item: Mapping[str, Any]) -> dict[str, SealedSecret]:
+    """Read the sealed header values back from a table item.
+
+    Args:
+        item: The stored item.
+
+    Returns:
+        Each complete sealed value, by header name.
+    """
+    stored: object = item.get(SEALED_HEADERS_ATTRIBUTE)
+    if not isinstance(stored, dict):
+        return {}
+    sealed: dict[str, SealedSecret] = {}
+    for name, fields in stored.items():
+        value = SealedSecret.from_fields(fields, SEALED_VALUE_PREFIX) if isinstance(fields, dict) else None
+        if value is not None:
+            sealed[str(name)] = value
+    return sealed
+
+
+def _from_item(item: Mapping[str, Any]) -> StoredMonitor:
+    """Read a monitor and its sealed header values back from a table item.
+
+    Args:
+        item: The stored item.
+
+    Returns:
+        The stored monitor, its header values redacted.
+    """
+    fields = {name: value for name, value in item.items() if name in Monitor.model_fields}
+    for name in INTEGER_ATTRIBUTES:
+        fields[name] = int(item[name])
+    fields["check"] = CheckConfig.model_validate_json(str(item[CHECK_ATTRIBUTE]))
+    fields.setdefault("shard_id", None)
+    return StoredMonitor(monitor=Monitor.model_validate(fields).redacted(), sealed_headers=_sealed_headers(item))
+
+
+class MonitorRepository(Repository):
+    """Monitors, their per-org counter and the org's plan, on the single table."""
+
+    logical_name = TABLE
+
+    def plan(self, org_id: str) -> Plan:
+        """Return the org's plan, the default where billing has recorded none.
+
+        Args:
+            org_id: The org.
+
+        Returns:
+            The plan.
+        """
+        item = self.get({"PK": org_pk(org_id), "SK": PLAN_SK})
+        return parse_plan(item.get("plan") if item is not None else None)
+
+    def set_plan(self, org_id: str, plan: Plan) -> None:
+        """Record the org's plan.
+
+        Args:
+            org_id: The org.
+            plan: The plan it is on.
+        """
+        self.put({"PK": org_pk(org_id), "SK": PLAN_SK, "plan": plan})
+
+    def monitor_count(self, org_id: str) -> int:
+        """Return how many monitors the org holds, by its counter.
+
+        Args:
+            org_id: The org.
+
+        Returns:
+            The count, zero for an org that never created one.
+        """
+        item = self.get({"PK": org_pk(org_id), "SK": COUNTER_SK}, consistent=True)
+        return int(item.get(COUNT_ATTRIBUTE, 0)) if item is not None else 0
+
+    def find(self, org_id: str, monitor_id: str) -> StoredMonitor | None:
+        """Read one of the org's monitors with its sealed header values.
+
+        Args:
+            org_id: The org.
+            monitor_id: The monitor.
+
+        Returns:
+            The stored monitor, or None when the org holds no monitor by that id.
+        """
+        item = self.get(monitor_key(org_id, monitor_id), consistent=True)
+        return _from_item(item) if item is not None else None
+
+    def list_page(
+        self, org_id: str, *, limit: int, start_key: dict[str, Any] | None
+    ) -> tuple[list[Monitor], dict[str, Any] | None]:
+        """Read one page of the org's monitors, oldest first.
+
+        Args:
+            org_id: The org.
+            limit: The most monitors to return.
+            start_key: Where the previous page stopped, or None for the first page.
+
+        Returns:
+            The monitors, their header values redacted, and the key to resume after, None
+            when there are no more.
+        """
+        page = self.query(
+            Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(MONITOR_PREFIX),
+            limit=limit,
+            start_key=start_key,
+        )
+        return [_from_item(item).monitor for item in page.items], page.last_evaluated_key
+
+    def create(self, monitor: Monitor, sealed_headers: Mapping[str, SealedSecret], *, max_monitors: int) -> None:
+        """Store a new monitor and count it, refusing one past the quota.
+
+        Args:
+            monitor: The monitor to store.
+            sealed_headers: The sealed value of each custom header, by name.
+            max_monitors: The most monitors the org's plan allows.
+
+        Raises:
+            MonitorQuotaExceededError: When the org already holds `max_monitors`.
+            MonitorConflictError: When a monitor with that id already exists.
+        """
+        counter_key = {"PK": org_pk(monitor.org_id), "SK": COUNTER_SK}
+        actions = [
+            self.put_action(_to_item(monitor, sealed_headers), condition="attribute_not_exists(PK)"),
+            self.update_action(
+                counter_key,
+                update_expression="ADD #count :one",
+                expression_names={"#count": COUNT_ATTRIBUTE},
+                expression_values={":one": 1, ":limit": max_monitors},
+                condition="attribute_not_exists(#count) OR #count < :limit",
+            ),
+        ]
+        try:
+            self.transact_write(actions)
+        except TransactionCanceled as error:
+            codes = [reason.get("Code") for reason in error.reasons]
+            if len(codes) > 1 and codes[1] == "ConditionalCheckFailed":
+                raise MonitorQuotaExceededError from error
+            if codes and codes[0] == "ConditionalCheckFailed":
+                raise MonitorConflictError from error
+            raise
+
+    def replace(self, monitor: Monitor, sealed_headers: Mapping[str, SealedSecret], *, expected_version: int) -> None:
+        """Overwrite a monitor only if it still carries the version the caller read.
+
+        Args:
+            monitor: The monitor's new state, carrying its next version.
+            sealed_headers: The sealed value of each custom header, by name.
+            expected_version: The version the caller's change was based on.
+
+        Raises:
+            MonitorConflictError: When the stored version differs or the monitor is gone.
+        """
+        try:
+            self.put(_to_item(monitor, sealed_headers), condition=Attr("version").eq(expected_version))
+        except ConditionFailed as error:
+            raise MonitorConflictError from error
+
+    def remove(self, org_id: str, monitor_id: str) -> bool:
+        """Delete one of the org's monitors and uncount it.
+
+        Args:
+            org_id: The org.
+            monitor_id: The monitor.
+
+        Returns:
+            True when the monitor existed and was deleted, False when it was absent.
+        """
+        actions = [
+            self.delete_action(monitor_key(org_id, monitor_id), condition="attribute_exists(PK)"),
+            self.update_action(
+                {"PK": org_pk(org_id), "SK": COUNTER_SK},
+                update_expression="ADD #count :minus",
+                expression_names={"#count": COUNT_ATTRIBUTE},
+                expression_values={":minus": -1},
+            ),
+        ]
+        try:
+            self.transact_write(actions)
+        except TransactionCanceled as error:
+            if error.conditional_check_failed:
+                return False
+            raise
+        return True
+
+
+def monitor_repository(settings: Settings) -> MonitorRepository:
+    """Return the monitor repository over the single table for the given settings.
+
+    Args:
+        settings: The settings naming the table prefix and endpoint.
+
+    Returns:
+        A repository pointed at DynamoDB Local when an endpoint is set.
+    """
+    return MonitorRepository(prefix=settings.dynamodb_table_prefix, endpoint_url=settings.dynamodb_endpoint_url)

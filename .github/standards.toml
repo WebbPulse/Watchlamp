@@ -1,0 +1,20 @@
+[[allow]]
+rule = "floor"
+path = ".github/standards.toml"
+contains = "[presets] python"
+ticket = "UPTM-40"
+expires = 2027-03-09
+
+[[allow]]
+rule = "floor"
+path = "backend/pyproject.toml"
+contains = "ruff"
+ticket = "UPTM-40"
+expires = 2027-03-09
+
+[[allow]]
+rule = "floor"
+path = "backend/pyrightconfig.json"
+contains = "pyright must extend"
+ticket = "UPTM-40"
+expires = 2027-03-09

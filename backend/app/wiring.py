@@ -1,0 +1,163 @@
+"""Watchlamp's domain registry and the builder every composition root goes through.
+
+The descriptor, the builder and the entrypoint pair come from `webbpulse.composition`.
+What stays here is the registry and the middleware Watchlamp adds to every app.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Final
+
+from webbpulse import composition
+from webbpulse.http import TrailingSlashMiddleware
+
+from app.settings import Settings, get_settings
+from app.version import VERSION
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from fastapi import APIRouter, FastAPI
+
+SERVICE_NAME_TEMPLATE: Final = "watchlamp-{domain}"
+"""Service name pattern, matching the `SERVICE_NAME` Terraform sets on the function."""
+
+
+def _status_routers() -> Sequence[APIRouter]:
+    """Import and return the status domain's routers.
+
+    Returns:
+        The status domain's routers.
+    """
+    from app.domains.status.router import router  # noqa: PLC0415
+
+    return [router]
+
+
+def _monitors_routers() -> Sequence[APIRouter]:
+    """Import and return the monitors domain's routers.
+
+    Returns:
+        The monitors domain's routers.
+    """
+    from app.domains.monitors.router import router  # noqa: PLC0415
+
+    return [router]
+
+
+def _incidents_routers() -> Sequence[APIRouter]:
+    """Import and return the incidents and maintenance domains' routers.
+
+    Returns:
+        The incidents and maintenance routers.
+    """
+    from app.domains.incidents.router import router as incidents  # noqa: PLC0415
+    from app.domains.maintenance.router import router as maintenance  # noqa: PLC0415
+
+    return [incidents, maintenance]
+
+
+def _statuspages_routers() -> Sequence[APIRouter]:
+    """Import and return the status pages domain's routers.
+
+    Returns:
+        The status pages domain's routers.
+    """
+    from app.domains.statuspages.router import router  # noqa: PLC0415
+
+    return [router]
+
+
+def _alerts_routers() -> Sequence[APIRouter]:
+    """Import and return the alert sinks domain's routers.
+
+    Returns:
+        The alert sink and delivery record routers.
+    """
+    from app.domains.alerts.router import deliveries_router, router  # noqa: PLC0415
+
+    return [router, deliveries_router]
+
+
+DOMAINS: Final = composition.DomainRegistry(
+    [
+        composition.Domain(
+            name="status",
+            title="Watchlamp status",
+            load_routers=_status_routers,
+            service_name_template=SERVICE_NAME_TEMPLATE,
+            repositories=("main",),
+        ),
+        composition.Domain(
+            name="monitors",
+            title="Watchlamp monitors",
+            load_routers=_monitors_routers,
+            service_name_template=SERVICE_NAME_TEMPLATE,
+            repositories=("main",),
+        ),
+        composition.Domain(
+            name="incidents",
+            title="Watchlamp incidents and maintenance",
+            load_routers=_incidents_routers,
+            service_name_template=SERVICE_NAME_TEMPLATE,
+            repositories=("main",),
+        ),
+        composition.Domain(
+            name="statuspages",
+            title="Watchlamp status pages",
+            load_routers=_statuspages_routers,
+            service_name_template=SERVICE_NAME_TEMPLATE,
+            repositories=("main",),
+        ),
+        composition.Domain(
+            name="alerts",
+            title="Watchlamp alert sinks",
+            load_routers=_alerts_routers,
+            service_name_template=SERVICE_NAME_TEMPLATE,
+            repositories=("main",),
+        ),
+    ]
+)
+
+
+def _add_routing_middleware(app: FastAPI, domains: Sequence[composition.Domain]) -> None:
+    """Add trailing slash handling, the outermost middleware, once every router is in.
+
+    Args:
+        app: The application being built.
+        domains: The domains it serves, unused.
+    """
+    _ = domains
+    app.add_middleware(TrailingSlashMiddleware, router=app.router)
+
+
+def build_app(
+    domains: Sequence[composition.Domain] | None = None,
+    *,
+    settings: Settings | None = None,
+    title: str = "Watchlamp API",
+) -> FastAPI:
+    """Build one application serving the given domains, every domain by default.
+
+    Args:
+        domains: The domains to serve, or None for every registered domain.
+        settings: The settings to build with, or None for the process-wide settings.
+        title: The OpenAPI title.
+
+    Returns:
+        The built FastAPI application.
+    """
+    resolved = settings if settings is not None else get_settings()
+    return composition.build_domain_app(
+        list(domains) if domains is not None else list(DOMAINS.values()),
+        registry=DOMAINS,
+        settings=resolved,
+        title=title,
+        service_name="watchlamp-api",
+        after_routers=[_add_routing_middleware],
+        instrument=True,
+        version=VERSION,
+        redirect_slashes=False,
+        error_envelope="detailed",
+        include_health=False,
+    )

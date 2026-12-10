@@ -1,0 +1,51 @@
+module "dashboard" {
+  source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/spa-frontend"
+  version = "2.52.0"
+
+  name = "${local.prefix}-dashboard"
+
+  cache_mode            = "forwarded_values"
+  error_caching_min_ttl = 10
+
+  index_cache_mode     = "policies"
+  index_cache_policies = { cache_policy_id = "658327ea-f89d-4fab-a63d-7e88639e58f6" }
+
+  security_headers = {
+    content_security_policy = {
+      mode        = "enforce"
+      connect_src = [local.api_connect_src]
+    }
+  }
+
+  create_dns_records = false
+}
+
+module "status_page" {
+  source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/spa-frontend"
+  version = "2.52.0"
+
+  name = "${local.prefix}-status-page"
+
+  cache_mode            = "forwarded_values"
+  error_caching_min_ttl = 10
+
+  index_cache_mode     = "policies"
+  index_cache_policies = { cache_policy_id = "658327ea-f89d-4fab-a63d-7e88639e58f6" }
+
+  security_headers = {
+    content_security_policy = {
+      mode        = "enforce"
+      connect_src = [local.api_connect_src]
+    }
+  }
+
+  aliases                  = local.status_page_aliases
+  acm_certificate_arn      = one(aws_acm_certificate_validation.status_pages[*].certificate_arn)
+  spa_fallback_error_codes = []
+
+  viewer_request_function_arn = aws_cloudfront_function.status_host_router.arn
+
+  create_dns_records = local.status_page_domain_enabled
+  zone_id            = local.status_page_zone_id
+  dns_records        = local.status_page_domain_enabled ? { wildcard = local.status_page_wildcard } : {}
+}

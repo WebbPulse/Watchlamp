@@ -1,0 +1,77 @@
+"""Watchlamp's settings, on top of the shared package's base.
+
+Constructing the settings reads no AWS: the envelope master key is named here by its
+secret and read from Secrets Manager only when a value is first sealed or opened.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import Field, SecretStr
+from webbpulse.config import BaseServiceSettings
+
+
+class Settings(BaseServiceSettings):
+    """Watchlamp's settings, read from the environment case-insensitively.
+
+    Attributes:
+        dynamodb_table_prefix: The prefix every physical table name starts with.
+        dynamodb_endpoint_url: A DynamoDB Local endpoint, or None to reach AWS.
+        event_bus_name: The product's EventBridge bus, empty where none exists.
+        envelope_master_secret_id: The Secrets Manager secret holding the envelope master
+            key, `watchlamp/<env>/envelope-master`, empty where none is deployed.
+        envelope_master_key: A master key for local runs and tests only, used when no
+            secret is named.
+        alert_queue_urls: The SQS queue each alert sink type is delivered through, by sink
+            type, read from `ALERT_QUEUE_URLS` as JSON. A type with no queue is not dispatched.
+        alert_email_from: The verified SES address alert email is sent from, empty until one
+            is set up.
+        standupless_alerts_url: The Standupless alert intake (`POST /v1/alerts`) the
+            Standupless sink pages through, empty where none is configured.
+        status_domain: The shared status domain each page is served under as
+            `<slug>.<status_domain>`, empty where none is served.
+        status_hosts_kvs_arn: The CloudFront KeyValueStore the status host router reads,
+            empty to keep host routes in memory.
+        check_schedule_group: The EventBridge Scheduler group every shard's schedule is
+            created in, empty where shards are not scheduled.
+        check_scheduler_role_arn: The role EventBridge Scheduler assumes to invoke the check
+            worker, empty where shards are not scheduled.
+        check_worker_arn: The check worker alias each shard's schedule invokes, empty where
+            shards are not scheduled.
+        check_second_pass_queue_url: The SQS queue a 30-second shard's second pass is delayed
+            on, empty where none is deployed.
+        check_confirmer_arn: The second-region confirmer alias a failing check is re-run on,
+            empty to re-run it in process instead.
+    """
+
+    dynamodb_table_prefix: str = "watchlamp-local"
+    dynamodb_endpoint_url: str | None = None
+    event_bus_name: str = ""
+    envelope_master_secret_id: str = ""
+    envelope_master_key: SecretStr | None = None
+    alert_queue_urls: dict[str, str] = Field(default_factory=dict)
+    alert_email_from: str = ""
+    standupless_alerts_url: str = ""
+    status_domain: str = ""
+    status_hosts_kvs_arn: str = ""
+    check_schedule_group: str = ""
+    check_scheduler_role_arn: str = ""
+    check_worker_arn: str = ""
+    check_second_pass_queue_url: str = ""
+    check_confirmer_arn: str = ""
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return the process-wide settings, built on first use rather than at import.
+
+    Returns:
+        The cached settings instance.
+    """
+    return Settings()
+
+
+def reset_settings_cache() -> None:
+    """Drop the cached settings, for tests that change the environment."""
+    get_settings.cache_clear()

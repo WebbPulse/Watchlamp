@@ -1,0 +1,3061 @@
+{
+  "components": {
+    "schemas": {
+      "AlertSink": {
+        "additionalProperties": false,
+        "description": "A stored alert sink, as every read returns it.\n\nAttributes:\n    sink_id: The sink's id.\n    org_id: The owning org.\n    name: The label.\n    type: Where it delivers.\n    enabled: Whether incidents are delivered to it.\n    config: The public part of its configuration.\n    secrets_set: The names of the secrets stored for it, never their values.\n    disabled_reason: Why delivery turned it off, None when a person did or it is enabled.\n    version: Bumped on every change, for optimistic concurrency.\n    created_at: When it was added.\n    updated_at: When it last changed.",
+        "properties": {
+          "config": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Config",
+            "type": "object"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "disabled_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled Reason"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "secrets_set": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Secrets Set",
+            "type": "array"
+          },
+          "sink_id": {
+            "title": "Sink Id",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "email",
+              "webhook",
+              "standupless",
+              "linear"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sink_id",
+          "org_id",
+          "name",
+          "type",
+          "enabled",
+          "config",
+          "secrets_set",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AlertSink",
+        "type": "object"
+      },
+      "AlertSinkList": {
+        "description": "Every sink in the caller's org.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AlertSink"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AlertSinkList",
+        "type": "object"
+      },
+      "CheckConfig": {
+        "additionalProperties": false,
+        "description": "One HTTP check: the request to send and what counts as healthy.",
+        "properties": {
+          "assertion": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "json_path": "#/components/schemas/JsonPathAssertion",
+                    "keyword": "#/components/schemas/KeywordAssertion"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/KeywordAssertion"
+                  },
+                  {
+                    "$ref": "#/components/schemas/JsonPathAssertion"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assertion"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "expected_status": {
+            "default": [
+              {
+                "high": 399,
+                "low": 200
+              }
+            ],
+            "items": {
+              "anyOf": [
+                {
+                  "maximum": 599.0,
+                  "minimum": 100.0,
+                  "type": "integer"
+                },
+                {
+                  "$ref": "#/components/schemas/StatusRange"
+                }
+              ]
+            },
+            "minItems": 1,
+            "title": "Expected Status",
+            "type": "array"
+          },
+          "follow_redirects": {
+            "default": false,
+            "title": "Follow Redirects",
+            "type": "boolean"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "max_latency_ms": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Latency Ms"
+          },
+          "method": {
+            "default": "GET",
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE",
+              "OPTIONS"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "timeout_ms": {
+            "default": 10000,
+            "maximum": 30000.0,
+            "minimum": 1.0,
+            "title": "Timeout Ms",
+            "type": "integer"
+          },
+          "url": {
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "CheckConfig",
+        "type": "object"
+      },
+      "DeliveryRecord": {
+        "additionalProperties": false,
+        "description": "The latest outcome of delivering one kind of incident change to one sink.\n\nAttributes:\n    incident_id: The incident.\n    sink_id: The sink.\n    sink_type: Where the sink delivers.\n    kind: The change this record tracks.\n    status: How the latest attempt at that change ended.\n    external_id: The id the sink's far end gave the first delivery of this change,\n        such as an email message id, kept so later changes can refer to it.\n    detail: Why an attempt did not deliver, without any secret.\n    attempts: How many attempts have been made at this change.\n    updated_at: When the latest attempt ended.",
+        "properties": {
+          "attempts": {
+            "minimum": 0.0,
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "incident_id": {
+            "title": "Incident Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "trigger",
+              "update",
+              "resolve"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "sink_id": {
+            "title": "Sink Id",
+            "type": "string"
+          },
+          "sink_type": {
+            "enum": [
+              "email",
+              "webhook",
+              "standupless",
+              "linear"
+            ],
+            "title": "Sink Type",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "delivered",
+              "skipped",
+              "retrying",
+              "rate_limited",
+              "rejected",
+              "sink_disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incident_id",
+          "sink_id",
+          "sink_type",
+          "kind",
+          "status",
+          "attempts",
+          "updated_at"
+        ],
+        "title": "DeliveryRecord",
+        "type": "object"
+      },
+      "DeliveryRecordList": {
+        "description": "Every delivery record of one incident.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "DeliveryRecordList",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "description": "The `\"detailed\"` error envelope every handler renders, and what OpenAPI advertises.\n\n`details` is present only on a 422, where it holds one entry per offending field.",
+        "properties": {
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ValidationErrorDetail"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per-field validation failures. Present only on a 422.",
+            "title": "Details"
+          },
+          "error_code": {
+            "description": "A stable machine readable code, such as `NOT_FOUND`.",
+            "title": "Error Code",
+            "type": "string"
+          },
+          "message": {
+            "description": "A human readable summary safe to surface to a caller.",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "The request id, echoed in the `X-Request-ID` header.",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status code, repeated in the body.",
+            "title": "Status",
+            "type": "integer"
+          },
+          "success": {
+            "default": false,
+            "description": "Always `false` on an error response.",
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "message",
+          "request_id",
+          "error_code"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "description": "Liveness plus the state of the DynamoDB table.",
+        "properties": {
+          "database": {
+            "enum": [
+              "healthy",
+              "unavailable"
+            ],
+            "title": "Database",
+            "type": "string"
+          },
+          "status": {
+            "const": "healthy",
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "database",
+          "version"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "Incident": {
+        "additionalProperties": false,
+        "description": "A stored incident, as every read returns it.\n\nAttributes:\n    incident_id: The incident's id.\n    org_id: The owning org.\n    source: `monitor` for one the state machine opened, `manual` for a declared one.\n    monitor_id: The monitor a `monitor` incident belongs to, None for a manual one.\n    dedup_key: `<org>:<monitor or manual>:<incident_id>`, shared by every sink.\n    title: The public headline.\n    severity: The severity sinks receive.\n    status: The latest update's status.\n    components: The monitors the incident affects.\n    started_at: When the outage started or the incident was declared.\n    resolved_at: When it was resolved, None while open.\n    version: Bumped on every update, for optimistic concurrency.\n    created_at: When the record was written.\n    updated_at: When the latest update was posted.",
+        "properties": {
+          "components": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "dedup_key": {
+            "title": "Dedup Key",
+            "type": "string"
+          },
+          "incident_id": {
+            "title": "Incident Id",
+            "type": "string"
+          },
+          "monitor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monitor Id"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "error",
+              "warning",
+              "info"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "monitor",
+              "manual"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "investigating",
+              "identified",
+              "monitoring",
+              "resolved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "incident_id",
+          "org_id",
+          "source",
+          "monitor_id",
+          "dedup_key",
+          "title",
+          "severity",
+          "status",
+          "components",
+          "started_at",
+          "resolved_at",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "Incident",
+        "type": "object"
+      },
+      "IncidentCreate": {
+        "additionalProperties": false,
+        "description": "A manual incident a tenant declares, with its first update.\n\nAttributes:\n    title: A short public headline.\n    severity: The severity sinks receive.\n    status: The first update's status; `resolved` is refused for a new incident.\n    body: The first update's Markdown, sanitized before it is stored.\n    components: The monitors the incident affects, for the status page.",
+        "properties": {
+          "body": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "components": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Components",
+            "type": "array"
+          },
+          "severity": {
+            "default": "error",
+            "enum": [
+              "critical",
+              "error",
+              "warning",
+              "info"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "status": {
+            "default": "investigating",
+            "enum": [
+              "investigating",
+              "identified",
+              "monitoring"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "body"
+        ],
+        "title": "IncidentCreate",
+        "type": "object"
+      },
+      "IncidentPage": {
+        "description": "One page of incidents and the cursor for the next.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Incident"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "IncidentPage",
+        "type": "object"
+      },
+      "IncidentUpdate": {
+        "additionalProperties": false,
+        "description": "One posted update on an incident.\n\nAttributes:\n    update_id: A ULID, unique within the incident and ordered by time.\n    incident_id: The incident it belongs to.\n    org_id: The owning org.\n    status: The incident's status as of this update.\n    body: Sanitized Markdown, safe for a public page to render.\n    posted_at: When it was posted.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "incident_id": {
+            "title": "Incident Id",
+            "type": "string"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "posted_at": {
+            "format": "date-time",
+            "title": "Posted At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "investigating",
+              "identified",
+              "monitoring",
+              "resolved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "update_id": {
+            "title": "Update Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "update_id",
+          "incident_id",
+          "org_id",
+          "status",
+          "body",
+          "posted_at"
+        ],
+        "title": "IncidentUpdate",
+        "type": "object"
+      },
+      "IncidentUpdateCreate": {
+        "additionalProperties": false,
+        "description": "A human update a tenant posts on an incident.\n\nAttributes:\n    status: Where the incident stands after this update.\n    body: The update's Markdown, sanitized before it is stored.\n    version: The incident version the update was written against.",
+        "properties": {
+          "body": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "investigating",
+              "identified",
+              "monitoring",
+              "resolved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "body",
+          "version"
+        ],
+        "title": "IncidentUpdateCreate",
+        "type": "object"
+      },
+      "IncidentUpdatePage": {
+        "description": "One page of an incident's updates, newest first, and the cursor for the next.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentUpdate"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "IncidentUpdatePage",
+        "type": "object"
+      },
+      "JsonPathAssertion": {
+        "additionalProperties": false,
+        "description": "Passes when a JSON path exists in the body and, if `equals` is set, matches it.\n\nThe path is a subset of JSONPath: `$` followed by `.name` and `[index]` steps.\nLeaving `equals` unset asserts only that the path exists; setting it to\n`None` asserts that the value is JSON `null`.",
+        "properties": {
+          "equals": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "kind": {
+            "const": "json_path",
+            "default": "json_path",
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "JsonPathAssertion",
+        "type": "object"
+      },
+      "JsonValue": {},
+      "KeywordAssertion": {
+        "additionalProperties": false,
+        "description": "Passes when the response body contains the keyword, case-sensitively.",
+        "properties": {
+          "keyword": {
+            "minLength": 1,
+            "title": "Keyword",
+            "type": "string"
+          },
+          "kind": {
+            "const": "keyword",
+            "default": "keyword",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "keyword"
+        ],
+        "title": "KeywordAssertion",
+        "type": "object"
+      },
+      "MaintenanceCreate": {
+        "additionalProperties": false,
+        "description": "A maintenance window a tenant schedules.\n\nAttributes:\n    title: A short public headline.\n    description: Markdown shown on the status page, sanitized before it is stored.\n    starts_at: When the window opens, timezone-aware.\n    ends_at: When it closes, timezone-aware.\n    components: The monitors it covers.",
+        "properties": {
+          "components": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Components",
+            "type": "array"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 10000,
+            "title": "Description",
+            "type": "string"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "starts_at",
+          "ends_at",
+          "components"
+        ],
+        "title": "MaintenanceCreate",
+        "type": "object"
+      },
+      "MaintenancePage": {
+        "description": "One page of maintenance windows and the cursor for the next.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MaintenanceWindow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MaintenancePage",
+        "type": "object"
+      },
+      "MaintenanceUpdate": {
+        "additionalProperties": false,
+        "description": "A change to a scheduled window, made against the version the caller read.\n\nAttributes:\n    version: The version the change was based on.\n    title: A new headline, or None to keep it.\n    description: A new description, or None to keep it.\n    starts_at: A new opening time, or None to keep it.\n    ends_at: A new closing time, or None to keep it.\n    components: A new set of monitors, or None to keep it.",
+        "properties": {
+          "components": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Components"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "MaintenanceUpdate",
+        "type": "object"
+      },
+      "MaintenanceWindow": {
+        "additionalProperties": false,
+        "description": "A stored maintenance window, as every read returns it.\n\nAttributes:\n    maintenance_id: The window's id.\n    org_id: The owning org.\n    title: The public headline.\n    description: Sanitized Markdown, safe for a public page to render.\n    starts_at: When it opens.\n    ends_at: When it closes.\n    components: The monitors it covers.\n    version: Bumped on every change, for optimistic concurrency.\n    created_at: When it was scheduled.\n    updated_at: When it last changed.",
+        "properties": {
+          "components": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "maintenance_id": {
+            "title": "Maintenance Id",
+            "type": "string"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "maintenance_id",
+          "org_id",
+          "title",
+          "description",
+          "starts_at",
+          "ends_at",
+          "components",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "MaintenanceWindow",
+        "type": "object"
+      },
+      "Monitor": {
+        "additionalProperties": false,
+        "description": "A stored monitor, and the body every read returns once its secrets are redacted.",
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/CheckConfig"
+          },
+          "consecutive_failures": {
+            "minimum": 0.0,
+            "title": "Consecutive Failures",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "interval_s": {
+            "enum": [
+              30,
+              60,
+              180,
+              300
+            ],
+            "title": "Interval S",
+            "type": "integer"
+          },
+          "monitor_id": {
+            "title": "Monitor Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "shard_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shard Id"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "up",
+              "down",
+              "degraded",
+              "paused"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "threshold": {
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "type": {
+            "const": "http",
+            "title": "Type",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "monitor_id",
+          "org_id",
+          "name",
+          "type",
+          "check",
+          "interval_s",
+          "threshold",
+          "state",
+          "consecutive_failures",
+          "shard_id",
+          "paused",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "Monitor",
+        "type": "object"
+      },
+      "MonitorCreate": {
+        "additionalProperties": false,
+        "description": "The body that creates a monitor.",
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/CheckConfig"
+          },
+          "interval_s": {
+            "default": 300,
+            "enum": [
+              30,
+              60,
+              180,
+              300
+            ],
+            "title": "Interval S",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "paused": {
+            "default": false,
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "threshold": {
+            "default": 2,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "type": {
+            "const": "http",
+            "default": "http",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "check"
+        ],
+        "title": "MonitorCreate",
+        "type": "object"
+      },
+      "MonitorPage": {
+        "description": "One page of monitors and the cursor for the next.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Monitor"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MonitorPage",
+        "type": "object"
+      },
+      "MonitorUpdate": {
+        "additionalProperties": false,
+        "description": "A partial update to a monitor, guarded by the version the caller last read.\n\nA field left out, or sent as null, is kept as it is. A custom header sent back as the\nredaction marker keeps its stored value, so a read-modify-write never erases a secret.",
+        "properties": {
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "interval_s": {
+            "anyOf": [
+              {
+                "enum": [
+                  30,
+                  60,
+                  180,
+                  300
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval S"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "MonitorUpdate",
+        "type": "object"
+      },
+      "PageComponent": {
+        "additionalProperties": false,
+        "description": "One monitor shown on a page.\n\nAttributes:\n    monitor_id: The monitor whose health the component shows.\n    name: The public name, which need not match the monitor's.\n    group: The group it is listed under, or None for an ungrouped component.",
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "monitor_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Monitor Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "monitor_id",
+          "name"
+        ],
+        "title": "PageComponent",
+        "type": "object"
+      },
+      "PostedUpdate": {
+        "additionalProperties": false,
+        "description": "A posted update, with the incident's state after it.\n\nAttributes:\n    incident: The incident after the update was applied.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "incident": {
+            "$ref": "#/components/schemas/Incident"
+          },
+          "incident_id": {
+            "title": "Incident Id",
+            "type": "string"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "posted_at": {
+            "format": "date-time",
+            "title": "Posted At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "investigating",
+              "identified",
+              "monitoring",
+              "resolved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "update_id": {
+            "title": "Update Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "update_id",
+          "incident_id",
+          "org_id",
+          "status",
+          "body",
+          "posted_at",
+          "incident"
+        ],
+        "title": "PostedUpdate",
+        "type": "object"
+      },
+      "RootResponse": {
+        "description": "The service name and version.",
+        "properties": {
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "version"
+        ],
+        "title": "RootResponse",
+        "type": "object"
+      },
+      "SinkCreate": {
+        "additionalProperties": false,
+        "description": "The body that adds an alert sink to the caller's org.\n\nAttributes:\n    name: A label for the sink.\n    type: Where it delivers.\n    enabled: Whether incidents are delivered to it.\n    config: The type's configuration, secrets included; validated by the type's plugin.",
+        "properties": {
+          "config": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Config",
+            "type": "object"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "email",
+              "webhook",
+              "standupless",
+              "linear"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "config"
+        ],
+        "title": "SinkCreate",
+        "type": "object"
+      },
+      "SinkUpdate": {
+        "additionalProperties": false,
+        "description": "The body that changes an alert sink.\n\nAttributes:\n    name: A new label, or None to keep it.\n    enabled: Whether to deliver to it, or None to keep it. Enabling clears why it was\n        disabled.\n    config: A complete replacement configuration, or None to keep it. A secret it\n        leaves out keeps its stored value.\n    version: The sink version the change was written against.",
+        "properties": {
+          "config": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "SinkUpdate",
+        "type": "object"
+      },
+      "StatusPage": {
+        "additionalProperties": false,
+        "description": "A stored status page, as every read returns it.\n\nAttributes:\n    page_id: The page's id, also its key in the CloudFront KeyValueStore.\n    org_id: The owning org.\n    slug: The page's label under the shared status domain.\n    title: The public headline.\n    components: The monitors it shows, in order.\n    theme: How it looks.\n    custom_domain: The tenant's own hostname, or None.\n    version: Bumped on every change, for optimistic concurrency.\n    created_at: When it was created.\n    updated_at: When it last changed.",
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/PageComponent"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "custom_domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Domain"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "page_id": {
+            "title": "Page Id",
+            "type": "string"
+          },
+          "slug": {
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]{1,61}[a-zA-Z0-9])$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/Theme"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page_id",
+          "org_id",
+          "slug",
+          "title",
+          "components",
+          "theme",
+          "custom_domain",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "StatusPage",
+        "type": "object"
+      },
+      "StatusPageCreate": {
+        "additionalProperties": false,
+        "description": "A status page a tenant creates.\n\nAttributes:\n    slug: The page's label under the shared status domain.\n    title: The public headline.\n    components: The monitors it shows, in order.\n    theme: How it looks.\n    custom_domain: The tenant's own hostname, paid plans only, or None.",
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/PageComponent"
+            },
+            "maxItems": 100,
+            "title": "Components",
+            "type": "array"
+          },
+          "custom_domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Domain"
+          },
+          "slug": {
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]{1,61}[a-zA-Z0-9])$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/Theme"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title"
+        ],
+        "title": "StatusPageCreate",
+        "type": "object"
+      },
+      "StatusPagePage": {
+        "description": "One page of status pages and the cursor for the next.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StatusPage"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "StatusPagePage",
+        "type": "object"
+      },
+      "StatusPageUpdate": {
+        "additionalProperties": false,
+        "description": "A change to a page, made against the version the caller read.\n\n`custom_domain` set to null removes the domain; left out, it is kept.\n\nAttributes:\n    version: The version the change was based on.\n    slug: A new slug, or None to keep it.\n    title: A new title, or None to keep it.\n    components: A new component list, or None to keep it.\n    theme: A new theme, or None to keep it.\n    custom_domain: A new hostname, null to remove it, or absent to keep it.",
+        "properties": {
+          "components": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PageComponent"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Components"
+          },
+          "custom_domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Domain"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]{1,61}[a-zA-Z0-9])$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "theme": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Theme"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "StatusPageUpdate",
+        "type": "object"
+      },
+      "StatusRange": {
+        "additionalProperties": false,
+        "description": "An inclusive range of acceptable HTTP status codes.",
+        "properties": {
+          "high": {
+            "maximum": 599.0,
+            "minimum": 100.0,
+            "title": "High",
+            "type": "integer"
+          },
+          "low": {
+            "maximum": 599.0,
+            "minimum": 100.0,
+            "title": "Low",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "low",
+          "high"
+        ],
+        "title": "StatusRange",
+        "type": "object"
+      },
+      "Theme": {
+        "additionalProperties": false,
+        "description": "How a page looks.\n\nAttributes:\n    mode: Light, dark, or following the visitor's preference.\n    accent_color: A `#rrggbb` accent.",
+        "properties": {
+          "accent_color": {
+            "default": "#2563eb",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Accent Color",
+            "type": "string"
+          },
+          "mode": {
+            "default": "auto",
+            "enum": [
+              "light",
+              "dark",
+              "auto"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "title": "Theme",
+        "type": "object"
+      },
+      "ValidationErrorDetail": {
+        "description": "One offending field in a 422, carrying its location and reason but never its input.",
+        "properties": {
+          "field": {
+            "description": "Dotted path to the offending field, or `_root` for the body itself.",
+            "title": "Field",
+            "type": "string"
+          },
+          "message": {
+            "description": "Why the value was rejected.",
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "description": "The pydantic error type, such as `missing` or `string_type`.",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "message",
+          "type"
+        ],
+        "title": "ValidationErrorDetail",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Watchlamp API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/": {
+      "get": {
+        "description": "Return the service name and version, for a quick reachability check.\n\nReturns:\n    The service name and version.",
+        "operationId": "root__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RootResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Root"
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Report liveness and the table's state, answering 503 when the table is unreachable.\n\nArgs:\n    response: The outgoing response, whose status code drops to 503 on failure.\n\nReturns:\n    The liveness and database status.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/v1/alert-sinks": {
+      "get": {
+        "description": "List the caller's alert sinks, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The sink repository.\n\nReturns:\n    The sinks, without their secrets.",
+        "operationId": "list_sinks_v1_alert_sinks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertSinkList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "List Sinks",
+        "tags": [
+          "alert-sinks"
+        ]
+      },
+      "post": {
+        "description": "Add an alert sink to the caller's org.\n\nArgs:\n    body: The sink to add, secrets included.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n\nReturns:\n    The sink, without its secrets.\n\nRaises:\n    HTTPException: 422 for an unavailable type, an invalid configuration or a refused\n        target, 409 past the per-org limit, 503 when secrets cannot be sealed.",
+        "operationId": "create_sink_v1_alert_sinks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SinkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertSink"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Create Sink",
+        "tags": [
+          "alert-sinks"
+        ]
+      }
+    },
+    "/v1/alert-sinks/{sink_id}": {
+      "delete": {
+        "description": "Delete one of the caller's alert sinks.\n\nArgs:\n    sink_id: The sink.\n    org_id: The caller's org.\n    repository: The sink repository.\n\nReturns:\n    An empty 204.\n\nRaises:\n    HTTPException: 404 for an unknown sink.",
+        "operationId": "delete_sink_v1_alert_sinks__sink_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sink_id",
+            "required": true,
+            "schema": {
+              "title": "Sink Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Delete Sink",
+        "tags": [
+          "alert-sinks"
+        ]
+      },
+      "get": {
+        "description": "Read one of the caller's alert sinks.\n\nArgs:\n    sink_id: The sink.\n    org_id: The caller's org.\n    repository: The sink repository.\n\nReturns:\n    The sink, without its secrets.",
+        "operationId": "get_sink_v1_alert_sinks__sink_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sink_id",
+            "required": true,
+            "schema": {
+              "title": "Sink Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertSink"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Get Sink",
+        "tags": [
+          "alert-sinks"
+        ]
+      },
+      "patch": {
+        "description": "Change one of the caller's alert sinks.\n\nArgs:\n    sink_id: The sink.\n    body: The change; a secret the new configuration leaves out keeps its value.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals and opens the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n\nReturns:\n    The sink as changed, without its secrets.\n\nRaises:\n    HTTPException: 404 for an unknown sink, 409 when it changed since `version`, 422 for\n        an invalid configuration or a refused target, 503 when secrets are unavailable.",
+        "operationId": "update_sink_v1_alert_sinks__sink_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sink_id",
+            "required": true,
+            "schema": {
+              "title": "Sink Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SinkUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertSink"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Update Sink",
+        "tags": [
+          "alert-sinks"
+        ]
+      }
+    },
+    "/v1/incidents": {
+      "get": {
+        "description": "List the caller's incidents one page at a time.\n\nArgs:\n    org_id: The caller's org.\n    repository: The incident repository.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of incidents and the next cursor.",
+        "operationId": "list_incidents_v1_incidents_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "List Incidents",
+        "tags": [
+          "incidents"
+        ]
+      },
+      "post": {
+        "description": "Declare a manual incident in the caller's org with its first update.\n\nArgs:\n    body: The incident and its first update.\n    org_id: The caller's org.\n    repository: The incident repository.\n    now: The current time.\n    dispatcher: Where the opening goes once stored.\n\nReturns:\n    The first update, with the new incident.",
+        "operationId": "declare_incident_v1_incidents_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostedUpdate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Declare Incident",
+        "tags": [
+          "incidents"
+        ]
+      }
+    },
+    "/v1/incidents/{incident_id}": {
+      "get": {
+        "description": "Read one of the caller's incidents.\n\nArgs:\n    incident_id: The incident.\n    org_id: The caller's org.\n    repository: The incident repository.\n\nReturns:\n    The incident.",
+        "operationId": "get_incident_v1_incidents__incident_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Incident"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Get Incident",
+        "tags": [
+          "incidents"
+        ]
+      }
+    },
+    "/v1/incidents/{incident_id}/deliveries": {
+      "get": {
+        "description": "List how each sink delivery of one of the caller's incidents ended.\n\nArgs:\n    incident_id: The incident.\n    org_id: The caller's org.\n    repository: The sink repository.\n\nReturns:\n    One record per sink and change kind attempted; empty for an incident never\n    delivered or not the caller's.",
+        "operationId": "list_deliveries_v1_incidents__incident_id__deliveries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRecordList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "List Deliveries",
+        "tags": [
+          "alert-sinks"
+        ]
+      }
+    },
+    "/v1/incidents/{incident_id}/updates": {
+      "get": {
+        "description": "List one of the caller's incidents' updates, newest first.\n\nArgs:\n    incident_id: The incident.\n    org_id: The caller's org.\n    repository: The incident repository.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of updates and the next cursor.",
+        "operationId": "list_incident_updates_v1_incidents__incident_id__updates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentUpdatePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "List Incident Updates",
+        "tags": [
+          "incidents"
+        ]
+      },
+      "post": {
+        "description": "Post a human update on one of the caller's incidents.\n\nArgs:\n    incident_id: The incident.\n    body: The update and the incident version it was written against.\n    org_id: The caller's org.\n    repository: The incident repository.\n    now: The current time.\n    dispatcher: Where a resolution goes once stored.\n\nReturns:\n    The update, with the incident's state after it.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version or a resolved incident.",
+        "operationId": "post_incident_update_v1_incidents__incident_id__updates_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentUpdateCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostedUpdate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Post Incident Update",
+        "tags": [
+          "incidents"
+        ]
+      }
+    },
+    "/v1/maintenance": {
+      "get": {
+        "description": "List the caller's maintenance windows one page at a time, newest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The maintenance repository.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of windows and the next cursor.\n\nRaises:\n    HTTPException: 400 when the cursor is malformed or was issued to another org.",
+        "operationId": "list_maintenance_v1_maintenance_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenancePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "List Maintenance",
+        "tags": [
+          "maintenance"
+        ]
+      },
+      "post": {
+        "description": "Schedule a maintenance window in the caller's org.\n\nArgs:\n    body: The window.\n    org_id: The caller's org.\n    repository: The maintenance repository.\n    now: The current time.\n\nReturns:\n    The scheduled window.",
+        "operationId": "schedule_maintenance_v1_maintenance_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceWindow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Schedule Maintenance",
+        "tags": [
+          "maintenance"
+        ]
+      }
+    },
+    "/v1/maintenance/{maintenance_id}": {
+      "delete": {
+        "description": "Cancel one of the caller's maintenance windows.\n\nArgs:\n    maintenance_id: The window.\n    org_id: The caller's org.\n    repository: The maintenance repository.\n\nReturns:\n    An empty 204.\n\nRaises:\n    HTTPException: 404 when the org holds no window by that id.",
+        "operationId": "delete_maintenance_v1_maintenance__maintenance_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "maintenance_id",
+            "required": true,
+            "schema": {
+              "title": "Maintenance Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Delete Maintenance",
+        "tags": [
+          "maintenance"
+        ]
+      },
+      "get": {
+        "description": "Read one of the caller's maintenance windows.\n\nArgs:\n    maintenance_id: The window.\n    org_id: The caller's org.\n    repository: The maintenance repository.\n\nReturns:\n    The window.",
+        "operationId": "get_maintenance_v1_maintenance__maintenance_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "maintenance_id",
+            "required": true,
+            "schema": {
+              "title": "Maintenance Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceWindow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Get Maintenance",
+        "tags": [
+          "maintenance"
+        ]
+      },
+      "patch": {
+        "description": "Change a window, provided it is still at the version the caller read.\n\nArgs:\n    maintenance_id: The window.\n    body: The fields to change and the version they were based on.\n    org_id: The caller's org.\n    repository: The maintenance repository.\n    now: The current time.\n\nReturns:\n    The updated window.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version, 422 when the new times\n        leave the window empty or too long.",
+        "operationId": "update_maintenance_v1_maintenance__maintenance_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "maintenance_id",
+            "required": true,
+            "schema": {
+              "title": "Maintenance Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceWindow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Update Maintenance",
+        "tags": [
+          "maintenance"
+        ]
+      }
+    },
+    "/v1/monitors": {
+      "get": {
+        "description": "List the caller's monitors one page at a time, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The monitor repository.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of monitors, with header values redacted, and the next cursor.\n\nRaises:\n    HTTPException: 400 when the cursor is malformed or was issued to another org.",
+        "operationId": "list_monitors_v1_monitors_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "List Monitors",
+        "tags": [
+          "monitors"
+        ]
+      },
+      "post": {
+        "description": "Create a monitor in the caller's org, within its plan's quota and interval.\n\nArgs:\n    body: The monitor to create.\n    org_id: The caller's org.\n    repository: The monitor repository.\n    shards: The shard membership to join an active monitor to.\n    envelope: The envelope sealing its header values.\n\nReturns:\n    The created monitor, with its header values redacted.\n\nRaises:\n    HTTPException: 403 when the plan's quota or minimum interval refuses it, 422 for a\n        redacted header value, and 503 when header values cannot be sealed.",
+        "operationId": "create_monitor_v1_monitors_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitorCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Monitor"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Create Monitor",
+        "tags": [
+          "monitors"
+        ]
+      }
+    },
+    "/v1/monitors/{monitor_id}": {
+      "delete": {
+        "description": "Delete one of the caller's monitors and take it out of its shard.\n\nArgs:\n    monitor_id: The monitor.\n    org_id: The caller's org.\n    repository: The monitor repository.\n    shards: The shard membership to remove it from.\n\nReturns:\n    An empty 204.\n\nRaises:\n    HTTPException: 404 when the org holds no monitor by that id.",
+        "operationId": "delete_monitor_v1_monitors__monitor_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "monitor_id",
+            "required": true,
+            "schema": {
+              "title": "Monitor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Delete Monitor",
+        "tags": [
+          "monitors"
+        ]
+      },
+      "get": {
+        "description": "Read one of the caller's monitors.\n\nArgs:\n    monitor_id: The monitor.\n    org_id: The caller's org.\n    repository: The monitor repository.\n\nReturns:\n    The monitor, with its header values redacted.",
+        "operationId": "get_monitor_v1_monitors__monitor_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "monitor_id",
+            "required": true,
+            "schema": {
+              "title": "Monitor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Monitor"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Get Monitor",
+        "tags": [
+          "monitors"
+        ]
+      },
+      "patch": {
+        "description": "Change a monitor, provided it is still at the version the caller read.\n\nPausing takes the monitor out of its shard and resuming puts it back. Changing an\nactive monitor's interval moves it to a shard for the new interval.\n\nArgs:\n    monitor_id: The monitor.\n    body: The fields to change and the version they were based on.\n    org_id: The caller's org.\n    repository: The monitor repository.\n    shards: The shard membership to notify on pause, resume and interval changes.\n    envelope: The envelope sealing replacement header values.\n\nReturns:\n    The updated monitor, with its header values redacted.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version, 403 for an interval the\n        plan refuses, 422 for a redacted header with no stored value, and 503 when\n        header values cannot be sealed.",
+        "operationId": "update_monitor_v1_monitors__monitor_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "monitor_id",
+            "required": true,
+            "schema": {
+              "title": "Monitor Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitorUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Monitor"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Update Monitor",
+        "tags": [
+          "monitors"
+        ]
+      }
+    },
+    "/v1/status-pages": {
+      "get": {
+        "description": "List the caller's status pages one page at a time, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The status page repository.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of status pages and the next cursor.\n\nRaises:\n    HTTPException: 400 when the cursor is malformed or was issued to another org.",
+        "operationId": "list_status_pages_v1_status_pages_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusPagePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "List Status Pages",
+        "tags": [
+          "status-pages"
+        ]
+      },
+      "post": {
+        "description": "Create a status page in the caller's org and route its hostnames to it.\n\nArgs:\n    body: The page.\n    org_id: The caller's org.\n    repository: The status page repository.\n    plans: The plan reader.\n    hosts: The host router.\n    now: The current time.\n\nReturns:\n    The created page.\n\nRaises:\n    HTTPException: 403 for a custom domain on Free, 422 for one under the status domain,\n        409 when the slug or domain is taken.",
+        "operationId": "create_status_page_v1_status_pages_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusPageCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Create Status Page",
+        "tags": [
+          "status-pages"
+        ]
+      }
+    },
+    "/v1/status-pages/{page_id}": {
+      "delete": {
+        "description": "Delete one of the caller's status pages, release its slug and domain and drop their routes.\n\nArgs:\n    page_id: The page.\n    org_id: The caller's org.\n    repository: The status page repository.\n    hosts: The host router.\n\nReturns:\n    An empty 204.\n\nRaises:\n    HTTPException: 404 when the org holds no page by that id, 409 when it changed since.",
+        "operationId": "delete_status_page_v1_status_pages__page_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Delete Status Page",
+        "tags": [
+          "status-pages"
+        ]
+      },
+      "get": {
+        "description": "Read one of the caller's status pages.\n\nArgs:\n    page_id: The page.\n    org_id: The caller's org.\n    repository: The status page repository.\n\nReturns:\n    The page.",
+        "operationId": "get_status_page_v1_status_pages__page_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Get Status Page",
+        "tags": [
+          "status-pages"
+        ]
+      },
+      "patch": {
+        "description": "Change a page, provided it is still at the version the caller read, and reroute its hostnames.\n\nArgs:\n    page_id: The page.\n    body: The fields to change and the version they were based on.\n    org_id: The caller's org.\n    repository: The status page repository.\n    plans: The plan reader.\n    hosts: The host router.\n    now: The current time.\n\nReturns:\n    The updated page.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version or a taken slug or domain,\n        403 for a custom domain on Free and 422 for one under the status domain.",
+        "operationId": "update_status_page_v1_status_pages__page_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusPageUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Update Status Page",
+        "tags": [
+          "status-pages"
+        ]
+      }
+    }
+  },
+  "servers": [
+    {
+      "description": "Production",
+      "url": "https://api.watchlamp.dev"
+    },
+    {
+      "description": "Staging",
+      "url": "https://api.staging.watchlamp.dev"
+    }
+  ]
+}

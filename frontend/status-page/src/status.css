@@ -1,0 +1,110 @@
+:root {
+  color-scheme: light dark;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+}
+
+main {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+.theme-light {
+  color-scheme: light;
+}
+
+.theme-dark {
+  color-scheme: dark;
+}
+
+.page-title {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.overall {
+  padding: 1rem;
+  border-radius: 0.5rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+.badge {
+  font-size: 0.75rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+
+.overall.status-operational,
+.bar-operational {
+  background: #16a34a;
+}
+
+.overall.status-degraded,
+.bar-degraded {
+  background: #d97706;
+}
+
+.overall.status-outage,
+.bar-outage {
+  background: #dc2626;
+}
+
+.overall.status-maintenance {
+  background: #2563eb;
+}
+
+.overall.status-unknown,
+.bar-no_data {
+  background: #9ca3af;
+}
+
+.components,
+.updates {
+  list-style: none;
+  padding: 0;
+}
+
+.component {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid rgb(127 127 127 / 25%);
+}
+
+.component-header {
+  display: flex;
+  justify-content: space-between;
+}
+
+.bars {
+  display: grid;
+  grid-template-columns: repeat(90, 1fr);
+  gap: 2px;
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+  height: 2rem;
+}
+
+.bar {
+  border-radius: 1px;
+}
+
+.component-uptime,
+.affected,
+footer {
+  font-size: 0.875rem;
+  opacity: 0.75;
+}
+
+.incident,
+.maintenance {
+  border-left: 3px solid var(--accent);
+  padding-left: 1rem;
+  margin-bottom: 1.5rem;
+}

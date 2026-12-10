@@ -1,0 +1,465 @@
+"""The incident engine: check results in, stored incidents and dispatched alerts out.
+
+For each check result the engine stamps maintenance, applies the result to the monitor's
+stored state through the state machine with the monitor's threshold, then writes the next
+state together with the incident it opens or resolves in one transaction. A writer that read
+a stale state loses that transaction and retries from a fresh read, where the state machine
+drops a redelivered result as a duplicate, so a monitor never holds two open incidents.
+
+Only once the write lands does the engine dispatch the opening or resolution. Every check
+pipeline builds its engine through `incident_engine`, which hands those changes to the alert
+dispatcher, so a detected outage alerts every enabled sink as a declared one does. A confirmation
+request goes to the injected `Confirmer`; a confirmer that answers at once has its result
+applied as the confirmation, and one that answers later hands it to `observe` with
+`is_confirmation=True`.
+
+A steady-state result that changes nothing but the observation stamps is not written, so a
+healthy monitor costs no write per check.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final, Protocol
+
+from webbpulse.dynamodb import new_ulid
+
+from app.domains.alerts.dispatcher import alert_dispatcher
+from app.domains.incidents.dispatch import IncidentDispatch, IncidentDispatcher, NoopDispatcher
+from app.domains.incidents.models import (
+    IncidentPolicy,
+    MonitorState,
+    Observation,
+    OpenIncident,
+    RequestConfirmation,
+    ResolveIncident,
+    TransitionResult,
+)
+from app.domains.incidents.records import Incident, IncidentUpdate
+from app.domains.incidents.repository import (
+    IncidentConflictError,
+    IncidentRepository,
+    StoredMonitorState,
+    incident_repository,
+)
+from app.domains.incidents.state_machine import transition
+from app.domains.maintenance.repository import maintenance_repository
+from app.domains.maintenance.suppression import stamp_maintenance
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from datetime import datetime
+    from typing import Any
+
+    from app.domains.checks.models import CheckConfig, CheckResult
+    from app.domains.maintenance.models import MaintenanceWindow
+    from app.settings import Settings
+
+MAX_ATTEMPTS: Final = 3
+MAX_TITLE_LENGTH: Final = 200
+
+
+class EngineConflictError(Exception):
+    """The monitor's state kept changing under the engine through every attempt."""
+
+
+@dataclass(frozen=True, slots=True)
+class MonitoredCheck:
+    """One monitor's check as a shard runs it.
+
+    Attributes:
+        org_id: The owning org.
+        monitor_id: The monitor.
+        threshold: Consecutive confirmed failures before an incident opens.
+        check: The check to run, its header values already opened.
+    """
+
+    org_id: str
+    monitor_id: str
+    threshold: int
+    check: CheckConfig
+
+
+class MaintenanceWindows(Protocol):
+    """Reads the maintenance windows an org has scheduled."""
+
+    def all_for(self, org_id: str) -> list[MaintenanceWindow]:
+        """Read every window the org holds.
+
+        Args:
+            org_id: The org.
+
+        Returns:
+            The windows.
+        """
+        ...
+
+
+class ShardRunner(Protocol):
+    """Runs a shard of checks from the primary region, as `Prober` does."""
+
+    async def run_shard(self, configs: Sequence[CheckConfig]) -> list[CheckResult]:
+        """Run the checks.
+
+        Args:
+            configs: The shard's checks.
+
+        Returns:
+            One result per check, in the order given.
+        """
+        ...
+
+
+class CheckRunner(Protocol):
+    """Runs one check, as `Prober` does."""
+
+    async def check(self, config: CheckConfig) -> CheckResult:
+        """Run the check.
+
+        Args:
+            config: The check.
+
+        Returns:
+            Its result.
+        """
+        ...
+
+
+class Confirmer(Protocol):
+    """Re-runs a failing check from a second region."""
+
+    async def confirm(self, target: MonitoredCheck, request: RequestConfirmation) -> CheckResult | None:
+        """Confirm a primary-region failure.
+
+        Args:
+            target: The monitor whose check failed.
+            request: The state machine's confirmation request.
+
+        Returns:
+            The second region's result to apply now, or None when it arrives later through
+            `IncidentEngine.observe` with `is_confirmation=True`.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class ProberConfirmer:
+    """Confirms in process by re-running the check on a prober in another region.
+
+    Attributes:
+        prober: The second region's prober.
+    """
+
+    prober: CheckRunner
+
+    async def confirm(self, target: MonitoredCheck, request: RequestConfirmation) -> CheckResult | None:
+        """Re-run the failing check now.
+
+        Args:
+            target: The monitor whose check failed.
+            request: The confirmation request.
+
+        Returns:
+            The second region's result.
+        """
+        del request
+        return await self.prober.check(target.check)
+
+
+def _title(summary: str) -> str:
+    """Fit an effect's summary into an incident title.
+
+    Args:
+        summary: The effect's summary.
+
+    Returns:
+        The summary, cut to the longest title an incident holds.
+    """
+    return summary[:MAX_TITLE_LENGTH]
+
+
+def _opened(target: MonitoredCheck, effect: OpenIncident, now: datetime) -> tuple[Incident, IncidentUpdate]:
+    """Build the incident and first update an `OpenIncident` stores.
+
+    Args:
+        target: The monitor the incident is for.
+        effect: The opening.
+        now: When the opening check ran.
+
+    Returns:
+        The incident and its first update.
+    """
+    incident = Incident(
+        incident_id=effect.incident_id,
+        org_id=target.org_id,
+        source="monitor",
+        monitor_id=target.monitor_id,
+        dedup_key=effect.dedup_key,
+        title=_title(effect.summary),
+        severity=effect.severity,
+        status="investigating",
+        components=(target.monitor_id,),
+        started_at=effect.started_at,
+        resolved_at=None,
+        version=1,
+        created_at=now,
+        updated_at=now,
+    )
+    update = IncidentUpdate(
+        update_id=new_ulid(now),
+        incident_id=incident.incident_id,
+        org_id=target.org_id,
+        status="investigating",
+        body=effect.summary,
+        posted_at=now,
+    )
+    return incident, update
+
+
+def _resolved(incident: Incident, effect: ResolveIncident) -> tuple[Incident, IncidentUpdate]:
+    """Build the incident's resolved state and the update a `ResolveIncident` stores.
+
+    Args:
+        incident: The incident as stored.
+        effect: The resolution.
+
+    Returns:
+        The incident's next state and the resolving update.
+    """
+    resolved = incident.model_copy(
+        update={
+            "status": "resolved",
+            "resolved_at": effect.resolved_at,
+            "version": incident.version + 1,
+            "updated_at": effect.resolved_at,
+        },
+    )
+    update = IncidentUpdate(
+        update_id=new_ulid(effect.resolved_at),
+        incident_id=incident.incident_id,
+        org_id=incident.org_id,
+        status="resolved",
+        body=effect.summary,
+        posted_at=effect.resolved_at,
+    )
+    return resolved, update
+
+
+def _only_stamps_changed(before: MonitorState, after: MonitorState) -> bool:
+    """Report whether a transition changed nothing but the observation stamps.
+
+    Args:
+        before: The stored state.
+        after: The state after the transition.
+
+    Returns:
+        True when the two differ only in `last_observed_at` and `last_observation`.
+    """
+    unstamped = {"last_observed_at": None, "last_observation": None}
+    return before.model_copy(update=unstamped) == after.model_copy(update=unstamped)
+
+
+def release_open_incident(state: MonitorState, incident_id: str) -> MonitorState | None:
+    """Clear a monitor's open incident after a person resolved it by hand.
+
+    The monitor restarts from `up`, so if it is still down it needs a fresh confirmation and
+    its full threshold before a new incident opens, instead of reopening on the next check.
+
+    Args:
+        state: The monitor's stored state.
+        incident_id: The incident that was resolved.
+
+    Returns:
+        The released state, or None when the monitor does not hold that incident open.
+    """
+    if state.open_incident is None or state.open_incident.incident_id != incident_id:
+        return None
+    return state.model_copy(
+        update={"health": "up", "confirmed_down": 0, "failing_since": None, "open_incident": None},
+    )
+
+
+class IncidentEngine:
+    """Applies check results to monitors and opens, resolves and dispatches their incidents."""
+
+    def __init__(
+        self,
+        repository: IncidentRepository,
+        windows: MaintenanceWindows,
+        confirmer: Confirmer,
+        dispatcher: IncidentDispatcher | None = None,
+    ) -> None:
+        """Bind the engine to its storage, windows, confirmer and dispatcher.
+
+        Args:
+            repository: Where incidents and monitor states are stored.
+            windows: The orgs' maintenance windows.
+            confirmer: Re-runs failing checks from a second region.
+            dispatcher: Where openings and resolutions go; the no-op dispatcher when None.
+        """
+        self._repository = repository
+        self._windows = windows
+        self._confirmer = confirmer
+        self._dispatcher: IncidentDispatcher = dispatcher if dispatcher is not None else NoopDispatcher()
+
+    async def run_shard(self, prober: ShardRunner, targets: Sequence[MonitoredCheck]) -> list[TransitionResult]:
+        """Run one shard of checks and apply each result.
+
+        Args:
+            prober: The primary region's prober.
+            targets: The shard's monitors.
+
+        Returns:
+            Each monitor's transition, in the order given.
+        """
+        results = await prober.run_shard([target.check for target in targets])
+        windows: dict[str, list[MaintenanceWindow]] = {}
+        transitions: list[TransitionResult] = []
+        for target, result in zip(targets, results, strict=True):
+            if target.org_id not in windows:
+                windows[target.org_id] = self._windows.all_for(target.org_id)
+            transitions.append(await self._apply(target, result, windows[target.org_id], is_confirmation=False))
+        return transitions
+
+    async def observe(self, target: MonitoredCheck, result: CheckResult, *, is_confirmation: bool) -> TransitionResult:
+        """Apply one check result to its monitor.
+
+        Args:
+            target: The monitor the result belongs to.
+            result: The check result.
+            is_confirmation: True for the second region's confirming result.
+
+        Returns:
+            The monitor's transition.
+        """
+        return await self._apply(target, result, self._windows.all_for(target.org_id), is_confirmation=is_confirmation)
+
+    async def _apply(
+        self,
+        target: MonitoredCheck,
+        result: CheckResult,
+        windows: Sequence[MaintenanceWindow],
+        *,
+        is_confirmation: bool,
+    ) -> TransitionResult:
+        """Stamp, transition, store and dispatch one check result.
+
+        Args:
+            target: The monitor the result belongs to.
+            result: The check result.
+            windows: The org's maintenance windows.
+            is_confirmation: True for the second region's confirming result.
+
+        Returns:
+            The monitor's transition.
+        """
+        observation = stamp_maintenance(
+            Observation(
+                monitor_id=target.monitor_id,
+                outcome=result.outcome,
+                region=result.region,
+                is_confirmation=is_confirmation,
+                observed_at=result.checked_at,
+            ),
+            windows,
+        )
+        applied, dispatches = self._commit(target, observation)
+        for change in dispatches:
+            self._dispatcher.dispatch(change)
+        for effect in applied.effects:
+            if isinstance(effect, RequestConfirmation):
+                confirmation = await self._confirmer.confirm(target, effect)
+                if confirmation is not None:
+                    await self._apply(target, confirmation, windows, is_confirmation=True)
+        return applied
+
+    def _commit(
+        self, target: MonitoredCheck, observation: Observation
+    ) -> tuple[TransitionResult, list[IncidentDispatch]]:
+        """Transition the stored state and write it with its incident, retrying a lost race.
+
+        Args:
+            target: The monitor.
+            observation: The stamped observation.
+
+        Returns:
+            The transition and the changes to dispatch once it is stored.
+
+        Raises:
+            EngineConflictError: When every attempt lost its race.
+        """
+        policy = IncidentPolicy(threshold=target.threshold)
+        for _ in range(MAX_ATTEMPTS):
+            stored = self._repository.monitor_state(target.org_id, target.monitor_id)
+            applied = transition(stored.state, observation, policy)
+            actions, dispatches = self._writes(target, stored, applied, observation.observed_at)
+            if not actions:
+                return applied, dispatches
+            try:
+                self._repository.commit(actions)
+            except IncidentConflictError:
+                continue
+            return applied, dispatches
+        msg = f"monitor {target.monitor_id} changed through {MAX_ATTEMPTS} attempts"
+        raise EngineConflictError(msg)
+
+    def _writes(
+        self,
+        target: MonitoredCheck,
+        stored: StoredMonitorState,
+        applied: TransitionResult,
+        now: datetime,
+    ) -> tuple[list[dict[str, Any]], list[IncidentDispatch]]:
+        """Build the transaction a transition needs and the changes it will dispatch.
+
+        Args:
+            target: The monitor.
+            stored: The state the transition started from.
+            applied: The transition.
+            now: When the observation ran.
+
+        Returns:
+            The actions to write, empty when nothing needs storing, and the changes to
+            dispatch once they are written.
+        """
+        actions: list[dict[str, Any]] = []
+        dispatches: list[IncidentDispatch] = []
+        for effect in applied.effects:
+            if isinstance(effect, OpenIncident):
+                incident, update = _opened(target, effect, now)
+                actions.extend(self._repository.create_actions(incident, update))
+                dispatches.append(IncidentDispatch(org_id=target.org_id, monitor_id=target.monitor_id, effect=effect))
+            elif isinstance(effect, ResolveIncident):
+                current = self._repository.find(target.org_id, effect.incident_id)
+                if current is None or current.is_resolved:
+                    continue
+                incident, update = _resolved(current, effect)
+                actions.extend(self._repository.post_actions(incident, update, expected_version=current.version))
+                dispatches.append(IncidentDispatch(org_id=target.org_id, monitor_id=target.monitor_id, effect=effect))
+        if actions or not _only_stamps_changed(stored.state, applied.state):
+            actions.append(self._repository.state_action(applied.state, expected_version=stored.version))
+        return actions, dispatches
+
+
+def incident_engine(settings: Settings, confirmer: Confirmer) -> IncidentEngine:
+    """Return the engine a check pipeline runs, wired to the stored state and the alert sinks.
+
+    Openings and resolutions go to `alert_dispatcher`, the same dispatcher manual incidents
+    use, so each one is enqueued once per enabled sink. Maintenance holds an opening back
+    twice: the state machine opens nothing from an observation a window covers, and the
+    dispatcher drops an opening while a window covers its monitor.
+
+    Args:
+        settings: The settings naming the table and the sink queues.
+        confirmer: Re-runs failing checks from a second region.
+
+    Returns:
+        The engine over the single table, the org's maintenance windows and the alert
+        dispatcher.
+    """
+    return IncidentEngine(
+        incident_repository(settings),
+        maintenance_repository(settings),
+        confirmer,
+        alert_dispatcher(settings),
+    )
