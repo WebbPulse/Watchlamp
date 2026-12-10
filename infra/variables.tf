@@ -69,3 +69,15 @@ variable "parent_route53_zone_id" {
   default     = null
   nullable    = true
 }
+
+variable "identity_issuer" {
+  description = "Issuer of the tenant access tokens the gateway verifies on every route marked require_identity_jwt, byte for byte the iss claim, https and without a trailing slash. API Gateway fetches <issuer>/.well-known/openid-configuration when it creates the JWT authorizer, so set this only once that issuer serves discovery. Null creates no authorizer: the marked routes then reach the app, whose claims dependency refuses every request with 401 because no authorizer verified a token."
+  type        = string
+  default     = null
+  nullable    = true
+
+  validation {
+    condition     = var.identity_issuer == null || can(regex("^https://[^/]+(/.*[^/])?$", var.identity_issuer))
+    error_message = "identity_issuer must be an https URL without a trailing slash, or null."
+  }
+}

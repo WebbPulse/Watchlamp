@@ -82,3 +82,18 @@ output "apex_zone_name_servers" {
   description = "Name servers of the apex hosted zone, null outside production"
   value       = one(aws_route53_zone.apex[*].name_servers)
 }
+
+output "identity_audience" {
+  description = "The aud claim the gateway's JWT authorizer requires once identity_issuer is set. The issuer must stamp exactly this on the tenant tokens it mints for Watchlamp."
+  value       = local.identity_audience
+}
+
+output "identity_jwt_route_keys" {
+  description = "Route keys that require a verified tenant token. Enforced at the gateway once identity_issuer is set, and by the app's claims dependency in every case."
+  value       = module.api.identity_jwt_route_keys
+}
+
+output "identity_jwt_authorizer_id" {
+  description = "Id of the gateway's JWT authorizer, null while identity_issuer is unset."
+  value       = module.api.identity_jwt_authorizer_id
+}
