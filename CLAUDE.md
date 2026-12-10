@@ -18,8 +18,8 @@ npm run test:run         # Vitest once; CI appends -- --coverage
 ```
 
 `@webbpulse/*` packages resolve from CodeArtifact through each app's `.npmrc`:
-run `aws codeartifact login --tool npm --domain webbpulse --domain-owner 432410731887 --repository npm --namespace @webbpulse --region us-west-2`
-before installing.
+run `aws codeartifact login --tool npm --domain webbpulse --domain-owner 432410731887 --repository npm --namespace webbpulse --region us-west-2 --profile WebbPulse-Artifacts/AgentToolkit >/dev/null 2>&1`
+before installing. Never read `~/.npmrc`.
 
 ### Backend (`backend/`)
 
@@ -32,9 +32,11 @@ uv run uvicorn app.main:app --reload       # every route
 PORT=8013 uv run python -m app.lambda_api  # as deployed
 ```
 
-`webbpulse` resolves from the CodeArtifact `codeartifact` uv index. Fetch the
-token inside the command that uses it, never in a separate `export` line:
-`UV_INDEX_CODEARTIFACT_USERNAME=aws UV_INDEX_CODEARTIFACT_PASSWORD="$(aws codeartifact get-authorization-token --profile WebbPulse-Artifacts/AgentToolkit --region us-west-2 --domain webbpulse --query authorizationToken --output text)" uv sync --locked`.
+`webbpulse` resolves from the CodeArtifact `codeartifact` uv index, whose URL
+carries the `aws@` username. uv authenticates through the `keyrings.codeartifact`
+keyring backend with `UV_KEYRING_PROVIDER=subprocess` and the machine's
+keyringrc pointing at the `WebbPulse-Artifacts/AgentToolkit` profile. Never call
+`aws codeartifact get-authorization-token` in a shell.
 The profile is `WebbPulse-Artifacts/AgentToolkit` (not `Artifacts/...`) and the
 domain lives in us-west-2; other regions answer "Domain not found".
 
