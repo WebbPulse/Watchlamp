@@ -86,7 +86,17 @@ Regenerate `.terraform.lock.hcl` after a provider change with
   which runs `app.lambda_api`. Domains register in `app/wiring.py`
   (`webbpulse.composition`); `status` is the only one so far
 - **Routes**: `GET /`, `GET /health` (describes the main table, 503 on
-  failure). API Gateway uses explicit route keys and no `$default`
+  failure) and the `/v1/monitors` CRUD. API Gateway uses explicit route keys
+  and no `$default`; tenant routes set `require_identity_jwt`. Other `/v1`
+  domains are served by the app but not yet routed at the gateway
+- **Auth**: the native JWT authorizer (`identity_jwt` on `module "api"`) turns
+  on when the workspace sets `identity_issuer`; audience is
+  `watchlamp-<env>-api`. Until then the app's `current_org` dependency 401s
+  every tenant request, since no authorizer verified a token
+- **OpenAPI**: `backend/openapi.json` is committed. After any route or schema
+  change run `uv run python scripts/export_openapi.py`;
+  `tests/test_openapi_export.py` fails on drift and on any gateway route key
+  the document does not declare
 - **CORS is owned by API Gateway**: `module "api"` allows the two CloudFront
   origins; the app reads the same list from `CORS_ALLOW_ORIGINS`
 - **Database**: one single-table DynamoDB table, `watchlamp-<env>-main`

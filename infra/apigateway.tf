@@ -1,3 +1,9 @@
+locals {
+  identity_audience = "${local.prefix}-api"
+
+  tenant_route = { integration = "api", require_identity_jwt = true }
+}
+
 module "api" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/http-api"
   version = "2.52.0"
@@ -13,6 +19,17 @@ module "api" {
   routes = {
     "GET /health" = { integration = "api" }
     "GET /"       = { integration = "api" }
+
+    "GET /v1/monitors"                 = local.tenant_route
+    "POST /v1/monitors"                = local.tenant_route
+    "GET /v1/monitors/{monitor_id}"    = local.tenant_route
+    "PATCH /v1/monitors/{monitor_id}"  = local.tenant_route
+    "DELETE /v1/monitors/{monitor_id}" = local.tenant_route
+  }
+
+  identity_jwt = var.identity_issuer == null ? null : {
+    issuer   = var.identity_issuer
+    audience = local.identity_audience
   }
 
   throttling_burst_limit = 200
