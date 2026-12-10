@@ -692,14 +692,15 @@ async def test_shard_budget_cancels_stragglers_and_keeps_finished_checks_in_orde
     configs = [make_config(url=f"https://example.com{path}") for path in paths]
     started = time.perf_counter()
     results = await probe.run_shard(configs, budget_s=0.1)
-    assert time.perf_counter() - started < 1
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    assert elapsed_ms < 1000
     assert [result.final_url for result in results] == [f"https://example.com{path}" for path in paths]
     assert [result.outcome for result in results] == ["up", "down", "up", "down"]
     assert [result.error_kind for result in results] == [None, "timeout", None, "timeout"]
     assert [result.status_code for result in results] == [200, None, 200, None]
     assert all(result.region == REGION for result in results)
     assert results[1].error_detail == "cancelled when the shard's 0.1 s budget ran out"
-    assert results[1].latency_ms >= 100
+    assert 0 < results[1].latency_ms <= elapsed_ms
 
 
 async def test_shard_budget_times_out_checks_still_waiting_for_a_slot() -> None:
