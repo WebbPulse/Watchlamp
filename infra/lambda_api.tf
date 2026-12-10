@@ -65,6 +65,10 @@ module "api_lambda" {
     LINEAR_CLIENT_ID        = local.linear_client_id
     LINEAR_CLIENT_SECRET_ID = module.linear_secrets.arns["linear-client-secret"]
     LINEAR_REDIRECT_URI     = local.linear_redirect_uri
+
+    CHECK_SCHEDULE_GROUP     = aws_scheduler_schedule_group.checks.name
+    CHECK_SCHEDULER_ROLE_ARN = aws_iam_role.check_scheduler.arn
+    CHECK_WORKER_ARN         = local.check_worker_alias_arn
   }
 
   api_role = {
