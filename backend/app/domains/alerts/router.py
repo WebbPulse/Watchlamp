@@ -194,7 +194,7 @@ async def _prepared(
         config = plugin.config_model.from_stored(given.public(), {**kept_secrets, **given.secret_values()})
     except ValidationError as error:
         raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, INVALID_CONFIG, _validation_message(error)) from None
-    missing = [name for name in config.secret_fields if name not in config.secret_values()]
+    missing = config.missing_secrets()
     if missing:
         message = f"Missing {', '.join(missing)}."
         raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, INVALID_CONFIG, message)

@@ -772,6 +772,112 @@
         "title": "KeywordAssertion",
         "type": "object"
       },
+      "LinearInstallComplete": {
+        "description": "What Linear redirected back with, relayed by the dashboard.\n\nAttributes:\n    code: The authorization code.\n    state: The signed `state` the install started with.\n    name: The new sink's label.",
+        "properties": {
+          "code": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "default": "Linear",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ],
+        "title": "LinearInstallComplete",
+        "type": "object"
+      },
+      "LinearInstallResult": {
+        "description": "The finished install.\n\nAttributes:\n    sink: The new sink, enabled only when its team was chosen for it.\n    teams: The teams the install can route to.",
+        "properties": {
+          "sink": {
+            "$ref": "#/components/schemas/AlertSink"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/LinearTeam"
+            },
+            "title": "Teams",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sink",
+          "teams"
+        ],
+        "title": "LinearInstallResult",
+        "type": "object"
+      },
+      "LinearInstallStart": {
+        "description": "Where to send the browser to install Watchlamp in Linear.\n\nAttributes:\n    authorize_url: Linear's consent screen, carrying a signed `state` for the caller's org.",
+        "properties": {
+          "authorize_url": {
+            "title": "Authorize Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorize_url"
+        ],
+        "title": "LinearInstallStart",
+        "type": "object"
+      },
+      "LinearTeam": {
+        "description": "A Linear team the installed app can create issues in.\n\nAttributes:\n    id: The team's UUID, the `team_id` a Linear sink routes to.\n    key: The team's short key, such as `ENG`.\n    name: The team's name.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name"
+        ],
+        "title": "LinearTeam",
+        "type": "object"
+      },
+      "LinearTeamList": {
+        "description": "The teams a sink's install can route to.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LinearTeam"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "LinearTeamList",
+        "type": "object"
+      },
       "MaintenanceCreate": {
         "additionalProperties": false,
         "description": "A maintenance window a tenant schedules.\n\nAttributes:\n    title: A short public headline.\n    description: Markdown shown on the status page, sanitized before it is stored.\n    starts_at: When the window opens, timezone-aware.\n    ends_at: When it closes, timezone-aware.\n    components: The monitors it covers.",
@@ -2351,6 +2457,201 @@
         "summary": "Post Incident Update",
         "tags": [
           "incidents"
+        ]
+      }
+    },
+    "/v1/integrations/linear/callback": {
+      "get": {
+        "description": "Take Linear's redirect and forward it, unredeemed, to the dashboard.\n\nArgs:\n    dashboard_url: The dashboard origin.\n    code: The authorization code, when the tenant consented.\n    state: The signed `state` the install started with.\n    error: Linear's error, when the tenant declined or Linear failed.\n\nReturns:\n    A 303 to the dashboard's Linear callback page carrying the same parameters.\n\nRaises:\n    HTTPException: 503 when no dashboard URL is configured.",
+        "operationId": "install_callback_v1_integrations_linear_callback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Install Callback",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/v1/integrations/linear/complete": {
+      "post": {
+        "description": "Finish the install: redeem the code for the caller's org and store the sink.\n\nArgs:\n    body: The code and state Linear redirected back with.\n    org_id: The caller's org.\n    app: The Linear OAuth app.\n    http: Sends requests to Linear.\n    state_key: The key `state` is signed with.\n    repository: The sink repository.\n    sealer: Seals the tokens.\n\nReturns:\n    The new sink and the teams it can route to.\n\nRaises:\n    HTTPException: 400 for a state not signed for this org or a refused code, 502 when\n        Linear fails, 503 when the integration is not configured, 409 past the sink limit.",
+        "operationId": "complete_install_v1_integrations_linear_complete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinearInstallComplete"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinearInstallResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Complete Install",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/v1/integrations/linear/install": {
+      "post": {
+        "description": "Start installing Watchlamp in the caller's Linear workspace.\n\nArgs:\n    org_id: The caller's org.\n    app: The Linear OAuth app.\n    state_key: The key `state` is signed with.\n\nReturns:\n    The consent screen URL.\n\nRaises:\n    HTTPException: 503 when the app or the signing key is not configured.",
+        "operationId": "start_install_v1_integrations_linear_install_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinearInstallStart"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Start Install",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/v1/integrations/linear/sinks/{sink_id}/teams": {
+      "get": {
+        "description": "List the teams a Linear sink's install can route to.\n\nArgs:\n    sink_id: The sink.\n    org_id: The caller's org.\n    app: The Linear OAuth app, for refreshing the token.\n    http: Sends requests to Linear.\n    repository: The sink repository.\n    sealer: Opens the tokens and seals refreshed ones.\n\nReturns:\n    The teams, ordered by key.\n\nRaises:\n    HTTPException: 404 when the org holds no Linear sink by that id, 502 when Linear fails.",
+        "operationId": "list_teams_v1_integrations_linear_sinks__sink_id__teams_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sink_id",
+            "required": true,
+            "schema": {
+              "title": "Sink Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinearTeamList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "List Teams",
+        "tags": [
+          "integrations"
         ]
       }
     },

@@ -43,6 +43,15 @@ class Settings(BaseServiceSettings):
             on, empty where none is deployed.
         check_confirmer_arn: The second-region confirmer alias a failing check is re-run on,
             empty to re-run it in process instead.
+        dashboard_url: The Watchlamp dashboard origin: the Linear install returns the
+            browser here, and Linear issues link back to incidents under it.
+        linear_client_id: The Linear OAuth app's client id, empty where none is configured.
+        linear_client_secret_id: The Secrets Manager secret holding the Linear OAuth app's
+            client secret, `watchlamp/<env>/linear-client-secret`, empty where none is deployed.
+        linear_client_secret: A Linear client secret for local runs and tests only, used when
+            no secret is named.
+        linear_redirect_uri: The OAuth callback URL registered on the Linear app, empty where
+            none is configured.
     """
 
     dynamodb_table_prefix: str = "watchlamp-local"
@@ -60,6 +69,11 @@ class Settings(BaseServiceSettings):
     check_worker_arn: str = ""
     check_second_pass_queue_url: str = ""
     check_confirmer_arn: str = ""
+    dashboard_url: str = ""
+    linear_client_id: str = ""
+    linear_client_secret_id: str = ""
+    linear_client_secret: SecretStr | None = None
+    linear_redirect_uri: str = ""
 
 
 @lru_cache(maxsize=1)

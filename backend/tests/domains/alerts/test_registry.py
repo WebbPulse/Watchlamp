@@ -9,6 +9,7 @@ from webbpulse.identity.crypto import EnvelopeDecryptionFailed
 from app.domains.alerts.registry import DuplicateSinkTypeError, SinkRegistry, discover_plugins
 from app.domains.alerts.sealing import EnvelopeSinkSealer, sink_secret_context
 from app.domains.alerts.sinks.email import SINK as EMAIL
+from app.domains.alerts.sinks.linear import SINK as LINEAR
 from app.domains.alerts.sinks.standupless import SINK as STANDUPLESS
 from app.domains.alerts.sinks.webhook import SINK as WEBHOOK
 
@@ -16,13 +17,13 @@ MASTER = SecretStr("watchlamp-test-master-key-0123456789")
 
 
 def test_discovery_registers_every_sink_module() -> None:
-    """Email, Standupless and webhook register by existing as modules; Linear is not yet there."""
+    """Email, Linear, Standupless and webhook register by existing as modules."""
     registry = SinkRegistry(discover_plugins())
 
-    assert registry.types == ("email", "standupless", "webhook")
+    assert registry.types == ("email", "linear", "standupless", "webhook")
     assert registry.get("webhook") is WEBHOOK
     assert registry.get("standupless") is STANDUPLESS
-    assert registry.get("linear") is None
+    assert registry.get("linear") is LINEAR
 
 
 def test_a_type_registered_twice_is_refused() -> None:

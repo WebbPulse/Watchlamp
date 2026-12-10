@@ -282,6 +282,39 @@ class AlertSinkRepository(Repository):
             return False
         return True
 
+    def replace_secrets(self, org_id: str, sink_id: str, sealed: Mapping[str, SealedSecret]) -> bool:
+        """Overwrite some of a sink's sealed secrets in place, keeping the rest and its config.
+
+        The version is bumped, so a tenant's change written against the old secrets is
+        refused rather than putting them back.
+
+        Args:
+            org_id: The org.
+            sink_id: The sink.
+            sealed: The new sealed values, by field.
+
+        Returns:
+            True when the sink existed with sealed secrets and was changed, False otherwise.
+        """
+        names = {"#sealed": SEALED_ATTRIBUTE, "#updated": "updated_at", "#version": "version"}
+        values: dict[str, Any] = {":now": now_iso(), ":one": 1}
+        assignments = ["#updated = :now"]
+        for index, (name, secret) in enumerate(sorted(sealed.items())):
+            names[f"#field{index}"] = name
+            values[f":field{index}"] = secret.to_fields(SEALED_VALUE_PREFIX)
+            assignments.append(f"#sealed.#field{index} = :field{index}")
+        try:
+            self.update(
+                sink_key(org_id, sink_id),
+                update_expression=f"SET {', '.join(assignments)} ADD #version :one",
+                expression_names=names,
+                expression_values=values,
+                condition="attribute_exists(PK) AND attribute_exists(#sealed)",
+            )
+        except ConditionFailed:
+            return False
+        return True
+
     def record_delivery(  # noqa: PLR0913
         self,
         org_id: str,
