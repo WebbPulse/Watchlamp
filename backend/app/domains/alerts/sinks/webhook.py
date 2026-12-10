@@ -5,13 +5,11 @@ of its own. The URL is vetted by the SSRF guard when the sink is saved, and agai
 every delivery and every redirect hop, each hop pinned to the address that was vetted and
 refused unless it is https, so a redirect cannot send the signed body in the clear. Each
 hop has one deadline for the whole exchange, and at most a few KB of the answer are read.
-Importing it quiets httpx's per-request INFO log, which would print the URL and its token.
 """
 
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import TYPE_CHECKING, ClassVar, Final
 
 import httpx
@@ -49,8 +47,6 @@ HTTP_FORBIDDEN: Final = 403
 HTTP_REQUEST_TIMEOUT: Final = 408
 HTTP_TOO_MANY_REQUESTS: Final = 429
 HTTP_SERVER_ERROR: Final = 500
-
-logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 def validate_webhook_url(url: str) -> str:

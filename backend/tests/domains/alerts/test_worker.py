@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import io
+import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import httpx
 import pytest
 from pydantic import SecretStr
+from webbpulse.logging import configure_logging
 
 from app.alert_worker import (
     MAX_RETRY_DELAY_S,
@@ -40,7 +43,7 @@ from tests.domains.alerts.fakes import (
 from tests.domains.checks.fakes import FakeResolver
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from mypy_boto3_dynamodb.service_resource import Table
 
@@ -444,19 +447,40 @@ async def test_an_unreadable_message_goes_straight_back_to_the_queue(repository:
     assert visibility.changes == [(QUEUE_URL, "rh-9", 0)]
 
 
+@pytest.fixture
+def service_logs() -> Iterator[io.StringIO]:
+    """Configure logging as the worker's Lambda does, writing to a buffer, and restore it after.
+
+    Yields:
+        The buffer every log line is written to.
+    """
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    quieted = {name: logging.getLogger(name).level for name in ("botocore", "urllib3", "httpx", "httpcore")}
+    for name in quieted:
+        logging.getLogger(name).setLevel(logging.NOTSET)
+    buffer = io.StringIO()
+    configure_logging(service="watchlamp-test-alert-worker", environment="test", force=True, stream=buffer)
+    yield buffer
+    root.handlers[:] = handlers
+    root.setLevel(level)
+    for name, previous in quieted.items():
+        logging.getLogger(name).setLevel(previous)
+
+
 async def test_no_secret_reaches_the_delivery_record_or_logs(
-    repository: AlertSinkRepository, caplog: pytest.LogCaptureFixture
+    repository: AlertSinkRepository, service_logs: io.StringIO
 ) -> None:
-    """The recorded detail and every log line are free of the URL token and signing secret."""
+    """The recorded detail and every log line, httpx's included, are free of the URL token and signing secret."""
     stored = _store_webhook(repository)
     worker, _, _ = _worker(repository, lambda _request: httpx.Response(401))
 
-    with caplog.at_level("INFO"):
-        await worker.handle(_event(stored))
+    await worker.handle(_event(stored))
 
     record = repository.delivery(ORG, "inc-1", "s-hook", "trigger")
     assert record is not None
-    logged = " ".join(f"{entry.getMessage()} {entry.__dict__}" for entry in caplog.records)
+    logged = service_logs.getvalue()
+    assert "alert delivery" in logged
     for secret in ("t0ps3cret", WEBHOOK_SECRET):
         assert secret not in (record.detail or "")
         assert secret not in logged
