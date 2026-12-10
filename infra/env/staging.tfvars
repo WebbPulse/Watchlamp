@@ -4,4 +4,4 @@ aws_region      = "us-west-2"
 staging_profile = "full"
 domain_name     = "watchlamp.dev"
 
-stripe_billing_enabled = true
+stripe_billing_enabled = false
