@@ -38,9 +38,11 @@ jobs:
             dashboard:
               - 'frontend/dashboard/**'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/playwright.yml'
             status-page:
               - 'frontend/status-page/**'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/playwright.yml'
             infra:
               - 'infra/**'
               - '.github/workflows/ci.yml'
@@ -123,6 +125,36 @@ jobs:
       role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
       codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
 
+  dashboard-playwright:
+    name: Dashboard browser
+    needs: changes
+    if: needs.changes.outputs.dashboard == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/playwright.yml
+    with:
+      working-directory: frontend/dashboard
+      report-name: playwright-report-dashboard
+    secrets:
+      role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
+      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
+
+  status-page-playwright:
+    name: Status page browser
+    needs: changes
+    if: needs.changes.outputs.status-page == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/playwright.yml
+    with:
+      working-directory: frontend/status-page
+      report-name: playwright-report-status-page
+    secrets:
+      role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
+      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
+
   infra:
     name: Terraform format
     needs: changes
@@ -197,9 +229,7 @@ jobs:
           "AWS_SECRET_ACCESS_KEY": "local",
           "AWS_DEFAULT_REGION": "us-west-2",
           "DYNAMODB_ENDPOINT_URL": "http://127.0.0.1:8001",
-          "DYNAMODB_TABLE_PREFIX": "watchlamp-e2e-local",
-          "E2E_USER_EMAIL": "e2e-local-unused@watchlamp.invalid",
-          "E2E_USER_PASSWORD": "e2e-local-unused"
+          "DYNAMODB_TABLE_PREFIX": "watchlamp-e2e-local"
         }
       backend-start-command: >-
         uv run --no-sync uvicorn app.main:app --host 127.0.0.1 --port 8000
@@ -208,6 +238,7 @@ jobs:
       table-bootstrap-command: uv run --no-sync python scripts/create_local_tables.py
       dynamodb-port: 8001
       check-name: "e2e (local)"
+      read-only: true
       fail-on-suite-failure: true
     secrets:
       role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
@@ -229,7 +260,7 @@ jobs:
     name: all-checks-passed
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, backend, dashboard, status-page, infra, edge-functions, e2e-local, workflow-lint, dependency-pins]
+    needs: [changes, backend, dashboard, status-page, dashboard-playwright, status-page-playwright, infra, edge-functions, e2e-local, workflow-lint, dependency-pins]
     if: always()
     steps:
       - name: Fail unless every upstream job succeeded or was skipped

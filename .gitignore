@@ -29,3 +29,6 @@ infra/.terraform/
 
 .claude/
 .playwright-mcp/
+
+playwright-report/
+test-results/
