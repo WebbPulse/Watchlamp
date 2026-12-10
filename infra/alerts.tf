@@ -1,7 +1,11 @@
 locals {
-  alert_sink_types = toset(["email", "standupless", "webhook"])
+  alert_sink_types = toset(["email", "linear", "standupless", "webhook"])
 
   standupless_alerts_url = var.environment == "production" ? "https://api.standupless.dev/v1/alerts" : "https://api.staging.standupless.dev/v1/alerts"
+
+  linear_client_id = "bb58e28575fe0de841b54b90c14b68c3"
+
+  linear_redirect_uri = var.environment == "production" ? "https://api.${var.domain_name}/v1/integrations/linear/callback" : "https://api.staging.${var.domain_name}/v1/integrations/linear/callback"
 
   alert_worker_timeout_seconds = 60
 
@@ -98,4 +102,20 @@ module "alert_worker_events" {
       queue_visibility_timeout_seconds = local.alert_queue_visibility_seconds
     }
   }
+}
+
+module "linear_secrets" {
+  source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/app-secrets"
+  version = "2.52.0"
+
+  name_prefix = "${local.project}/${var.environment}"
+
+  secrets = {
+    linear-client-secret = {
+      description             = "Client secret of the Watchlamp Linear OAuth app, for redeeming install codes and refreshing alert sink tokens. Populated out of band from 1Password; Terraform never holds the value."
+      recovery_window_in_days = 30
+    }
+  }
+
+  policy_actions = ["secretsmanager:GetSecretValue"]
 }

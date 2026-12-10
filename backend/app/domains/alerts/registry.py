@@ -96,12 +96,23 @@ class SinkConfig(BaseModel):
     """A sink type's configuration: a public part, and secrets named in `secret_fields`.
 
     Secret fields are `SecretStr | None`, so an update can leave one out to keep the stored
-    value. Every secret field must be set once the stored and the given values are merged.
+    value. Every secret field not named in `optional_secret_fields` must be set once the
+    stored and the given values are merged.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     secret_fields: ClassVar[tuple[str, ...]] = ()
+    optional_secret_fields: ClassVar[tuple[str, ...]] = ()
+
+    def missing_secrets(self) -> list[str]:
+        """Name the required secrets this configuration does not carry.
+
+        Returns:
+            Each required secret field left unset, in declaration order.
+        """
+        given = self.secret_values()
+        return [name for name in self.secret_fields if name not in given and name not in self.optional_secret_fields]
 
     def secret_values(self) -> dict[str, str]:
         """Return the plaintext of each secret this configuration carries.
@@ -220,6 +231,40 @@ class Sink(Protocol):
         ...
 
 
+class SinkSecretStore(Protocol):
+    """Reads and rewrites one stored sink's secrets, for sink types that rotate them."""
+
+    def opened(self, org_id: str, sink_id: str) -> dict[str, str] | None:
+        """Read a sink's stored secrets, opened.
+
+        Args:
+            org_id: The org that owns the sink.
+            sink_id: The sink.
+
+        Returns:
+            Each stored secret by field, or None when the sink is gone.
+        """
+        ...
+
+    def replace(self, sink: AlertSink, secrets: Mapping[str, str]) -> None:
+        """Seal and store new values for some of a sink's secrets, keeping the others.
+
+        Args:
+            sink: The sink, naming its org, id and type.
+            secrets: The new plaintext values, by field.
+        """
+        ...
+
+
+def _no_client_secret() -> SecretStr | None:
+    """Answer that no OAuth client secret is configured.
+
+    Returns:
+        None.
+    """
+    return None
+
+
 def _utc_now() -> datetime:
     """Return the current UTC time.
 
@@ -243,6 +288,11 @@ class SinkDependencies:
             when none is configured.
         http_transport: The transport for calls to fixed first-party and vendor APIs, None
             for the default network one.
+        dashboard_url: The Watchlamp dashboard origin, which tracker sinks link incidents to.
+        linear_client_id: The Linear OAuth app's client id, empty when none is configured.
+        linear_client_secret: Where the Linear OAuth app's client secret is read from.
+        sink_secrets: Rewrites a sink's secrets when its far end rotates them, None where
+            nothing may.
     """
 
     email_sender: EmailSender
@@ -252,6 +302,10 @@ class SinkDependencies:
     clock: Callable[[], datetime] = field(default=_utc_now)
     standupless_alerts_url: str = ""
     http_transport: httpx.AsyncBaseTransport | None = None
+    dashboard_url: str = ""
+    linear_client_id: str = ""
+    linear_client_secret: Callable[[], SecretStr | None] = field(default=_no_client_secret)
+    sink_secrets: SinkSecretStore | None = None
 
 
 @dataclass(frozen=True, slots=True)

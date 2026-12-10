@@ -29,6 +29,7 @@ from webbpulse.identity.crypto import EnvelopeDecryptionFailed, MasterKeyUnavail
 from webbpulse.logging import configure_logging
 
 from app.domains.alerts.dispatcher import AlertMessage
+from app.domains.alerts.linear_client import linear_client_secret_source
 from app.domains.alerts.records import DELIVERY_KINDS
 from app.domains.alerts.registry import (
     Delivery,
@@ -41,6 +42,7 @@ from app.domains.alerts.registry import (
 )
 from app.domains.alerts.repository import alert_sink_repository
 from app.domains.alerts.sealing import sink_sealer
+from app.domains.alerts.secret_store import SealedSinkSecretStore
 from app.domains.alerts.ses import SesEmailSender
 from app.settings import get_settings
 
@@ -492,14 +494,20 @@ def default_worker() -> AlertWorker:
     """
     settings = get_settings()
     configure_logging(service=f"watchlamp-{settings.environment}-alert-worker", environment=settings.environment)
+    repository = alert_sink_repository(settings)
+    sealer = sink_sealer(settings)
     return AlertWorker(
-        repository=alert_sink_repository(settings),
-        sealer=sink_sealer(settings),
+        repository=repository,
+        sealer=sealer,
         registry=default_registry(),
         dependencies=SinkDependencies(
             email_sender=SesEmailSender(),
             email_from=settings.alert_email_from,
             standupless_alerts_url=settings.standupless_alerts_url,
+            dashboard_url=settings.dashboard_url,
+            linear_client_id=settings.linear_client_id,
+            linear_client_secret=linear_client_secret_source(settings),
+            sink_secrets=SealedSinkSecretStore(repository, sealer),
         ),
         visibility=SqsVisibilityChanger(),
     )
