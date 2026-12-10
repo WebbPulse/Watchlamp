@@ -3,6 +3,7 @@
 A Linear or Standupless token grants write access to a customer's tracker, so it is sealed
 under its own purpose and bound to the org that installed it. Install and refresh seal
 through these envelopes; the delivery path opens with the org from the job, never the row.
+A webhook's URL and signing secret are sealed under a purpose of their own.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
 
 LINEAR_SINK_PURPOSE: Final = "watchlamp-linear-token"
 STANDUPLESS_SINK_PURPOSE: Final = "watchlamp-standupless-token"
+WEBHOOK_SINK_PURPOSE: Final = "watchlamp-webhook-secret"
 LINEAR_SINK: Final = "linear"
 STANDUPLESS_SINK: Final = "standupless"
 
@@ -43,6 +45,18 @@ def standupless_token_envelope(master: SecretStr | MasterKeySource) -> SecretEnv
         The envelope.
     """
     return purpose_envelope(master, STANDUPLESS_SINK_PURPOSE)
+
+
+def webhook_secret_envelope(master: SecretStr | MasterKeySource) -> SecretEnvelope:
+    """Return the envelope for webhook URLs and signing secrets.
+
+    Args:
+        master: The master key, or a source read on every seal and open.
+
+    Returns:
+        The envelope.
+    """
+    return purpose_envelope(master, WEBHOOK_SINK_PURPOSE)
 
 
 def linear_token_context(org_id: str) -> str:

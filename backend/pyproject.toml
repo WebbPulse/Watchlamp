@@ -4,7 +4,7 @@ version = "0"
 requires-python = ">=3.13"
 license = "LicenseRef-PolyForm-Strict-1.0.0"
 dependencies = [
-  "webbpulse[fastapi,dynamodb,otel,aws-otel]>=0.122.0,<1",
+  "webbpulse[fastapi,dynamodb,otel,aws-otel]>=0.126.0,<1",
   "fastapi>=0.165.1",
   "httpcore>=1.0.9",
   "httpx>=0.29.0",
@@ -16,13 +16,13 @@ dependencies = [
 
 [dependency-groups]
 e2e = [
-  "webbpulse[e2e,fastapi,dynamodb]>=0.122.0,<1",
+  "webbpulse[e2e,fastapi,dynamodb]>=0.126.0,<1",
   "httpx>=0.29.0",
   "pytest>=9.2.0",
   "pytest-xdist>=3.8.0",
 ]
 dev = [
-  "webbpulse[testing]>=0.122.0,<1",
+  "webbpulse[testing]>=0.126.0,<1",
   "moto[dynamodb]>=5.2.4",
   "pytest>=9.2.0",
   "pytest-cov>=7.1.0",
@@ -33,7 +33,7 @@ dev = [
   "bandit>=1.9.2",
   "pip-audit>=2.9.0",
   "mypy-boto3-dynamodb>=1.40.0",
-  "boto3-stubs[secretsmanager]>=1.40.0",
+  "boto3-stubs[secretsmanager,sesv2,sqs]>=1.40.0",
 ]
 
 [tool.uv]

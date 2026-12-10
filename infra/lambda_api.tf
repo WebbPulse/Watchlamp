@@ -58,12 +58,33 @@ module "api_lambda" {
     CORS_ALLOW_ORIGINS    = jsonencode(local.frontend_urls)
 
     ENVELOPE_MASTER_SECRET_ID = module.secrets.arns["envelope-master"]
+    ALERT_QUEUE_URLS          = jsonencode(local.alert_queue_urls)
   }
 
   api_role = {
     inline_policies = {
-      api-runtime = local.api_runtime_policy
+      api-runtime    = local.api_runtime_policy
+      alert-producer = local.alert_producer_policy
     }
+  }
+
+  workers = {
+    alert-worker = {
+      handler     = "app.alert_worker.handler"
+      timeout     = local.alert_worker_timeout_seconds
+      memory_size = 512
+      description = "Delivers queued incident alerts to email and webhook sinks"
+      environment_variables = {
+        SERVICE_NAME = "watchlamp-alert-worker"
+      }
+    }
+  }
+
+  worker_role = {
+    inline_policies = {
+      alert-worker = local.alert_worker_policy
+    }
+    secret_arns = [module.secrets.arns["envelope-master"]]
   }
 
   log_retention_days    = 7
