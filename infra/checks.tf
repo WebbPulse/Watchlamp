@@ -316,6 +316,12 @@ resource "aws_iam_role_policy" "github_actions_check_deploy" {
         Resource = flatten([for arn in local.check_deploy_function_arns : [arn, "${arn}:*"]])
       },
       {
+        Sid      = "SmokeInvoke"
+        Effect   = "Allow"
+        Action   = ["lambda:InvokeFunction"]
+        Resource = [aws_lambda_alias.check_worker.arn, aws_lambda_alias.check_confirmer.arn]
+      },
+      {
         Sid      = "StageConfirmerArtifact"
         Effect   = "Allow"
         Action   = ["s3:PutObject", "s3:GetObject", "s3:GetObjectVersion"]
