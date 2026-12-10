@@ -29,6 +29,10 @@ class Settings(BaseServiceSettings):
             is set up.
         standupless_alerts_url: The Standupless alert intake (`POST /v1/alerts`) the
             Standupless sink pages through, empty where none is configured.
+        status_domain: The shared status domain each page is served under as
+            `<slug>.<status_domain>`, empty where none is served.
+        status_hosts_kvs_arn: The CloudFront KeyValueStore the status host router reads,
+            empty to keep host routes in memory.
     """
 
     dynamodb_table_prefix: str = "watchlamp-local"
@@ -39,6 +43,8 @@ class Settings(BaseServiceSettings):
     alert_queue_urls: dict[str, str] = Field(default_factory=dict)
     alert_email_from: str = ""
     standupless_alerts_url: str = ""
+    status_domain: str = ""
+    status_hosts_kvs_arn: str = ""
 
 
 @lru_cache(maxsize=1)

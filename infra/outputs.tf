@@ -97,3 +97,30 @@ output "identity_jwt_authorizer_id" {
   description = "Id of the gateway's JWT authorizer, null while identity_issuer is unset."
   value       = module.api.identity_jwt_authorizer_id
 }
+
+output "status_hosts_kvs_arn" {
+  description = "CloudFront KeyValueStore mapping each status page hostname to its page id, the value of the API's STATUS_HOSTS_KVS_ARN"
+  value       = aws_cloudfront_key_value_store.status_hosts.arn
+}
+
+output "status_page_api_environment" {
+  description = "Environment variables the API needs to keep status page host routes current: STATUS_DOMAIN and STATUS_HOSTS_KVS_ARN"
+  value       = local.status_page_api_environment
+}
+
+output "status_page_aliases" {
+  description = "Alternate domain names the status page distribution serves: the status domain wildcard, then each validated custom domain"
+  value       = local.status_page_aliases
+}
+
+output "status_page_pending_certificate_validation" {
+  description = "DNS records each pending custom domain's tenant must publish before the domain can move to status_page_custom_domains, by hostname"
+  value = {
+    for option in flatten(aws_acm_certificate.status_pages_pending[*].domain_validation_options) :
+    option.domain_name => {
+      name  = option.resource_record_name
+      type  = option.resource_record_type
+      value = option.resource_record_value
+    }
+  }
+}

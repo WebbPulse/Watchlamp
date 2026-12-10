@@ -39,5 +39,13 @@ module "status_page" {
     }
   }
 
-  create_dns_records = false
+  aliases                  = local.status_page_aliases
+  acm_certificate_arn      = one(aws_acm_certificate_validation.status_pages[*].certificate_arn)
+  spa_fallback_error_codes = []
+
+  viewer_request_function_arn = aws_cloudfront_function.status_host_router.arn
+
+  create_dns_records = local.status_page_domain_enabled
+  zone_id            = local.status_page_zone_id
+  dns_records        = local.status_page_domain_enabled ? { wildcard = local.status_page_wildcard } : {}
 }

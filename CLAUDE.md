@@ -76,6 +76,17 @@ Regenerate `.terraform.lock.hcl` after a provider change with
   checks
 - **Status page** (`frontend/status-page`): the public status page. Today a
   shell rendering `[data-testid=page-status]`
+- **Status page hosting** (`infra/status_pages.tf`): one distribution serves
+  every page. The `status-host-router` CloudFront Function looks the Host up in
+  the `watchlamp-<env>-status-hosts` KeyValueStore and rewrites `/status.json`
+  to `/pages/<page_id>/status.json`; unknown hosts and direct `/pages/` requests
+  are 404. The API writes the routes (`app/domains/statuspages/hosts.py`) after
+  every page write, from `STATUS_DOMAIN` and `STATUS_HOSTS_KVS_ARN`. Pages are
+  served at `<slug>.<status_page_domain>` (production only until staging has a
+  zone) and at custom domains, which are alternate domain names on one free ACM
+  certificate: a domain sits in `status_page_pending_custom_domains` until the
+  tenant publishes the CNAME from `status_page_pending_certificate_validation`,
+  then moves to `status_page_custom_domains`
 - Both build with `VITE_API_BASE_URL` from the Environment's `API_BASE_URL`
 
 ### Backend
