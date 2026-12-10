@@ -41,7 +41,7 @@ package = false
 
 [[tool.uv.index]]
 name = "codeartifact"
-url = "https://webbpulse-432410731887.d.codeartifact.us-west-2.amazonaws.com/pypi/python/simple/"
+url = "https://aws@webbpulse-432410731887.d.codeartifact.us-west-2.amazonaws.com/pypi/python/simple/"
 explicit = true
 
 [tool.uv.sources]
