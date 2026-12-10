@@ -25,6 +25,31 @@ module "api" {
     "GET /v1/monitors/{monitor_id}"    = local.tenant_route
     "PATCH /v1/monitors/{monitor_id}"  = local.tenant_route
     "DELETE /v1/monitors/{monitor_id}" = local.tenant_route
+
+    "GET /v1/incidents"                          = local.tenant_route
+    "POST /v1/incidents"                         = local.tenant_route
+    "GET /v1/incidents/{incident_id}"            = local.tenant_route
+    "GET /v1/incidents/{incident_id}/updates"    = local.tenant_route
+    "POST /v1/incidents/{incident_id}/updates"   = local.tenant_route
+    "GET /v1/incidents/{incident_id}/deliveries" = local.tenant_route
+
+    "GET /v1/maintenance"                     = local.tenant_route
+    "POST /v1/maintenance"                    = local.tenant_route
+    "GET /v1/maintenance/{maintenance_id}"    = local.tenant_route
+    "PATCH /v1/maintenance/{maintenance_id}"  = local.tenant_route
+    "DELETE /v1/maintenance/{maintenance_id}" = local.tenant_route
+
+    "GET /v1/status-pages"              = local.tenant_route
+    "POST /v1/status-pages"             = local.tenant_route
+    "GET /v1/status-pages/{page_id}"    = local.tenant_route
+    "PATCH /v1/status-pages/{page_id}"  = local.tenant_route
+    "DELETE /v1/status-pages/{page_id}" = local.tenant_route
+
+    "GET /v1/alert-sinks"              = local.tenant_route
+    "POST /v1/alert-sinks"             = local.tenant_route
+    "GET /v1/alert-sinks/{sink_id}"    = local.tenant_route
+    "PATCH /v1/alert-sinks/{sink_id}"  = local.tenant_route
+    "DELETE /v1/alert-sinks/{sink_id}" = local.tenant_route
   }
 
   identity_jwt = var.identity_issuer == null ? null : {
