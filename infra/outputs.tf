@@ -124,3 +124,23 @@ output "status_page_pending_certificate_validation" {
     }
   }
 }
+
+output "stripe_price_lookup_keys" {
+  description = "Lookup keys of Watchlamp's Stripe prices, by price key, for the API to resolve with find_price_id, or null while stripe_billing_enabled is false."
+  value       = one(module.stripe_billing[*].price_lookup_keys)
+}
+
+output "stripe_meter_event_names" {
+  description = "Event names the API sends Stripe meter events under, by meter key, or null while stripe_billing_enabled is false."
+  value       = one(module.stripe_billing[*].meter_event_names)
+}
+
+output "stripe_webhook_secret_parameter_name" {
+  description = "SSM SecureString the Stripe webhook signing secret is written to, or null while stripe_billing_enabled is false."
+  value       = one(module.stripe_billing[*].webhook_secret_parameter_name)
+}
+
+output "stripe_portal_configuration_id" {
+  description = "Customer portal configuration the API passes when it creates portal sessions, or null while stripe_billing_enabled is false."
+  value       = one(module.stripe_billing[*].portal_configuration_id)
+}
