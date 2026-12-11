@@ -30,6 +30,7 @@ variable "aws_account_id" {
   }
 }
 
+# tflint-ignore: terraform_unused_declarations
 variable "staging_profile" {
   description = "How much of the stack this environment provisions. 'none' switches the environment off."
   type        = string
@@ -61,13 +62,6 @@ variable "domain_name" {
   description = "Registered apex domain. Production owns its hosted zone; staging will serve staging.<domain_name> from a delegated child zone."
   type        = string
   default     = "watchlamp.dev"
-}
-
-variable "parent_route53_zone_id" {
-  description = "Hosted zone id of <domain_name> in the production account. Staging will write the NS delegation for staging.<domain_name> into it. Pushed to the staging workspace by WebbPulse-Platform (PLAT-294); unused until the delegation lands."
-  type        = string
-  default     = null
-  nullable    = true
 }
 
 variable "identity_issuer" {
