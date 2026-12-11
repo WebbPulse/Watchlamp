@@ -162,7 +162,10 @@ Follows the global delivery pipeline. Repo-specific facts:
   or CodeArtifact (backend, both frontends, e2e local) and `all-checks-passed`
   counts the skips as success.
 - `e2e.yml` runs on completion of either deploy through `workflow_run`, so the
-  workflows keep the names `Deploy Backend` and `Deploy Frontend`.
+  workflows keep the names `Deploy Backend` and `Deploy Frontend`. A
+  `workflow_run` job runs on `main`, which the `staging` environment refuses
+  (PLAT-291), so for staging deploys it re-dispatches itself on `staging` with
+  the deployed `sha`, and that run publishes `e2e (staging)`.
 
 ### Environment variables (`staging`, `production`)
 
