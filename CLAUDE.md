@@ -99,7 +99,11 @@ Regenerate `.terraform.lock.hcl` after a provider change with
   which runs `app.lambda_api`. Domains register in `app/wiring.py`
   (`webbpulse.composition`); `status` is the only one so far
 - **Routes**: `GET /`, `GET /health` (describes the main table, 503 on
-  failure) and the `/v1/monitors` CRUD. API Gateway uses explicit route keys
+  failure) and the `/v1/monitors` CRUD. `GET /ping` (out of the schema, no
+  dependency call) is the Lambda Web Adapter readiness probe. The deployed app
+  (`app.lambda_api`) builds each domain on its first request
+  (`app/lazy_domains.py`), routed by `app/route_manifest.py`; after a route
+  change run `REGENERATE_ROUTE_MANIFEST=1 uv run pytest tests/test_lazy_domains.py -o addopts=`. API Gateway uses explicit route keys
   and no `$default`; tenant routes set `require_identity_jwt`. Other `/v1`
   domains are served by the app but not yet routed at the gateway
 - **Auth**: the native JWT authorizer (`identity_jwt` on `module "api"`) turns

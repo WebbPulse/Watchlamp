@@ -13,8 +13,8 @@ from app.domains.alerts.email_confirmations import (
     email_recipient_repository,
 )
 from app.domains.alerts.router import get_mailer
-from app.lambda_api import build
 from app.settings import get_settings, reset_settings_cache
+from app.wiring import build_app
 from tests.domains.alerts.fakes import FakeEmailSender, FakeSendCap
 from tests.domains.monitors.conftest import MASTER_KEY, ORG_A, auth_headers
 
@@ -187,6 +187,6 @@ def test_a_bad_link_confirms_nothing(api: TestClient, recipients: EmailRecipient
 @pytest.mark.parametrize("method", ["get", "post"])
 def test_the_link_pages_declare_the_invalid_link_answer(method: str) -> None:
     """Both link pages declare the 400 they answer for a bad link, so clients and the e2e suite expect it."""
-    operation = build().openapi()["paths"][f"{CONFIRMATION_PATH}/{{token}}"][method]
+    operation = build_app().openapi()["paths"][f"{CONFIRMATION_PATH}/{{token}}"][method]
 
     assert "400" in operation["responses"]
