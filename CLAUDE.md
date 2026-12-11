@@ -133,7 +133,7 @@ Follows the global delivery pipeline. Repo-specific facts:
   artifact buckets. The `aws.use1` provider alias reaches `us-east-1` for the
   future cross-region confirmer and for any CloudFront ACM certificate.
 - State lives on the WebbPulse Terraform control plane, workspaces
-  `Watchlamp-staging` and `Watchlamp-production`, working directory `infra/`,
+  `Watchlamp-staging` and `Watchlamp`, working directory `infra/`,
   declared in WebbPulse-Platform. There is no `cloud` or `backend` block: the
   workspaces are VCS-driven. Each workspace passes `env/<environment>.tfvars`
   (environment, account, region, domain); the plan fails if the run role
