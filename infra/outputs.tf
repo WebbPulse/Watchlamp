@@ -169,3 +169,23 @@ output "stripe_portal_configuration_id" {
   description = "Customer portal configuration the API passes when it creates portal sessions, or null while stripe_billing_enabled is false."
   value       = one(module.stripe_billing[*].portal_configuration_id)
 }
+
+output "staging_access_gate_hosted_ui" {
+  description = "Cognito hosted UI base URL of the staging access gate (null when the gate is off)"
+  value       = one(module.staging_access_gate[*].hosted_ui_domain)
+}
+
+output "staging_access_gate_user_pool_id" {
+  description = "Cognito user pool id of the staging access gate (null when the gate is off)"
+  value       = one(module.staging_access_gate[*].user_pool_id)
+}
+
+output "staging_access_gate_ssm_parameter_name" {
+  description = "SSM SecureString holding the x-origin-verify value (null when the gate is off). Value for E2E_GATE_SSM_PARAMETER on the staging GitHub Environment; the suite reads it with decryption and never prints it."
+  value       = one(module.staging_access_gate[*].origin_verify_ssm_parameter_name)
+}
+
+output "e2e_identity_route_keys" {
+  description = "JSON array of the METHOD /path route keys the staging access gate requires an identity access token on (null when the gate is off). Value for E2E_IDENTITY_ROUTE_KEYS on the staging GitHub Environment, which Platform publishes; an empty array means the gate enforces no route."
+  value       = length(module.staging_access_gate) == 0 ? null : jsonencode(module.staging_access_gate[0].identity_jwt_route_keys)
+}

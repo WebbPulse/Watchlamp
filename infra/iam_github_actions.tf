@@ -97,7 +97,7 @@ module "github_actions_role" {
       actions   = ["lambda:InvokeFunction"]
       resources = [module.api_lambda.alias_arn]
     },
-  ], local.github_actions_codeartifact_statements, local.github_actions_e2e_statements, local.github_actions_lambda_artifact_statements)
+  ], local.github_actions_codeartifact_statements, local.github_actions_e2e_statements, local.github_actions_lambda_artifact_statements, flatten(module.staging_access_gate[*].ci_reader_policy_statements))
 
   spa_deploy = {
     bucket_arns       = [module.dashboard.bucket_arn, module.status_page.bucket_arn]
