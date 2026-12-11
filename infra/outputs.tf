@@ -99,8 +99,8 @@ output "identity_signing_key_arns" {
 }
 
 output "identity_table_names" {
-  description = "Physical names of the identity tables, keyed by logical name. The users table is in dynamodb_table_names alongside the main table."
-  value       = module.identity.table_names
+  description = "Physical names of the identity tables, keyed by logical name, the users table included."
+  value       = merge(module.identity.table_names, module.identity_users.table_names)
 }
 
 output "identity_jwt_route_keys" {

@@ -32,3 +32,53 @@ module "identity" {
 
   name_tag = true
 }
+
+module "identity_users" {
+  source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/dynamodb-tables"
+  version = "2.65.0"
+
+  name_prefix = local.prefix
+
+  tables = {
+    users = {
+      attributes = [
+        { name = "id", type = "S" },
+        { name = "email_lower", type = "S" },
+      ]
+      hash_key = "id"
+      global_secondary_indexes = [
+        { name = "email_lower-index", hash_key = "email_lower" },
+      ]
+    }
+  }
+
+  point_in_time_recovery = true
+  deletion_protection    = var.environment == "production"
+}
+
+resource "aws_iam_role_policy" "api_identity_users" {
+  name = "identity-users"
+  role = module.api_lambda.role_name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "IdentityUsers"
+        Effect = "Allow"
+        Action = [
+          "dynamodb:ConditionCheckItem",
+          "dynamodb:DeleteItem",
+          "dynamodb:DescribeTable",
+          "dynamodb:GetItem",
+          "dynamodb:PutItem",
+          "dynamodb:Query",
+          "dynamodb:UpdateItem",
+        ]
+        Resource = concat(
+          module.identity_users.table_arns_list,
+          [for arn in module.identity_users.table_arns_list : "${arn}/index/*"],
+        )
+      },
+    ]
+  })
+}
