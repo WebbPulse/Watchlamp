@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 from app.lambda_api import API, build
+from app.lazy_domains import DomainLoader
 
 
 def test_entrypoint_builds_every_route() -> None:
     """The deployed build carries every domain's routes, alert sinks, status pages and identity included."""
-    paths = set(build().openapi()["paths"])
+    app = build()
+    loader = app.state.domain_loader
+    assert isinstance(loader, DomainLoader)
+    loader.load_all()
+    paths = set(app.openapi()["paths"])
 
     assert paths == {
         "/",

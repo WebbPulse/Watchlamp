@@ -52,6 +52,8 @@ module "api_lambda" {
   memory_size = 1024
   timeout     = 15
 
+  web_adapter_readiness_check_path = "/ping"
+
   environment_variables = merge(local.status_page_api_environment, local.identity_api_environment, {
     ENVIRONMENT           = var.environment
     SERVICE_NAME          = "watchlamp-api"

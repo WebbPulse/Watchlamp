@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 SERVICE_NAME_TEMPLATE: Final = "watchlamp-{domain}"
 """Service name pattern, matching the `SERVICE_NAME` Terraform sets on the function."""
 
+READINESS_PATH: Final = "/ping"
+"""The Lambda Web Adapter's readiness probe, answered by the shell with no domain or AWS call."""
+
 
 def _status_routers() -> Sequence[APIRouter]:
     """Import and return the status domain's routers.
@@ -141,6 +144,30 @@ DOMAINS: Final = composition.DomainRegistry(
 )
 
 
+def _ping() -> dict[str, str]:
+    """Answer the readiness probe without touching a domain or a dependency.
+
+    Returns:
+        A fixed body naming the process as up.
+    """
+    return {"status": "ok"}
+
+
+def _add_readiness_route(app: FastAPI, domains: Sequence[composition.Domain]) -> None:
+    """Add the readiness probe the Lambda Web Adapter polls until init completes.
+
+    `/health` describes the main table, so probing it would hold every cold start on a
+    DynamoDB client and a network round trip. The probe is kept out of the OpenAPI
+    document because the gateway does not route it.
+
+    Args:
+        app: The application being built.
+        domains: The domains it serves, unused.
+    """
+    _ = domains
+    app.add_api_route(READINESS_PATH, _ping, methods=["GET"], include_in_schema=False)
+
+
 def _add_routing_middleware(app: FastAPI, domains: Sequence[composition.Domain]) -> None:
     """Add trailing slash handling, the outermost middleware, once every router is in.
 
@@ -175,7 +202,7 @@ def build_app(
         settings=resolved,
         title=title,
         service_name="watchlamp-api",
-        after_routers=[_add_routing_middleware],
+        after_routers=[_add_readiness_route, _add_routing_middleware],
         instrument=True,
         version=VERSION,
         redirect_slashes=False,
