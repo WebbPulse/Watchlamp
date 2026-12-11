@@ -70,7 +70,7 @@ jobs:
       aws-region: us-west-2
     secrets:
       role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
-      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
+      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER }}
 
   dashboard:
     name: Dashboard
@@ -97,7 +97,7 @@ jobs:
       aws-region: us-west-2
     secrets:
       role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
-      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
+      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER }}
 
   status-page:
     name: Status page
@@ -124,7 +124,7 @@ jobs:
       aws-region: us-west-2
     secrets:
       role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
-      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
+      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER }}
 
   infra:
     name: Terraform format
@@ -213,7 +213,7 @@ jobs:
       fail-on-suite-failure: true
     secrets:
       role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
-      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER || '432410731887' }}
+      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER }}
 
   workflow-lint:
     name: Workflow lint
@@ -229,7 +229,7 @@ jobs:
 
   standards:
     name: Standards
-    uses: WebbPulse/.github/.github/workflows/standards.yml@f1abd15f83d8ebc0137a58f0c103283cd3ceb67c # v3.51.0
+    uses: WebbPulse/.github/.github/workflows/standards.yml@v3
     permissions:
       contents: read
 
@@ -241,7 +241,7 @@ jobs:
     if: always()
     steps:
       - name: Fail unless every upstream job passed, and every job whose area changed ran
-        uses: WebbPulse/.github/actions/all-needs-passed@f1abd15f83d8ebc0137a58f0c103283cd3ceb67c # v3.51.0
+        uses: WebbPulse/.github/actions/all-needs-passed@v3
         with:
           needs-json: ${{ toJSON(needs) }}
           required-when-changed: |
