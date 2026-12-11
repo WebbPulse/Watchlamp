@@ -13,6 +13,16 @@ output "api_url" {
   value       = module.api.api_url
 }
 
+output "api_id" {
+  description = "ID of the HTTP API, read by the deployed e2e suite as E2E_API_ID"
+  value       = module.api.api_id
+}
+
+output "api_access_log_group" {
+  description = "Name of the HTTP API access log group, read by the deployed e2e suite as E2E_ACCESS_LOG_GROUP"
+  value       = module.api.access_log_group_name
+}
+
 output "api_function_name" {
   description = "Name of the API Lambda function, used by the deploy workflow to publish code"
   value       = module.api_lambda.function_name
