@@ -16,93 +16,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  resolve-env:
-    name: Resolve deploy environment
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
-    outputs:
-      environment: ${{ steps.pick.outputs.environment }}
-      enabled: ${{ steps.pick.outputs.enabled }}
-      dashboard-s3-bucket: ${{ vars.DASHBOARD_S3_BUCKET }}
-      dashboard-cloudfront-distribution-id: ${{ vars.DASHBOARD_CLOUDFRONT_DISTRIBUTION_ID }}
-      status-page-s3-bucket: ${{ vars.STATUS_PAGE_S3_BUCKET }}
-      status-page-cloudfront-distribution-id: ${{ vars.STATUS_PAGE_CLOUDFRONT_DISTRIBUTION_ID }}
-      role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-      build-env-json: ${{ steps.pick.outputs.build-env-json }}
-    steps:
-      - name: Republish environment values as job outputs
-        id: pick
-        env:
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
-          REF_NAME: ${{ github.ref_name }}
-          STAGING_ENABLED: ${{ vars.STAGING_DEPLOY_ENABLED }}
-        run: |
-          set -euo pipefail
-          ENABLED=true
-          if [ "$REF_NAME" = "main" ]; then
-            echo "environment=production" >> "$GITHUB_OUTPUT"
-          else
-            echo "environment=staging" >> "$GITHUB_OUTPUT"
-            if [ "$STAGING_ENABLED" != "true" ]; then
-              echo "vars.STAGING_DEPLOY_ENABLED is not 'true', so this non production branch deploys no frontend."
-              ENABLED=false
-            fi
-          fi
-          echo "enabled=$ENABLED" >> "$GITHUB_OUTPUT"
-
-          if [ -n "$API_BASE_URL" ]; then
-            BUILD_ENV=$(API_BASE_URL="$API_BASE_URL" python3 -c \
-              'import json, os; print(json.dumps({"VITE_API_BASE_URL": os.environ["API_BASE_URL"]}))')
-          else
-            BUILD_ENV='{}'
-          fi
-          echo "build-env-json=$BUILD_ENV" >> "$GITHUB_OUTPUT"
-
   dashboard:
     name: Build and publish the dashboard
-    needs: resolve-env
-    if: needs.resolve-env.outputs.enabled == 'true'
     uses: WebbPulse/.github/.github/workflows/spa-deploy.yml@v3
     permissions:
       id-token: write
       contents: read
     with:
-      environment: ${{ needs.resolve-env.outputs.environment }}
       node-version: "22"
       working-directory: frontend/dashboard
       install-command: npm ci
       cache-dependency-path: frontend/dashboard/package-lock.json
-      build-env-json: ${{ needs.resolve-env.outputs.build-env-json }}
-      s3-bucket: ${{ needs.resolve-env.outputs.dashboard-s3-bucket }}
-      cloudfront-distribution-id: ${{ needs.resolve-env.outputs.dashboard-cloudfront-distribution-id }}
+      build-env-from-vars: '{"VITE_API_BASE_URL": "API_BASE_URL"}'
+      bucket-variable: DASHBOARD_S3_BUCKET
+      distribution-variable: DASHBOARD_CLOUDFRONT_DISTRIBUTION_ID
+      staging-enabled-variable: STAGING_DEPLOY_ENABLED
       invalidate-cloudfront: false
       aws-region: us-west-2
       codeartifact-domain: webbpulse
       codeartifact-repository: npm
       codeartifact-namespace: "@webbpulse"
       concurrency-group: dashboard-deploy-${{ github.ref_name }}
-    secrets:
-      role-to-assume: ${{ needs.resolve-env.outputs.role-to-assume }}
-      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER }}
 
   status-page:
     name: Build and publish the status page
-    needs: resolve-env
-    if: needs.resolve-env.outputs.enabled == 'true'
     uses: WebbPulse/.github/.github/workflows/spa-deploy.yml@v3
     permissions:
       id-token: write
       contents: read
     with:
-      environment: ${{ needs.resolve-env.outputs.environment }}
       node-version: "22"
       working-directory: frontend/status-page
       install-command: npm ci
       cache-dependency-path: frontend/status-page/package-lock.json
-      build-env-json: ${{ needs.resolve-env.outputs.build-env-json }}
-      s3-bucket: ${{ needs.resolve-env.outputs.status-page-s3-bucket }}
-      cloudfront-distribution-id: ${{ needs.resolve-env.outputs.status-page-cloudfront-distribution-id }}
+      build-env-from-vars: '{"VITE_API_BASE_URL": "API_BASE_URL"}'
+      bucket-variable: STATUS_PAGE_S3_BUCKET
+      distribution-variable: STATUS_PAGE_CLOUDFRONT_DISTRIBUTION_ID
+      staging-enabled-variable: STAGING_DEPLOY_ENABLED
       delete-exclude: pages/*
       invalidate-cloudfront: false
       aws-region: us-west-2
@@ -110,6 +60,3 @@ jobs:
       codeartifact-repository: npm
       codeartifact-namespace: "@webbpulse"
       concurrency-group: status-page-deploy-${{ github.ref_name }}
-    secrets:
-      role-to-assume: ${{ needs.resolve-env.outputs.role-to-assume }}
-      codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER }}
