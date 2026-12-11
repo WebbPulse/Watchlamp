@@ -94,7 +94,7 @@ jobs:
       - name: Publish the zip and move the live aliases
         env:
           FUNCTION_PREFIX: watchlamp-${{ needs.zip-gate.outputs.environment }}
-          PRIMARY_FUNCTION_KEYS: api alert-worker check-worker
+          PRIMARY_FUNCTION_KEYS: api alert-worker check-worker status-renderer
           CONFIRMER_FUNCTION_KEY: check-confirmer
           PRIMARY_REGION: us-west-2
           CONFIRMER_REGION: us-east-1

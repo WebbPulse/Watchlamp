@@ -34,6 +34,8 @@ from app.domains.incidents.records import IncidentUpdate
 from app.domains.incidents.repository import IncidentConflictError, IncidentRepository
 from app.domains.maintenance.models import MaintenanceWindow
 from app.domains.maintenance.repository import maintenance_repository
+from app.domains.statuspages.rollups import RollupRepository
+from app.domains.statuspages.uptime import DailyRollup
 from app.settings import Settings, get_settings
 from tests.domains.alerts.fakes import make_sink
 from tests.domains.checks.fakes import FakeResolver
@@ -732,3 +734,94 @@ async def test_the_wired_engine_alerts_nobody_while_maintenance_covers_the_monit
     [trigger] = queued(sqs, webhook_queue)
     assert trigger.kind == "trigger"
     assert trigger.event.occurred_at == at(0)
+
+
+@pytest.fixture
+def rollups(table: Table) -> RollupRepository:
+    """Return the rollup repository over the mocked table.
+
+    Args:
+        table: The created single table.
+
+    Returns:
+        The repository.
+    """
+    _ = table
+    settings = get_settings()
+    return RollupRepository(prefix=settings.dynamodb_table_prefix, endpoint_url=settings.dynamodb_endpoint_url)
+
+
+def counted(rollups: RollupRepository) -> list[DailyRollup]:
+    """Return the monitor's rollups for the test day.
+
+    Args:
+        rollups: The rollup repository.
+
+    Returns:
+        The rollups stored for the day of `T0`.
+    """
+    return rollups.history(ORG, MONITOR, T0.date(), days=1)
+
+
+async def test_every_primary_check_is_counted_on_the_daily_rollup(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher, rollups: RollupRepository
+) -> None:
+    """Healthy checks write no state, yet each one is counted, and confirmed failures count as failures."""
+    engine = IncidentEngine(repository, Windows(), ScriptedConfirmer(), dispatcher, rollups)
+
+    await feed(engine, ["up", "up", "degraded", "down", "down"])
+
+    assert counted(rollups) == [DailyRollup(day=T0.date(), checks=5, failures=2)]
+
+
+async def test_a_failure_the_second_region_contradicts_counts_as_a_pass(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher, rollups: RollupRepository
+) -> None:
+    """A primary failure the confirmer sees passing is counted once, and not as a failure."""
+    engine = IncidentEngine(repository, Windows(), ScriptedConfirmer("up"), dispatcher, rollups)
+
+    await feed(engine, ["down", "down"])
+
+    assert counted(rollups) == [DailyRollup(day=T0.date(), checks=2, failures=0)]
+
+
+async def test_checks_inside_maintenance_are_not_counted(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher, rollups: RollupRepository
+) -> None:
+    """A window keeps its checks out of the uptime figures."""
+    engine = IncidentEngine(repository, Windows([window(0, 3)]), ScriptedConfirmer(), dispatcher, rollups)
+
+    await feed(engine, ["down", "down", "down", "up"])
+
+    assert counted(rollups) == [DailyRollup(day=T0.date(), checks=1, failures=0)]
+
+
+class BrokenRollups:
+    """A rollup store whose every write fails."""
+
+    def record(self, org_id: str, monitor_id: str, checked_at: datetime, *, failed: bool) -> None:
+        """Fail to count a check.
+
+        Args:
+            org_id: The monitor's org.
+            monitor_id: The monitor.
+            checked_at: When the check ran.
+            failed: Whether it counts as a failure.
+
+        Raises:
+            RuntimeError: Always.
+        """
+        del org_id, monitor_id, checked_at, failed
+        msg = "throttled"
+        raise RuntimeError(msg)
+
+
+async def test_a_lost_count_never_stops_the_incident(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher
+) -> None:
+    """A rollup write that fails is logged, and the outage still opens its incident."""
+    engine = IncidentEngine(repository, Windows(), ScriptedConfirmer(), dispatcher, BrokenRollups())
+
+    await feed(engine, failures(2))
+
+    assert len(opened(dispatcher)) == 1

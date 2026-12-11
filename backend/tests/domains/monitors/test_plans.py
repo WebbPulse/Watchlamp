@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import pytest
 
-from app.domains.monitors.plans import PLAN_LIMITS, Plan, PlanLimitExceededError, check_interval, parse_plan
+from app.domains.monitors.plans import (
+    PLAN_LIMITS,
+    Plan,
+    PlanLimitExceededError,
+    allows_custom_domain,
+    check_custom_domain,
+    check_interval,
+    parse_plan,
+)
 
 
 def test_limits_follow_the_pricing_decision() -> None:
@@ -37,3 +45,23 @@ def test_interval_gate(plan: Plan, allowed: int, refused: int) -> None:
 def test_thirty_seconds_is_paid(plan: Plan) -> None:
     """Thirty-second checks are open to the Team and Business tiers."""
     check_interval(plan, 30)
+
+
+def test_free_is_refused_a_custom_domain() -> None:
+    """Free cannot attach a domain."""
+    assert not allows_custom_domain("free")
+    with pytest.raises(PlanLimitExceededError, match="free"):
+        check_custom_domain("free", "status.acme.com")
+
+
+@pytest.mark.parametrize("plan", ["starter", "team", "business"])
+def test_paid_plans_may_attach_a_custom_domain(plan: Plan) -> None:
+    """Every paid plan may attach a domain."""
+    assert allows_custom_domain(plan)
+    check_custom_domain(plan, "status.acme.com")
+
+
+@pytest.mark.parametrize("plan", ["free", "starter", "team", "business"])
+def test_no_domain_is_always_allowed(plan: Plan) -> None:
+    """Having no domain, or removing one, passes on every plan."""
+    check_custom_domain(plan, None)

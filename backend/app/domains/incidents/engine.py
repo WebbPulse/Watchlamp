@@ -13,12 +13,15 @@ request goes to the injected `Confirmer`; a confirmer that answers at once has i
 applied as the confirmation, and one that answers later hands it to `observe` with
 `is_confirmation=True`.
 
-A steady-state result that changes nothing but the observation stamps is not written, so a
-healthy monitor costs no write per check.
+A steady-state result that changes nothing but the observation stamps is not written to the
+monitor's state. Each primary-region result outside maintenance is instead counted on the
+monitor's daily rollup, a single counter update, as a failure only when it failed and no
+second-region confirmation contradicted it.
 """
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -45,6 +48,7 @@ from app.domains.incidents.repository import (
 from app.domains.incidents.state_machine import transition
 from app.domains.maintenance.repository import maintenance_repository
 from app.domains.maintenance.suppression import stamp_maintenance
+from app.domains.statuspages.rollups import rollup_repository
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -54,6 +58,8 @@ if TYPE_CHECKING:
     from app.domains.checks.models import CheckConfig, CheckResult
     from app.domains.maintenance.models import MaintenanceWindow
     from app.settings import Settings
+
+logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS: Final = 3
 MAX_TITLE_LENGTH: Final = 200
@@ -91,6 +97,21 @@ class MaintenanceWindows(Protocol):
 
         Returns:
             The windows.
+        """
+        ...
+
+
+class RollupRecorder(Protocol):
+    """Counts each check on its monitor's daily rollup."""
+
+    def record(self, org_id: str, monitor_id: str, checked_at: datetime, *, failed: bool) -> None:
+        """Count one check.
+
+        Args:
+            org_id: The monitor's org.
+            monitor_id: The monitor.
+            checked_at: When the check ran.
+            failed: Whether it counts as a failure.
         """
         ...
 
@@ -288,19 +309,22 @@ class IncidentEngine:
         windows: MaintenanceWindows,
         confirmer: Confirmer,
         dispatcher: IncidentDispatcher | None = None,
+        rollups: RollupRecorder | None = None,
     ) -> None:
-        """Bind the engine to its storage, windows, confirmer and dispatcher.
+        """Bind the engine to its storage, windows, confirmer, dispatcher and rollups.
 
         Args:
             repository: Where incidents and monitor states are stored.
             windows: The orgs' maintenance windows.
             confirmer: Re-runs failing checks from a second region.
             dispatcher: Where openings and resolutions go; the no-op dispatcher when None.
+            rollups: Where each primary check is counted; nothing is counted when None.
         """
         self._repository = repository
         self._windows = windows
         self._confirmer = confirmer
         self._dispatcher: IncidentDispatcher = dispatcher if dispatcher is not None else NoopDispatcher()
+        self._rollups = rollups
 
     async def run_shard(self, prober: ShardRunner, targets: Sequence[MonitoredCheck]) -> list[TransitionResult]:
         """Run one shard of checks and apply each result.
@@ -366,12 +390,33 @@ class IncidentEngine:
         applied, dispatches = self._commit(target, observation)
         for change in dispatches:
             self._dispatcher.dispatch(change)
+        failed = result.outcome == "down"
         for effect in applied.effects:
             if isinstance(effect, RequestConfirmation):
                 confirmation = await self._confirmer.confirm(target, effect)
                 if confirmation is not None:
                     await self._apply(target, confirmation, windows, is_confirmation=True)
+                    failed = failed and confirmation.outcome == "down"
+        if not is_confirmation and not observation.in_maintenance:
+            self._count(target, result, failed=failed)
         return applied
+
+    def _count(self, target: MonitoredCheck, result: CheckResult, *, failed: bool) -> None:
+        """Count a primary check on its monitor's rollup, logging rather than raising a failure.
+
+        A lost count only dents one day's uptime, so it never stops the rest of the shard.
+
+        Args:
+            target: The monitor.
+            result: The primary result.
+            failed: Whether it counts as a failure.
+        """
+        if self._rollups is None:
+            return
+        try:
+            self._rollups.record(target.org_id, target.monitor_id, result.checked_at, failed=failed)
+        except Exception:
+            logger.exception("cannot count a check on the rollup of monitor %s", target.monitor_id)
 
     def _commit(
         self, target: MonitoredCheck, observation: Observation
@@ -442,7 +487,7 @@ class IncidentEngine:
 
 
 def incident_engine(settings: Settings, confirmer: Confirmer) -> IncidentEngine:
-    """Return the engine a check pipeline runs, wired to the stored state and the alert sinks.
+    """Return the engine a check pipeline runs, wired to the stored state, sinks and rollups.
 
     Openings and resolutions go to `alert_dispatcher`, the same dispatcher manual incidents
     use, so each one is enqueued once per enabled sink. Maintenance holds an opening back
@@ -454,12 +499,13 @@ def incident_engine(settings: Settings, confirmer: Confirmer) -> IncidentEngine:
         confirmer: Re-runs failing checks from a second region.
 
     Returns:
-        The engine over the single table, the org's maintenance windows and the alert
-        dispatcher.
+        The engine over the single table, the org's maintenance windows, the alert
+        dispatcher and the daily rollups.
     """
     return IncidentEngine(
         incident_repository(settings),
         maintenance_repository(settings),
         confirmer,
         alert_dispatcher(settings),
+        rollup_repository(settings),
     )

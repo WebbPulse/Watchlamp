@@ -5,6 +5,10 @@ page is served at: `SLUG#<slug>` for its label under the shared status domain an
 `HOST#<hostname>` for its custom domain. A claim is written in the same transaction as the
 page under a not-exists condition, so no two pages, in any org, can hold the same slug or
 domain, and each claim answers which page a host serves with a single read.
+
+Every page is also listed in the directory partition, `STATUSPAGES` / `<org>#<page>`, written
+and removed in the same transactions, so the nightly re-render reads every page across every
+org with one query instead of a table scan.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ PAGE_PREFIX: Final = "PAGE#"
 SLUG_PREFIX: Final = "SLUG#"
 HOST_PREFIX: Final = "HOST#"
 CLAIM_SK: Final = "CLAIM"
+DIRECTORY_PK: Final = "STATUSPAGES"
 COMPONENTS_ATTRIBUTE: Final = "components_json"
 THEME_ATTRIBUTE: Final = "theme_json"
 INTEGER_ATTRIBUTES: Final = ("version",)
@@ -108,6 +113,19 @@ def host_key(hostname: str) -> dict[str, str]:
         The `PK` and `SK` pair.
     """
     return {"PK": f"{HOST_PREFIX}{hostname}", "SK": CLAIM_SK}
+
+
+def directory_key(org_id: str, page_id: str) -> dict[str, str]:
+    """Return the key of a page's entry in the directory of every page.
+
+    Args:
+        org_id: The org that owns it.
+        page_id: The page.
+
+    Returns:
+        The `PK` and `SK` pair.
+    """
+    return {"PK": DIRECTORY_PK, "SK": f"{org_id}#{page_id}"}
 
 
 def _to_item(page: StatusPage) -> dict[str, Any]:
@@ -199,6 +217,29 @@ class StatusPageRepository(Repository):
         )
         return [_from_item(item) for item in result.items], result.last_evaluated_key
 
+    def all_for(self, org_id: str) -> list[StatusPage]:
+        """Read every one of the org's status pages, oldest first.
+
+        Args:
+            org_id: The org.
+
+        Returns:
+            The pages.
+        """
+        items = self.iter_query(Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(PAGE_PREFIX))
+        return [_from_item(item) for item in items]
+
+    def directory(self) -> list[HostClaim]:
+        """List every page in every org.
+
+        Returns:
+            Each page's org and id.
+        """
+        return [
+            HostClaim(org_id=str(item["org_id"]), page_id=str(item["page_id"]))
+            for item in self.iter_query(Key("PK").eq(DIRECTORY_PK))
+        ]
+
     def claim_for_slug(self, slug: str) -> HostClaim | None:
         """Return the page a slug routes to.
 
@@ -254,6 +295,8 @@ class StatusPageRepository(Repository):
         if page.custom_domain is not None:
             actions.append(self.put_action(_claim_item(host_key(page.custom_domain), page), condition=absent))
             kinds.append("domain")
+        actions.append(self.put_action(_claim_item(directory_key(page.org_id, page.page_id), page)))
+        kinds.append("page")
         self._transact(actions, kinds)
 
     def replace(self, page: StatusPage, *, previous: StatusPage) -> None:
@@ -299,6 +342,7 @@ class StatusPageRepository(Repository):
         actions = [
             self.delete_action(page_key(page.org_id, page.page_id), condition=Attr("version").eq(page.version)),
             self.delete_action(slug_key(page.slug), condition=owned),
+            self.delete_action(directory_key(page.org_id, page.page_id)),
         ]
         if page.custom_domain is not None:
             actions.append(self.delete_action(host_key(page.custom_domain), condition=owned))

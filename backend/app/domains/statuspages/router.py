@@ -13,9 +13,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_key, new_ulid
 from webbpulse.http import CursorPage
 
-from app.domains.monitors.plans import Plan, PlanLimitExceededError
+from app.domains.monitors.plans import Plan, PlanLimitExceededError, check_custom_domain
 from app.domains.monitors.repository import monitor_repository
-from app.domains.statuspages.entitlements import check_custom_domain
 from app.domains.statuspages.hosts import HostRouter, host_router
 from app.domains.statuspages.models import StatusPage, StatusPageCreate, StatusPageUpdate
 from app.domains.statuspages.repository import (
