@@ -131,7 +131,7 @@ output "status_page_aliases" {
 output "status_page_pending_certificate_validation" {
   description = "DNS records each pending custom domain's tenant must publish before the domain can move to status_page_custom_domains, by hostname"
   value = {
-    for option in flatten(aws_acm_certificate.status_pages_pending[*].domain_validation_options) :
+    for option in module.status_page_pending_certificate.unvalidated_domain_validation_options :
     option.domain_name => {
       name  = option.resource_record_name
       type  = option.resource_record_type

@@ -40,7 +40,7 @@ module "status_page" {
   }
 
   aliases                  = local.status_page_aliases
-  acm_certificate_arn      = one(aws_acm_certificate_validation.status_pages[*].certificate_arn)
+  acm_certificate_arn      = module.status_page_certificate.certificate_arn
   spa_fallback_error_codes = []
 
   viewer_request_function_arn = aws_cloudfront_function.status_host_router.arn
