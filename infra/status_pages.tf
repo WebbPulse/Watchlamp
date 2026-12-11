@@ -44,7 +44,7 @@ resource "aws_cloudfront_function" "status_host_router" {
 
 module "status_page_certificate" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/acm-certificate"
-  version = "2.69.0"
+  version = "2.70.0"
 
   providers = {
     aws         = aws.use1
@@ -60,7 +60,7 @@ module "status_page_certificate" {
 
 module "status_page_pending_certificate" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/acm-certificate"
-  version = "2.69.0"
+  version = "2.70.0"
 
   providers = {
     aws         = aws.use1
