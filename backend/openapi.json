@@ -1910,6 +1910,499 @@
         "summary": "Root"
       }
     },
+    "/api/auth/login": {
+      "post": {
+        "description": "Sign in with a password, or answer an MFA challenge when one is required.",
+        "operationId": "login_api_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The request carried no email address"
+          },
+          "401": {
+            "description": "The credentials were refused"
+          },
+          "403": {
+            "description": "The account is locked or password sign in is closed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "429": {
+            "description": "Too many sign in attempts from this address"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "description": "End the presented session and clear the refresh cookie. Always succeeds.",
+        "operationId": "logout_api_auth_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "The request did not come from an allowed origin"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/logout-all": {
+      "post": {
+        "description": "Revoke every session and device login for the caller and clear the refresh cookie.",
+        "operationId": "logout_all_api_auth_logout_all_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No bearer token was presented"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Logout All",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/oauth/providers": {
+      "get": {
+        "description": "The OAuth providers this deployment can actually sign a user in with.\n\nA provider is listed only when it has both a client id and a client secret.\nAnnotated `-> Any` with `response_model=None` so the OpenAPI schema still builds.",
+        "operationId": "oauth_providers_api_auth_oauth_providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "The OAuth providers this deployment can sign a user in with",
+        "tags": [
+          "identity",
+          "oauth"
+        ]
+      }
+    },
+    "/api/auth/passkeys/availability": {
+      "get": {
+        "description": "Whether this deployment offers passkeys, and whether they are an entry point.\n\nBoth flags are read back from settings rather than inferred from store presence.\nAnnotated `-> Any` with `response_model=None` so the OpenAPI schema still builds.",
+        "operationId": "passkey_availability_api_auth_passkeys_availability_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Whether this deployment offers passkeys, and passwordless sign-in",
+        "tags": [
+          "identity",
+          "passkeys"
+        ]
+      }
+    },
+    "/api/auth/password": {
+      "post": {
+        "description": "Change the caller's password, taking the subject from the verified claims.",
+        "operationId": "change_password_api_auth_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "The current password was refused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Change Password",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/refresh": {
+      "post": {
+        "description": "Exchange the refresh cookie for a new access token and a rotated cookie.",
+        "operationId": "refresh_api_auth_refresh_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "The refresh material was refused"
+          },
+          "403": {
+            "description": "The request did not come from an allowed origin"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "429": {
+            "description": "Too many refresh attempts from this address"
+          }
+        },
+        "summary": "Refresh",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "description": "Register an account, returning tokens unless the address already has one.\n\nThe body's `attributes` is client supplied: a non-object value is dropped, and the\nflow keeps only the keys named in `settings.registration_attributes`.",
+        "operationId": "register_api_auth_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "201": {
+            "description": "Account created and signed in"
+          },
+          "400": {
+            "description": "The request carried no email address"
+          },
+          "403": {
+            "description": "Registration or password sign up is closed on this deployment"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "429": {
+            "description": "Too many registration attempts from this address"
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/sessions": {
+      "get": {
+        "description": "List the caller's live sign-in sessions, marking the one this request came from.",
+        "operationId": "list_sessions_api_auth_sessions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No bearer token was presented"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "List Sessions",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/sessions/revoke-others": {
+      "post": {
+        "description": "Sign every one of the caller's sessions out except the one this request came from.\n\nAnswers with how many sessions ended, 0 when the caller had no other. The current\nsession is the access token's `sid`, so the refresh cookie stays valid.",
+        "operationId": "revoke_other_sessions_api_auth_sessions_revoke_others_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No bearer token was presented"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Revoke Other Sessions",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/sessions/{family_id}": {
+      "delete": {
+        "description": "Sign one of the caller's other sessions out.\n\nAnother user's session answers 404 like an unknown one. The session the request came\nfrom is refused with 400, since ending it is what `logout` does and clears the cookie.",
+        "operationId": "revoke_session_api_auth_sessions__family_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "title": "Family Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The session is the one the request came from"
+          },
+          "401": {
+            "description": "No bearer token was presented"
+          },
+          "404": {
+            "description": "No live session of that id belongs to the caller"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Revoke Session",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/step-up": {
+      "post": {
+        "description": "Re-authenticate inside the session, returning a fresher token and no cookie.\n\nOne route and three bodies: `{\"password\": ...}`, `{\"code\": ...}` or\n`{\"challenge_id\": ..., \"credential\": ...}`. None, or more than one, is the same 422,\nso a client is told what it sent rather than that its factor was wrong.",
+        "operationId": "step_up_api_auth_step_up_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No bearer token was presented, or the password or factor was refused"
+          },
+          "403": {
+            "description": "Password sign in is closed on this deployment"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "429": {
+            "description": "Too many attempts from this address, or the account is locked"
+          },
+          "501": {
+            "description": "A passkey step-up was sent to a deployment with passkeys off"
+          },
+          "503": {
+            "description": "Neither a password nor a second factor is available to this user"
+          }
+        },
+        "summary": "Step Up",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "description": "Report liveness and the table's state, answering 503 when the table is unreachable.\n\nArgs:\n    response: The outgoing response, whose status code drops to 503 on failure.\n\nReturns:\n    The liveness and database status.",

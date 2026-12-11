@@ -20,6 +20,8 @@ module "api" {
     "GET /health" = { integration = "api" }
     "GET /"       = { integration = "api" }
 
+    "ANY /api/auth/{proxy+}" = { integration = "api" }
+
     "GET /v1/monitors"                 = local.tenant_route
     "POST /v1/monitors"                = local.tenant_route
     "GET /v1/monitors/{monitor_id}"    = local.tenant_route

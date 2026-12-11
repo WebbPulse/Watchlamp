@@ -57,6 +57,20 @@ def _incidents_routers() -> Sequence[APIRouter]:
     return [incidents, maintenance]
 
 
+def _identity_routers(settings: Settings) -> Sequence[APIRouter]:
+    """Import and build the identity domain's issuer router, which declares its own paths.
+
+    Args:
+        settings: The resolved application settings.
+
+    Returns:
+        The identity domain's routers.
+    """
+    from app.domains.identity.router import build_routers  # noqa: PLC0415
+
+    return build_routers(settings)
+
+
 def _statuspages_routers() -> Sequence[APIRouter]:
     """Import and return the status pages domain's routers.
 
@@ -116,6 +130,12 @@ DOMAINS: Final = composition.DomainRegistry(
             load_routers=_alerts_routers,
             service_name_template=SERVICE_NAME_TEMPLATE,
             repositories=("main",),
+        ),
+        composition.Domain(
+            name="identity",
+            title="Watchlamp identity",
+            load_unprefixed_routers=_identity_routers,
+            service_name_template=SERVICE_NAME_TEMPLATE,
         ),
     ]
 )
