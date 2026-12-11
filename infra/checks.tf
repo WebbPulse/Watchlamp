@@ -155,7 +155,7 @@ module "check_worker" {
 
   code = {
     s3_bucket = local.lambda_artifact_bucket_name
-    s3_key    = var.bootstrap_artifact_s3_key
+    s3_key    = aws_s3_object.lambda_seed.key
   }
 
   environment_variables = {
@@ -234,14 +234,6 @@ module "check_confirmer_artifacts" {
   bucket = local.check_confirmer_artifact_bucket_name
 }
 
-resource "aws_s3_object_copy" "check_confirmer_bootstrap" {
-  provider = aws.use1
-
-  bucket = module.check_confirmer_artifacts.bucket
-  key    = var.bootstrap_artifact_s3_key
-  source = "${local.lambda_artifact_bucket_name}/${var.bootstrap_artifact_s3_key}"
-}
-
 module "check_confirmer" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-function"
   version = "2.52.0"
@@ -260,7 +252,7 @@ module "check_confirmer" {
 
   code = {
     s3_bucket = module.check_confirmer_artifacts.bucket
-    s3_key    = aws_s3_object_copy.check_confirmer_bootstrap.key
+    s3_key    = aws_s3_object.check_confirmer_seed.key
   }
 
   environment_variables = {

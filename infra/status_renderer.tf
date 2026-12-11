@@ -23,7 +23,7 @@ module "status_renderer" {
 
   code = {
     s3_bucket = local.lambda_artifact_bucket_name
-    s3_key    = var.bootstrap_artifact_s3_key
+    s3_key    = aws_s3_object.lambda_seed.key
   }
 
   environment_variables = {
