@@ -61,6 +61,12 @@ SINK_TYPE_UNAVAILABLE: Final = "SINK_TYPE_UNAVAILABLE"
 SINK_LIMIT: Final = "SINK_LIMIT_EXCEEDED"
 SECRETS_UNAVAILABLE: Final = "SECRETS_UNAVAILABLE"
 MAX_TOKEN_LENGTH: Final = 1024
+INVALID_LINK_RESPONSES: Final[dict[int | str, dict[str, object]]] = {
+    status.HTTP_400_BAD_REQUEST: {
+        "description": "The link is malformed, unknown or expired.",
+        "content": {"text/html": {}},
+    },
+}
 
 _log: Final = logging.getLogger(__name__)
 
@@ -545,7 +551,7 @@ def _invalid_link() -> HTMLResponse:
     )
 
 
-@confirmations_router.get("/{token}", response_class=HTMLResponse)
+@confirmations_router.get("/{token}", response_class=HTMLResponse, responses=INVALID_LINK_RESPONSES)
 def confirmation_page(token: str) -> HTMLResponse:
     """Show the button that confirms an address wants Watchlamp alert email.
 
@@ -567,7 +573,7 @@ def confirmation_page(token: str) -> HTMLResponse:
     )
 
 
-@confirmations_router.post("/{token}", response_class=HTMLResponse)
+@confirmations_router.post("/{token}", response_class=HTMLResponse, responses=INVALID_LINK_RESPONSES)
 def confirm_recipient(token: str, recipients: Recipients) -> HTMLResponse:
     """Confirm that an address wants Watchlamp alert email.
 

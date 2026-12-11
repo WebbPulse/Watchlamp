@@ -2175,6 +2175,12 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "text/html": {}
+            },
+            "description": "The link is malformed, unknown or expired."
+          },
           "422": {
             "content": {
               "text/html": {
@@ -2215,6 +2221,12 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "text/html": {}
+            },
+            "description": "The link is malformed, unknown or expired."
           },
           "422": {
             "content": {
