@@ -131,7 +131,7 @@ resource "aws_iam_role_policy" "check_scheduler_invoke" {
 
 module "check_second_pass_queue" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/sqs-queue"
-  version = "2.52.0"
+  version = "2.65.0"
 
   name = "${local.prefix}-check-second-pass"
 
@@ -143,7 +143,7 @@ module "check_second_pass_queue" {
 
 module "check_worker" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-function"
-  version = "2.52.0"
+  version = "2.65.0"
 
   function_name = local.check_worker_function_name
   description   = "Runs one shard of monitor checks on its schedule and feeds the results to the incident engine"
@@ -206,7 +206,7 @@ resource "aws_lambda_function_event_invoke_config" "check_worker" {
 
 module "check_second_pass_events" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-event-source"
-  version = "2.52.0"
+  version = "2.65.0"
 
   function_name            = aws_lambda_alias.check_worker.arn
   function_timeout_seconds = local.check_worker_timeout_seconds
@@ -225,7 +225,7 @@ module "check_second_pass_events" {
 
 module "check_confirmer_artifacts" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-artifacts-bucket"
-  version = "2.52.0"
+  version = "2.65.0"
 
   providers = {
     aws = aws.use1
@@ -236,7 +236,7 @@ module "check_confirmer_artifacts" {
 
 module "check_confirmer" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-function"
-  version = "2.52.0"
+  version = "2.65.0"
 
   providers = {
     aws = aws.use1

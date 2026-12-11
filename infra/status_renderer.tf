@@ -11,7 +11,7 @@ locals {
 
 module "status_renderer" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-function"
-  version = "2.52.0"
+  version = "2.65.0"
 
   function_name = local.status_renderer_function_name
   description   = "Re-renders each status page's status.json on monitor and incident changes, and nightly"

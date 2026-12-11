@@ -48,7 +48,7 @@ variable "staging_profile" {
 }
 
 variable "bootstrap_artifact_s3_key" {
-  description = "Key of the placeholder zip Terraform uploads to this account's Lambda artifact bucket and to the confirmer's us-east-1 bucket, which every function is created from. The functions ignore it once they exist, because the deploy workflow publishes the code. It must differ from the key the deploy workflow seeds, so Terraform never writes over a key CI owns."
+  description = "Key of the placeholder zip Terraform uploads to this account's Lambda artifact bucket and to the confirmer's us-east-1 bucket, which the lambda-function based functions (check-worker, status-renderer, check-confirmer) are created from. The lambda-api functions start from the module's own placeholder package and only use this key's directory as the deploy prefix. The functions ignore it once they exist, because the deploy workflow publishes the code. It must differ from the key the deploy workflow seeds, so Terraform never writes over a key CI owns."
   type        = string
   default     = "lambda/watchlamp-api/terraform-seed.zip"
 
