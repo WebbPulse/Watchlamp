@@ -319,6 +319,7 @@ function parseMaintenance(value: unknown, path: string): Maintenance {
  *
  * @param value - The raw settings.
  * @returns The settings.
+ * @throws {InvalidStatusDocumentError} When the accent colour is not a plain hex colour.
  */
 function parsePage(value: unknown): PageSettings {
   const raw = object(value, 'page');
