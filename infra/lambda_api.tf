@@ -51,7 +51,7 @@ module "api_lambda" {
   memory_size = 1024
   timeout     = 15
 
-  environment_variables = {
+  environment_variables = merge(local.status_page_api_environment, {
     ENVIRONMENT           = var.environment
     SERVICE_NAME          = "watchlamp-api"
     DYNAMODB_TABLE_PREFIX = local.prefix
@@ -70,7 +70,7 @@ module "api_lambda" {
     CHECK_SCHEDULE_GROUP     = aws_scheduler_schedule_group.checks.name
     CHECK_SCHEDULER_ROLE_ARN = aws_iam_role.check_scheduler.arn
     CHECK_WORKER_ARN         = local.check_worker_alias_arn
-  }
+  })
 
   api_role = {
     inline_policies = {
