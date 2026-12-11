@@ -82,7 +82,7 @@ locals {
 
 module "github_actions_role" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/github-actions-role"
-  version = "2.52.0"
+  version = "2.70.0"
 
   role_name = "${local.prefix}-github-actions-deploy"
 
@@ -97,7 +97,7 @@ module "github_actions_role" {
       actions   = ["lambda:InvokeFunction"]
       resources = [module.api_lambda.alias_arn]
     },
-  ], local.github_actions_codeartifact_statements, local.github_actions_e2e_statements, local.github_actions_lambda_artifact_statements)
+  ], local.github_actions_codeartifact_statements, local.github_actions_e2e_statements, local.github_actions_lambda_artifact_statements, flatten(module.staging_access_gate[*].ci_reader_policy_statements))
 
   spa_deploy = {
     bucket_arns       = [module.dashboard.bucket_arn, module.status_page.bucket_arn]
@@ -107,7 +107,7 @@ module "github_actions_role" {
 
 module "github_actions_ci_role" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/github-actions-role"
-  version = "2.52.0"
+  version = "2.70.0"
 
   role_name        = "${local.prefix}-github-actions-ci"
   role_description = "Read-only CodeArtifact access for pull request CI in WebbPulse/Watchlamp. Deploy permissions live on the separate github-actions-deploy role."

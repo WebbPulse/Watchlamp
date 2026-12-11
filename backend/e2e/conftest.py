@@ -11,7 +11,7 @@ import os
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from webbpulse.e2e import ExpectVisible, Goto, Journey, RouteSpec
+from webbpulse.e2e import LOCAL_ENVIRONMENT, ExpectVisible, Goto, Journey, RouteSpec
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -136,3 +136,23 @@ def pytest_e2e_journeys(env: E2EEnvironment) -> list[Journey]:
             steps=[Goto("/"), ExpectVisible("[data-testid=page-dashboard]")],
         ),
     ]
+
+
+def pytest_e2e_expected_unavailable(env: E2EEnvironment) -> dict[tuple[str, str], str]:
+    """Declare the Linear callback's 503 on the local stack, which has no dashboard URL.
+
+    Deployed stages set `DASHBOARD_URL`, so the callback redirects there and nothing is declared.
+
+    Args:
+        env: The environment under test.
+
+    Returns:
+        The routes expected to answer 503 on this stage, keyed by method and path.
+    """
+    if env.environment != LOCAL_ENVIRONMENT:
+        return {}
+    return {
+        ("GET", "/v1/integrations/linear/callback"): (
+            "LINEAR_UNAVAILABLE: the local stack sets no DASHBOARD_URL for the Linear callback to forward to"
+        ),
+    }

@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
     import httpx
 
+    from app.domains.alerts.email_confirmations import ConfirmedRecipients, EmailSendCap
     from app.domains.alerts.models import AlertEvent
     from app.domains.alerts.records import AlertSink, SinkType
     from app.domains.alerts.ses import EmailSender
@@ -96,12 +97,23 @@ class SinkConfig(BaseModel):
     """A sink type's configuration: a public part, and secrets named in `secret_fields`.
 
     Secret fields are `SecretStr | None`, so an update can leave one out to keep the stored
-    value. Every secret field must be set once the stored and the given values are merged.
+    value. Every secret field not named in `optional_secret_fields` must be set once the
+    stored and the given values are merged.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     secret_fields: ClassVar[tuple[str, ...]] = ()
+    optional_secret_fields: ClassVar[tuple[str, ...]] = ()
+
+    def missing_secrets(self) -> list[str]:
+        """Name the required secrets this configuration does not carry.
+
+        Returns:
+            Each required secret field left unset, in declaration order.
+        """
+        given = self.secret_values()
+        return [name for name in self.secret_fields if name not in given and name not in self.optional_secret_fields]
 
     def secret_values(self) -> dict[str, str]:
         """Return the plaintext of each secret this configuration carries.
@@ -169,12 +181,13 @@ class DeliveryResult:
     """How a delivery that raised nothing ended.
 
     Attributes:
-        status: `delivered`, or `skipped` when the sink type does not send this change.
+        status: `delivered`; `skipped` when the sink type does not send this change or has
+            nobody to send it to; `dropped_for_cap` when the org's send cap held it back.
         external_id: The id the far end gave the delivery, if any.
-        detail: Why it was skipped, if it was.
+        detail: Why it was skipped or dropped, or what part of it was left out.
     """
 
-    status: Literal["delivered", "skipped"]
+    status: Literal["delivered", "skipped", "dropped_for_cap"]
     external_id: str | None = None
     detail: str | None = None
 
@@ -220,6 +233,40 @@ class Sink(Protocol):
         ...
 
 
+class SinkSecretStore(Protocol):
+    """Reads and rewrites one stored sink's secrets, for sink types that rotate them."""
+
+    def opened(self, org_id: str, sink_id: str) -> dict[str, str] | None:
+        """Read a sink's stored secrets, opened.
+
+        Args:
+            org_id: The org that owns the sink.
+            sink_id: The sink.
+
+        Returns:
+            Each stored secret by field, or None when the sink is gone.
+        """
+        ...
+
+    def replace(self, sink: AlertSink, secrets: Mapping[str, str]) -> None:
+        """Seal and store new values for some of a sink's secrets, keeping the others.
+
+        Args:
+            sink: The sink, naming its org, id and type.
+            secrets: The new plaintext values, by field.
+        """
+        ...
+
+
+def _no_client_secret() -> SecretStr | None:
+    """Answer that no OAuth client secret is configured.
+
+    Returns:
+        None.
+    """
+    return None
+
+
 def _utc_now() -> datetime:
     """Return the current UTC time.
 
@@ -236,6 +283,10 @@ class SinkDependencies:
     Attributes:
         email_sender: Sends email; SES in production.
         email_from: The verified address alert email is sent from, empty when none is set.
+        email_recipients: Answers which email recipients confirmed, None where nobody can,
+            so email sends nothing.
+        email_cap: The per-org daily email allowance, None where none can be spent, so
+            email sends nothing.
         resolver: Resolves hostnames for the SSRF guard.
         transport_factory: Builds the transport pinned to a vetted address.
         clock: The current time, for signatures.
@@ -243,15 +294,26 @@ class SinkDependencies:
             when none is configured.
         http_transport: The transport for calls to fixed first-party and vendor APIs, None
             for the default network one.
+        dashboard_url: The Watchlamp dashboard origin, which tracker sinks link incidents to.
+        linear_client_id: The Linear OAuth app's client id, empty when none is configured.
+        linear_client_secret: Where the Linear OAuth app's client secret is read from.
+        sink_secrets: Rewrites a sink's secrets when its far end rotates them, None where
+            nothing may.
     """
 
     email_sender: EmailSender
     email_from: str = ""
+    email_recipients: ConfirmedRecipients | None = None
+    email_cap: EmailSendCap | None = None
     resolver: Resolver = field(default=system_resolver)
     transport_factory: TransportFactory = field(default=pinned_transport)
     clock: Callable[[], datetime] = field(default=_utc_now)
     standupless_alerts_url: str = ""
     http_transport: httpx.AsyncBaseTransport | None = None
+    dashboard_url: str = ""
+    linear_client_id: str = ""
+    linear_client_secret: Callable[[], SecretStr | None] = field(default=_no_client_secret)
+    sink_secrets: SinkSecretStore | None = None
 
 
 @dataclass(frozen=True, slots=True)

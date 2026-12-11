@@ -217,6 +217,9 @@ cloudfront-keyvaluestore = [
 lambda = [
     { name = "mypy-boto3-lambda" },
 ]
+s3 = [
+    { name = "mypy-boto3-s3" },
+]
 scheduler = [
     { name = "mypy-boto3-scheduler" },
 ]
@@ -1270,6 +1273,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/ac/2e/78967d9ac8edcd4389bb17435d03e1a9f5f53f94c1fa40f6990a8a120a5d/mypy_boto3_lambda-1.44.21.tar.gz", hash = "sha256:933c474fd0a1540acdab046cf8cd8506408644bd3985e636f6709585a4c4f698", size = 54538, upload-time = "2026-12-08T20:48:31.46Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/41/96/af0431e6bc94ab3d00657345a1a59ff663f0e02043e750f86b89a25f4a90/mypy_boto3_lambda-1.44.21-py3-none-any.whl", hash = "sha256:bb66e42810173f94be5f43d62dc98fa5f7f32b141001ccaf3ba0dbb3d5a2ec43", size = 63195, upload-time = "2026-12-08T20:48:29.448Z" },
+]
+
+[[package]]
+name = "mypy-boto3-s3"
+version = "1.44.14"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0f/31/1ffd325ba0d513e269e1ee297535f5b3277630d68f61946f219a5533d345/mypy_boto3_s3-1.44.14.tar.gz", hash = "sha256:5ab738d5a81ac77c26282fdfff91e3dd4ef7e4dd28dc741538643946f2486b3d", size = 80611, upload-time = "2026-11-30T01:02:56.256Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fd/13/a879c6adc6fc468f3244df90c49100669ca80eadd9e33fc6dbab62fa5472/mypy_boto3_s3-1.44.14-py3-none-any.whl", hash = "sha256:4c801070710d0f6dceaf92e62f0dd4cff5da7e97217fafdaad115e1785923d5a", size = 88128, upload-time = "2026-11-30T01:02:54.346Z" },
 ]
 
 [[package]]
@@ -2521,6 +2533,20 @@ wheels = [
 ]
 
 [[package]]
+name = "pyjwt"
+version = "2.15.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/43/ea/5194e52748b0da83d71e082d75496eaec6e58f419f5e184786ded517e6a9/pyjwt-2.15.1.tar.gz", hash = "sha256:4f259e80cdfb6b3fc18a7de51fd1ef9ec79652f25019bae68975ca2468a34df8", size = 121252, upload-time = "2026-09-28T18:40:42.598Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/50/ca/44de4e75f8aadc457f0634be3b542815078ded46dca30efb960edeecad6e/pyjwt-2.15.1-py3-none-any.whl", hash = "sha256:42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193", size = 33860, upload-time = "2026-09-28T18:40:41.429Z" },
+]
+
+[package.optional-dependencies]
+crypto = [
+    { name = "cryptography" },
+]
+
+[[package]]
 name = "pyparsing"
 version = "3.3.3"
 source = { registry = "https://pypi.org/simple" }
@@ -2999,13 +3025,13 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "uvicorn", extra = ["standard"] },
-    { name = "webbpulse", extra = ["aws-otel", "dynamodb", "fastapi", "otel"] },
+    { name = "webbpulse", extra = ["aws-otel", "dynamodb", "fastapi", "identity", "otel"] },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "bandit" },
-    { name = "boto3-stubs", extra = ["cloudfront-keyvaluestore", "lambda", "scheduler", "secretsmanager", "sesv2", "sqs"] },
+    { name = "boto3-stubs", extra = ["cloudfront-keyvaluestore", "lambda", "s3", "scheduler", "secretsmanager", "sesv2", "sqs"] },
     { name = "httpx" },
     { name = "moto", extra = ["dynamodb"] },
     { name = "mypy-boto3-dynamodb" },
@@ -3033,13 +3059,13 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
-    { name = "webbpulse", extras = ["fastapi", "dynamodb", "otel", "aws-otel"], specifier = "==0.126.2", index = "https://webbpulse-432410731887.d.codeartifact.us-west-2.amazonaws.com/pypi/python/simple/" },
+    { name = "webbpulse", extras = ["fastapi", "dynamodb", "identity", "otel", "aws-otel"], specifier = "==0.142.0", index = "https://webbpulse-432410731887.d.codeartifact.us-west-2.amazonaws.com/pypi/python/simple/" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "bandit", specifier = ">=1.9.2" },
-    { name = "boto3-stubs", extras = ["cloudfront-keyvaluestore", "lambda", "scheduler", "secretsmanager", "sesv2", "sqs"], specifier = ">=1.40.0" },
+    { name = "boto3-stubs", extras = ["cloudfront-keyvaluestore", "lambda", "s3", "scheduler", "secretsmanager", "sesv2", "sqs"], specifier = ">=1.40.0" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "moto", extras = ["dynamodb"], specifier = ">=5.2.4" },
     { name = "mypy-boto3-dynamodb", specifier = ">=1.40.0" },
@@ -3049,26 +3075,26 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "ruff", specifier = ">=0.17.6" },
-    { name = "webbpulse", extras = ["testing"], specifier = "==0.126.2", index = "https://webbpulse-432410731887.d.codeartifact.us-west-2.amazonaws.com/pypi/python/simple/" },
+    { name = "webbpulse", extras = ["testing"], specifier = "==0.142.0", index = "https://webbpulse-432410731887.d.codeartifact.us-west-2.amazonaws.com/pypi/python/simple/" },
 ]
 e2e = [
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
-    { name = "webbpulse", extras = ["e2e", "fastapi", "dynamodb"], specifier = "==0.126.2", index = "https://webbpulse-432410731887.d.codeartifact.us-west-2.amazonaws.com/pypi/python/simple/" },
+    { name = "webbpulse", extras = ["e2e", "fastapi", "dynamodb"], specifier = "==0.142.0", index = "https://webbpulse-432410731887.d.codeartifact.us-west-2.amazonaws.com/pypi/python/simple/" },
 ]
 
 [[package]]
 name = "webbpulse"
-version = "0.126.2"
+version = "0.142.0"
 source = { registry = "https://webbpulse-432410731887.d.codeartifact.us-west-2.amazonaws.com/pypi/python/simple/" }
 dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
 ]
-sdist = { url = "https://webbpulse-432410731887.d.codeartifact.us-west-2.amazonaws.com/pypi/python/simple/webbpulse/0.126.2/webbpulse-0.126.2.tar.gz", hash = "sha512:d63e41cfd26047e9ca96484a2517701a25b82688a9526b784fc3b01e274aac4f59fd09fd89fabda363d26bf9e28942ce5c5d4bd987f16928d35977998245e5f8", size = 713835, upload-time = "2026-12-10T02:26:37.43Z" }
+sdist = { url = "https://webbpulse-432410731887.d.codeartifact.us-west-2.amazonaws.com/pypi/python/simple/webbpulse/0.142.0/webbpulse-0.142.0.tar.gz", hash = "sha512:09fde8e22d715eee0ff9e281c1b330d62ca1c0b19cc013a0b1b05cd0959cb7a3e82e87060deb7273b3a9fc46f54bf243f157eec38886a13cd402c8263dadb75b", size = 862992, upload-time = "2026-12-11T04:49:49.696Z" }
 wheels = [
-    { url = "https://webbpulse-432410731887.d.codeartifact.us-west-2.amazonaws.com/pypi/python/simple/webbpulse/0.126.2/webbpulse-0.126.2-py3-none-any.whl", hash = "sha512:79a68be75de488a4a78c9ce87d7e7c7462ccb0eea15249aff81a24d901b6e46ff5befd0d52234095d373661d6128dc94eaddfe0d3aead864fa59e29d45ff480b", size = 780721, upload-time = "2026-12-10T02:26:37.141Z" },
+    { url = "https://webbpulse-432410731887.d.codeartifact.us-west-2.amazonaws.com/pypi/python/simple/webbpulse/0.142.0/webbpulse-0.142.0-py3-none-any.whl", hash = "sha512:87fcf0945c392af3e3c2b40427acdb7cacbe752fe4aeac221de4b95bfbf75cacb6ca40ed5814e28dc7e1ecfd2582356ba9cc7d88384e793b61bcc7a3b5c69782", size = 948678, upload-time = "2026-12-11T04:49:49.203Z" },
 ]
 
 [package.optional-dependencies]
@@ -3091,6 +3117,10 @@ fastapi = [
     { name = "fastapi" },
     { name = "starlette" },
     { name = "uvicorn" },
+]
+identity = [
+    { name = "fastapi" },
+    { name = "pyjwt", extra = ["crypto"] },
 ]
 otel = [
     { name = "opentelemetry-api" },

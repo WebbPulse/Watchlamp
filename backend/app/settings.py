@@ -27,12 +27,18 @@ class Settings(BaseServiceSettings):
             type, read from `ALERT_QUEUE_URLS` as JSON. A type with no queue is not dispatched.
         alert_email_from: The verified SES address alert email is sent from, empty until one
             is set up.
+        alert_email_daily_cap: The most recipients an org's alert and confirmation email
+            may reach in one UTC day.
+        api_url: The public API origin, which email confirmation links point at, empty
+            where none is configured.
         standupless_alerts_url: The Standupless alert intake (`POST /v1/alerts`) the
             Standupless sink pages through, empty where none is configured.
         status_domain: The shared status domain each page is served under as
             `<slug>.<status_domain>`, empty where none is served.
         status_hosts_kvs_arn: The CloudFront KeyValueStore the status host router reads,
             empty to keep host routes in memory.
+        status_page_bucket: The S3 bucket each page's rendered `status.json` is written to,
+            empty to keep the documents in memory.
         check_schedule_group: The EventBridge Scheduler group every shard's schedule is
             created in, empty where shards are not scheduled.
         check_scheduler_role_arn: The role EventBridge Scheduler assumes to invoke the check
@@ -43,6 +49,15 @@ class Settings(BaseServiceSettings):
             on, empty where none is deployed.
         check_confirmer_arn: The second-region confirmer alias a failing check is re-run on,
             empty to re-run it in process instead.
+        dashboard_url: The Watchlamp dashboard origin: the Linear install returns the
+            browser here, and Linear issues link back to incidents under it.
+        linear_client_id: The Linear OAuth app's client id, empty where none is configured.
+        linear_client_secret_id: The Secrets Manager secret holding the Linear OAuth app's
+            client secret, `watchlamp/<env>/linear-client-secret`, empty where none is deployed.
+        linear_client_secret: A Linear client secret for local runs and tests only, used when
+            no secret is named.
+        linear_redirect_uri: The OAuth callback URL registered on the Linear app, empty where
+            none is configured.
     """
 
     dynamodb_table_prefix: str = "watchlamp-local"
@@ -52,14 +67,22 @@ class Settings(BaseServiceSettings):
     envelope_master_key: SecretStr | None = None
     alert_queue_urls: dict[str, str] = Field(default_factory=dict)
     alert_email_from: str = ""
+    alert_email_daily_cap: int = Field(default=500, ge=0)
+    api_url: str = ""
     standupless_alerts_url: str = ""
     status_domain: str = ""
     status_hosts_kvs_arn: str = ""
+    status_page_bucket: str = ""
     check_schedule_group: str = ""
     check_scheduler_role_arn: str = ""
     check_worker_arn: str = ""
     check_second_pass_queue_url: str = ""
     check_confirmer_arn: str = ""
+    dashboard_url: str = ""
+    linear_client_id: str = ""
+    linear_client_secret_id: str = ""
+    linear_client_secret: SecretStr | None = None
+    linear_redirect_uri: str = ""
 
 
 @lru_cache(maxsize=1)

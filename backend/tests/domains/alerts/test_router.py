@@ -135,12 +135,21 @@ def test_unsafe_webhook_urls_are_refused_at_save(api: TestClient, url: str, erro
     assert WEBHOOK_SECRET not in response.text
 
 
-def test_a_tracker_sink_is_unavailable_until_its_module_lands(api: TestClient) -> None:
-    """A known type with no registered module is refused, not stored."""
-    response = api.post(SINKS, json={"name": "x", "type": "linear", "config": {}}, headers=A)
+def test_a_linear_sink_needs_an_access_token_but_not_a_refresh_token(api: TestClient) -> None:
+    """The refresh token is optional; the access token is not, and neither is ever returned."""
+    missing = api.post(SINKS, json={"name": "x", "type": "linear", "config": {"team_id": "t-1"}}, headers=A)
+    created = api.post(
+        SINKS,
+        json={"name": "x", "type": "linear", "config": {"team_id": "t-1", "access_token": "lin_SECRET"}},
+        headers=A,
+    )
 
-    assert response.status_code == 422
-    assert response.json()["error_code"] == "SINK_TYPE_UNAVAILABLE"
+    assert missing.status_code == 422
+    assert missing.json()["error_code"] == "INVALID_CONFIG"
+    assert "access_token" in missing.json()["message"]
+    assert created.status_code == 201
+    assert created.json()["secrets_set"] == ["access_token"]
+    assert "lin_SECRET" not in created.text
 
 
 def test_a_standupless_sink_is_saved_with_its_key_sealed(api: TestClient) -> None:

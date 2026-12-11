@@ -27,7 +27,7 @@ provider "registry.terraform.io/hashicorp/archive" {
 
 provider "registry.terraform.io/hashicorp/aws" {
   version     = "6.75.0"
-  constraints = ">= 5.100.0, >= 6.32.1, ~> 6.46, >= 6.50.0, < 7.0.0"
+  constraints = ">= 5.100.0, >= 6.0.0, >= 6.32.1, ~> 6.46, >= 6.50.0, < 7.0.0"
   hashes = [
     "h1:/FPftqWq3R9DtdAAJ4i5E9xT6H8i1VIrvueU4alm0EY=",
     "h1:Pe5Gi5kqiPJT+iyswyufgK/KgH6GMYw4avtaEwERMwU=",
@@ -54,7 +54,7 @@ provider "registry.terraform.io/hashicorp/aws" {
 
 provider "registry.terraform.io/hashicorp/random" {
   version     = "3.9.1"
-  constraints = ">= 3.9.0, < 4.0.0"
+  constraints = ">= 3.0.0, >= 3.9.0, < 4.0.0"
   hashes = [
     "h1:PYbnOqRuGn4c0/Ae1f7yOS/0zvmXNHFJRZjuF4KECnM=",
     "h1:PlW+UZ4EElQF3NQwf41KQwavFujab3Czc51zu9dyVM8=",
@@ -73,5 +73,54 @@ provider "registry.terraform.io/hashicorp/random" {
     "zh:7b38758402f0e13a1071162da28994023cd2ac676e54af350c9ffd8dfa73fa7b",
     "zh:7c7fbb8895eb75bb4de1f933e98553bd99c8d048c89a925ddba490aa5a67f7dc",
     "zh:8c2b8c6a7ccdec16b73e2fb9f3700ea097f58c592571e4c5de60c93d2301732c",
+  ]
+}
+
+provider "registry.terraform.io/hashicorp/tls" {
+  version     = "4.4.2"
+  constraints = ">= 4.0.0"
+  hashes = [
+    "h1:/RQKd6LussdsR99zSuIYdV4e3JrV4l0stQ5Vb1qnbWo=",
+    "h1:T4sXxndkfSCR5EVGTWj0lh4ODoRu/DEe+1+Pm9nt9J8=",
+    "h1:cMw+jmw1zbZ2Tgl2zwm1pU3S5jySk9i2W3ZRzu7YaVI=",
+    "h1:vkgZ6GUD6vnIeezeu5rrhJyqZAAaafhN8KmjgXhTrYU=",
+    "zh:034fdb3f45f0fe3e6fc905bfe451eab8f7055c253f27c787470f550621993c4b",
+    "zh:16a5d4055a8e2f6d35e139d6c4c23fb8c53d9f6105b8d509030bb9720b301e02",
+    "zh:2d4009339fcbb2c9c2fe0eeb1cd9154d8bc06794c1c34265a32f97a5a56001f7",
+    "zh:3ee85048c51bbc06c7327c5aadf621e360d87fa39fbf7910eabb2a4e9edd98d4",
+    "zh:4d5ba1e4e9c5054ff123286a53d8d3e082818f20162f5cbdd3b0c634fab0b3f6",
+    "zh:4e55f5c32d9e2e87eec31a874535a4916ba5add06c1123dd4ae5d5c0909f785d",
+    "zh:8cd5cd017c2e8c93f9beb7f54776480210f22b2498a8fdf90dc01dfdf0930ba2",
+    "zh:a3996a6ffa641d1670cebde54421441f858104702a3c512c85b832eab3eaf564",
+    "zh:ab88ea84cef01a0cbdc8f65fb67fc6e840ad1475844a0f4995a7559816bc592e",
+    "zh:aef59a5322085ec071013fa79621ec75716846ce25f98fb181233df657e60d03",
+    "zh:dfb0f5cfe5b139cdddb941baae0d40f793c7080546f7a46988c5df2644c010bb",
+    "zh:e5b9b260e468fed152a31a7a815eaf4cb048e579857d7da883cdf6fa012415f9",
+    "zh:f569b65999264a9416862bca5cd2a6177d94ccb0424f3a4ef424428912b9cb3c",
+  ]
+}
+
+provider "registry.terraform.io/stripe/stripe" {
+  version     = "0.4.0"
+  constraints = "0.4.0"
+  hashes = [
+    "h1:2mLgS4iQ3iqI1t9zbBUSfQc3ffu/BXzLFomvwlYbSRs=",
+    "h1:4px9FCBjpeWNtGhGLBkev/ArVgkJyueHdjQKlFarfCM=",
+    "h1:NJr/bZVEp/OxV2uHxAl1OJ4Gz9WZMYAykYvThrBvE18=",
+    "h1:fPq9yIxewIbk0fHy26O5G0L3XOxSlYiuuv/3VCQ4xSE=",
+    "zh:0c0f411686b5c444f94709917c461d98c857bfdecd1313bb5767c9690c70933d",
+    "zh:2ffa630cb85e03cd4728929cf2894a9d2fbbf576340e9ed50555c39f47662cfb",
+    "zh:3e24c207cb43a85988bac194f83853cca627114e989e80b6c1bf4a74195b22d4",
+    "zh:4825898ddfea8213abb764b51bbdc176ff28393778f30301da063e550c31c490",
+    "zh:5aea31ecbb5f9d97dc6b0ee17a191c942d224ea90e0ccb6dc1f9d591fb14483e",
+    "zh:6651cc924318fb6bb10ce21782a7dfdd85f61d2c7e136f0a1b26147902af29de",
+    "zh:6adf598052cb8450f4fbdf7591233f773941f005f47e741001766d1f58d30a7d",
+    "zh:72500a011c1db17a540b690a0d8a08997878333693ef1a81e8afc2d0f7206fa5",
+    "zh:8bc8f61e496e96c81c46e1aa59bf2155b6acc80db1ea462f2ddd665748fcda7f",
+    "zh:8d146fc841f383aff454682ade761150c0c2d23e0a1562f1af215094a3e9702a",
+    "zh:90748db29a64d845c5480bf8e5188328281a6d056b11b27e501168785aadee68",
+    "zh:cdfcc10fd52714c4c9bb3d2c95cae9ef1b480358604732cceefe0ba4ed1ca4c7",
+    "zh:f1cacbdf289d3b47494859a9dd0e9dff64d1fc9abcb5f79fd99dd9c8123b75cf",
+    "zh:f345ed6ab2858b29ea4209cb882ce1087d6a49570a21eff8afb4ccf5a3ab8ed4",
   ]
 }

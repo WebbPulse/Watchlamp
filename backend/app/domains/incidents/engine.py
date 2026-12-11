@@ -6,26 +6,39 @@ state together with the incident it opens or resolves in one transaction. A writ
 a stale state loses that transaction and retries from a fresh read, where the state machine
 drops a redelivered result as a duplicate, so a monitor never holds two open incidents.
 
-Only once the write lands does the engine dispatch the opening or resolution. Every check
-pipeline builds its engine through `incident_engine`, which hands those changes to the alert
-dispatcher, so a detected outage alerts every enabled sink as a declared one does. A confirmation
+Only once the write lands does the engine dispatch the opening or resolution and publish it
+to the product bus as `incident.opened` or `incident.resolved`. Every check pipeline builds its
+engine through `incident_engine`, which hands those changes to the alert dispatcher, so a
+detected outage alerts every enabled sink as a declared one does, and to the bus, so the
+status pages showing the monitor re-render. A confirmation
 request goes to the injected `Confirmer`; a confirmer that answers at once has its result
 applied as the confirmation, and one that answers later hands it to `observe` with
 `is_confirmation=True`.
 
-A steady-state result that changes nothing but the observation stamps is not written, so a
-healthy monitor costs no write per check.
+Every result, primary or confirming, is first stored for its monitor with a TTL; the first
+time a result is stored it is published as `check.completed`. A transition that moves the
+monitor's health or degraded flag is published as `check.state_changed` once its
+version-conditioned write lands, so a lost race or a redelivered duplicate publishes nothing.
+
+A steady-state result that changes nothing but the observation stamps is not written to the
+monitor's state. Each primary-region result outside maintenance is instead counted on the
+monitor's daily rollup, a single counter update, as a failure only when it failed and no
+second-region confirmation contradicted it.
 """
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Protocol
 
 from webbpulse.dynamodb import new_ulid
 
 from app.domains.alerts.dispatcher import alert_dispatcher
+from app.domains.checks.events import CheckEvents, StateChange, check_events
+from app.domains.checks.results import StoredCheckResult, result_repository
 from app.domains.incidents.dispatch import IncidentDispatch, IncidentDispatcher, NoopDispatcher
+from app.domains.incidents.events import IncidentEvents, incident_events
 from app.domains.incidents.models import (
     IncidentPolicy,
     MonitorState,
@@ -45,6 +58,7 @@ from app.domains.incidents.repository import (
 from app.domains.incidents.state_machine import transition
 from app.domains.maintenance.repository import maintenance_repository
 from app.domains.maintenance.suppression import stamp_maintenance
+from app.domains.statuspages.rollups import rollup_repository
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -52,8 +66,11 @@ if TYPE_CHECKING:
     from typing import Any
 
     from app.domains.checks.models import CheckConfig, CheckResult
+    from app.domains.incidents.events import IncidentEventType
     from app.domains.maintenance.models import MaintenanceWindow
     from app.settings import Settings
+
+logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS: Final = 3
 MAX_TITLE_LENGTH: Final = 200
@@ -80,6 +97,21 @@ class MonitoredCheck:
     check: CheckConfig
 
 
+@dataclass(frozen=True, slots=True)
+class StoredChange:
+    """An opening or resolution the engine stored, ready to dispatch and publish.
+
+    Attributes:
+        dispatch: The change for the alert dispatcher.
+        event_type: The bus event it publishes.
+        incident: The incident as stored.
+    """
+
+    dispatch: IncidentDispatch
+    event_type: IncidentEventType
+    incident: Incident
+
+
 class MaintenanceWindows(Protocol):
     """Reads the maintenance windows an org has scheduled."""
 
@@ -91,6 +123,37 @@ class MaintenanceWindows(Protocol):
 
         Returns:
             The windows.
+        """
+        ...
+
+
+class RollupRecorder(Protocol):
+    """Counts each check on its monitor's daily rollup."""
+
+    def record(self, org_id: str, monitor_id: str, checked_at: datetime, *, failed: bool) -> None:
+        """Count one check.
+
+        Args:
+            org_id: The monitor's org.
+            monitor_id: The monitor.
+            checked_at: When the check ran.
+            failed: Whether it counts as a failure.
+        """
+        ...
+
+
+class ResultRecorder(Protocol):
+    """Stores each check result for its monitor."""
+
+    def record(self, org_id: str, stored: StoredCheckResult) -> bool:
+        """Store one result unless it is already stored.
+
+        Args:
+            org_id: The monitor's org.
+            stored: The result.
+
+        Returns:
+            True when this call stored it, False when it was already stored.
         """
         ...
 
@@ -282,25 +345,38 @@ def release_open_incident(state: MonitorState, incident_id: str) -> MonitorState
 class IncidentEngine:
     """Applies check results to monitors and opens, resolves and dispatches their incidents."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         repository: IncidentRepository,
         windows: MaintenanceWindows,
         confirmer: Confirmer,
         dispatcher: IncidentDispatcher | None = None,
+        rollups: RollupRecorder | None = None,
+        *,
+        events: IncidentEvents | None = None,
+        results: ResultRecorder | None = None,
+        checks: CheckEvents | None = None,
     ) -> None:
-        """Bind the engine to its storage, windows, confirmer and dispatcher.
+        """Bind the engine to its storage, windows, confirmer, dispatcher, rollups, results and bus.
 
         Args:
             repository: Where incidents and monitor states are stored.
             windows: The orgs' maintenance windows.
             confirmer: Re-runs failing checks from a second region.
             dispatcher: Where openings and resolutions go; the no-op dispatcher when None.
+            rollups: Where each primary check is counted; nothing is counted when None.
+            events: Where openings and resolutions are published; nothing is published when None.
+            results: Where each result is stored; nothing is stored when None.
+            checks: Where results and state changes are published; nothing is published when None.
         """
         self._repository = repository
         self._windows = windows
         self._confirmer = confirmer
         self._dispatcher: IncidentDispatcher = dispatcher if dispatcher is not None else NoopDispatcher()
+        self._rollups = rollups
+        self._events = events
+        self._results = results
+        self._checks = checks
 
     async def run_shard(self, prober: ShardRunner, targets: Sequence[MonitoredCheck]) -> list[TransitionResult]:
         """Run one shard of checks and apply each result.
@@ -363,19 +439,75 @@ class IncidentEngine:
             ),
             windows,
         )
-        applied, dispatches = self._commit(target, observation)
-        for change in dispatches:
-            self._dispatcher.dispatch(change)
+        stored_result = StoredCheckResult(
+            monitor_id=target.monitor_id,
+            result=result,
+            is_confirmation=is_confirmation,
+            in_maintenance=observation.in_maintenance,
+        )
+        fresh = self._store(target, stored_result)
+        applied, changes, state_change = self._commit(target, observation)
+        if self._checks is not None:
+            if fresh:
+                self._checks.completed(target.org_id, stored_result)
+            if state_change is not None:
+                self._checks.state_changed(state_change)
+        for change in changes:
+            if self._events is not None:
+                self._events.publish(change.event_type, change.incident)
+            self._dispatcher.dispatch(change.dispatch)
+        failed = result.outcome == "down"
         for effect in applied.effects:
             if isinstance(effect, RequestConfirmation):
                 confirmation = await self._confirmer.confirm(target, effect)
                 if confirmation is not None:
                     await self._apply(target, confirmation, windows, is_confirmation=True)
+                    failed = failed and confirmation.outcome == "down"
+        if not is_confirmation and not observation.in_maintenance:
+            self._count(target, result, failed=failed)
         return applied
+
+    def _store(self, target: MonitoredCheck, stored: StoredCheckResult) -> bool:
+        """Store a result, logging rather than raising a failure.
+
+        A result that could not be stored is still applied and published: losing its row
+        must not lose the outage it reports.
+
+        Args:
+            target: The monitor.
+            stored: The result.
+
+        Returns:
+            False only when the result was already stored, so a redelivery is not republished.
+        """
+        if self._results is None:
+            return True
+        try:
+            return self._results.record(target.org_id, stored)
+        except Exception:
+            logger.exception("cannot store a check result of monitor %s", target.monitor_id)
+            return True
+
+    def _count(self, target: MonitoredCheck, result: CheckResult, *, failed: bool) -> None:
+        """Count a primary check on its monitor's rollup, logging rather than raising a failure.
+
+        A lost count only dents one day's uptime, so it never stops the rest of the shard.
+
+        Args:
+            target: The monitor.
+            result: The primary result.
+            failed: Whether it counts as a failure.
+        """
+        if self._rollups is None:
+            return
+        try:
+            self._rollups.record(target.org_id, target.monitor_id, result.checked_at, failed=failed)
+        except Exception:
+            logger.exception("cannot count a check on the rollup of monitor %s", target.monitor_id)
 
     def _commit(
         self, target: MonitoredCheck, observation: Observation
-    ) -> tuple[TransitionResult, list[IncidentDispatch]]:
+    ) -> tuple[TransitionResult, list[StoredChange], StateChange | None]:
         """Transition the stored state and write it with its incident, retrying a lost race.
 
         Args:
@@ -383,7 +515,8 @@ class IncidentEngine:
             observation: The stamped observation.
 
         Returns:
-            The transition and the changes to dispatch once it is stored.
+            The transition, the changes to dispatch and publish once it is stored, and the
+            health or degraded change it stored, None when it stored none.
 
         Raises:
             EngineConflictError: When every attempt lost its race.
@@ -392,14 +525,14 @@ class IncidentEngine:
         for _ in range(MAX_ATTEMPTS):
             stored = self._repository.monitor_state(target.org_id, target.monitor_id)
             applied = transition(stored.state, observation, policy)
-            actions, dispatches = self._writes(target, stored, applied, observation.observed_at)
+            actions, changes = self._writes(target, stored, applied, observation.observed_at)
             if not actions:
-                return applied, dispatches
+                return applied, changes, None
             try:
                 self._repository.commit(actions)
             except IncidentConflictError:
                 continue
-            return applied, dispatches
+            return applied, changes, StateChange.between(stored.state, applied.state, observation.observed_at)
         msg = f"monitor {target.monitor_id} changed through {MAX_ATTEMPTS} attempts"
         raise EngineConflictError(msg)
 
@@ -409,8 +542,8 @@ class IncidentEngine:
         stored: StoredMonitorState,
         applied: TransitionResult,
         now: datetime,
-    ) -> tuple[list[dict[str, Any]], list[IncidentDispatch]]:
-        """Build the transaction a transition needs and the changes it will dispatch.
+    ) -> tuple[list[dict[str, Any]], list[StoredChange]]:
+        """Build the transaction a transition needs and the changes it will dispatch and publish.
 
         Args:
             target: The monitor.
@@ -420,46 +553,54 @@ class IncidentEngine:
 
         Returns:
             The actions to write, empty when nothing needs storing, and the changes to
-            dispatch once they are written.
+            dispatch and publish once they are written.
         """
         actions: list[dict[str, Any]] = []
-        dispatches: list[IncidentDispatch] = []
+        changes: list[StoredChange] = []
         for effect in applied.effects:
             if isinstance(effect, OpenIncident):
                 incident, update = _opened(target, effect, now)
                 actions.extend(self._repository.create_actions(incident, update))
-                dispatches.append(IncidentDispatch(org_id=target.org_id, monitor_id=target.monitor_id, effect=effect))
+                dispatch = IncidentDispatch(org_id=target.org_id, monitor_id=target.monitor_id, effect=effect)
+                changes.append(StoredChange(dispatch=dispatch, event_type="incident.opened", incident=incident))
             elif isinstance(effect, ResolveIncident):
                 current = self._repository.find(target.org_id, effect.incident_id)
                 if current is None or current.is_resolved:
                     continue
                 incident, update = _resolved(current, effect)
                 actions.extend(self._repository.post_actions(incident, update, expected_version=current.version))
-                dispatches.append(IncidentDispatch(org_id=target.org_id, monitor_id=target.monitor_id, effect=effect))
+                dispatch = IncidentDispatch(org_id=target.org_id, monitor_id=target.monitor_id, effect=effect)
+                changes.append(StoredChange(dispatch=dispatch, event_type="incident.resolved", incident=incident))
         if actions or not _only_stamps_changed(stored.state, applied.state):
             actions.append(self._repository.state_action(applied.state, expected_version=stored.version))
-        return actions, dispatches
+        return actions, changes
 
 
 def incident_engine(settings: Settings, confirmer: Confirmer) -> IncidentEngine:
-    """Return the engine a check pipeline runs, wired to the stored state and the alert sinks.
+    """Return the engine a check pipeline runs, wired to the stored state, sinks and rollups.
 
     Openings and resolutions go to `alert_dispatcher`, the same dispatcher manual incidents
     use, so each one is enqueued once per enabled sink. Maintenance holds an opening back
     twice: the state machine opens nothing from an observation a window covers, and the
-    dispatcher drops an opening while a window covers its monitor.
+    dispatcher drops an opening while a window covers its monitor. Each change is also published
+    to the product bus for the status renderer, and every result is stored and published as
+    `check.completed`.
 
     Args:
         settings: The settings naming the table and the sink queues.
         confirmer: Re-runs failing checks from a second region.
 
     Returns:
-        The engine over the single table, the org's maintenance windows and the alert
-        dispatcher.
+        The engine over the single table, the org's maintenance windows, the alert
+        dispatcher, the daily rollups, the stored results and the product bus.
     """
     return IncidentEngine(
         incident_repository(settings),
         maintenance_repository(settings),
         confirmer,
         alert_dispatcher(settings),
+        rollup_repository(settings),
+        events=incident_events(settings),
+        results=result_repository(settings),
+        checks=check_events(settings),
     )

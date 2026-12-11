@@ -11,8 +11,10 @@ import pytest
 
 from app.domains.alerts.dispatcher import AlertMessage
 from app.domains.alerts.repository import alert_sink_repository
+from app.domains.checks.events import CheckEvents
 from app.domains.checks.models import CheckConfig, CheckResult, Outcome, Timings
 from app.domains.checks.probe import Prober
+from app.domains.checks.results import ResultRepository
 from app.domains.incidents.dispatch import InMemoryDispatcher
 from app.domains.incidents.engine import (
     EngineConflictError,
@@ -22,6 +24,7 @@ from app.domains.incidents.engine import (
     incident_engine,
     release_open_incident,
 )
+from app.domains.incidents.events import IncidentEvents
 from app.domains.incidents.models import (
     MonitorState,
     NoOp,
@@ -34,17 +37,22 @@ from app.domains.incidents.records import IncidentUpdate
 from app.domains.incidents.repository import IncidentConflictError, IncidentRepository
 from app.domains.maintenance.models import MaintenanceWindow
 from app.domains.maintenance.repository import maintenance_repository
+from app.domains.statuspages.rollups import RollupRepository
+from app.domains.statuspages.uptime import DailyRollup
+from app.events import InMemoryEventPublisher, PublishedEvent
 from app.settings import Settings, get_settings
 from tests.domains.alerts.fakes import make_sink
 from tests.domains.checks.fakes import FakeResolver
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from mypy_boto3_dynamodb.service_resource import Table
     from mypy_boto3_sqs import SQSClient
 
+    from app.domains.checks.results import StoredCheckResult
     from app.domains.checks.ssrf import VettedTarget
+    from app.domains.incidents.engine import ResultRecorder
 
 pytestmark = pytest.mark.anyio
 
@@ -732,3 +740,313 @@ async def test_the_wired_engine_alerts_nobody_while_maintenance_covers_the_monit
     [trigger] = queued(sqs, webhook_queue)
     assert trigger.kind == "trigger"
     assert trigger.event.occurred_at == at(0)
+
+
+@pytest.fixture
+def rollups(table: Table) -> RollupRepository:
+    """Return the rollup repository over the mocked table.
+
+    Args:
+        table: The created single table.
+
+    Returns:
+        The repository.
+    """
+    _ = table
+    settings = get_settings()
+    return RollupRepository(prefix=settings.dynamodb_table_prefix, endpoint_url=settings.dynamodb_endpoint_url)
+
+
+def counted(rollups: RollupRepository) -> list[DailyRollup]:
+    """Return the monitor's rollups for the test day.
+
+    Args:
+        rollups: The rollup repository.
+
+    Returns:
+        The rollups stored for the day of `T0`.
+    """
+    return rollups.history(ORG, MONITOR, T0.date(), days=1)
+
+
+async def test_every_primary_check_is_counted_on_the_daily_rollup(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher, rollups: RollupRepository
+) -> None:
+    """Healthy checks write no state, yet each one is counted, and confirmed failures count as failures."""
+    engine = IncidentEngine(repository, Windows(), ScriptedConfirmer(), dispatcher, rollups)
+
+    await feed(engine, ["up", "up", "degraded", "down", "down"])
+
+    assert counted(rollups) == [DailyRollup(day=T0.date(), checks=5, failures=2)]
+
+
+async def test_a_failure_the_second_region_contradicts_counts_as_a_pass(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher, rollups: RollupRepository
+) -> None:
+    """A primary failure the confirmer sees passing is counted once, and not as a failure."""
+    engine = IncidentEngine(repository, Windows(), ScriptedConfirmer("up"), dispatcher, rollups)
+
+    await feed(engine, ["down", "down"])
+
+    assert counted(rollups) == [DailyRollup(day=T0.date(), checks=2, failures=0)]
+
+
+async def test_checks_inside_maintenance_are_not_counted(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher, rollups: RollupRepository
+) -> None:
+    """A window keeps its checks out of the uptime figures."""
+    engine = IncidentEngine(repository, Windows([window(0, 3)]), ScriptedConfirmer(), dispatcher, rollups)
+
+    await feed(engine, ["down", "down", "down", "up"])
+
+    assert counted(rollups) == [DailyRollup(day=T0.date(), checks=1, failures=0)]
+
+
+class BrokenRollups:
+    """A rollup store whose every write fails."""
+
+    def record(self, org_id: str, monitor_id: str, checked_at: datetime, *, failed: bool) -> None:
+        """Fail to count a check.
+
+        Args:
+            org_id: The monitor's org.
+            monitor_id: The monitor.
+            checked_at: When the check ran.
+            failed: Whether it counts as a failure.
+
+        Raises:
+            RuntimeError: Always.
+        """
+        del org_id, monitor_id, checked_at, failed
+        msg = "throttled"
+        raise RuntimeError(msg)
+
+
+async def test_a_lost_count_never_stops_the_incident(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher
+) -> None:
+    """A rollup write that fails is logged, and the outage still opens its incident."""
+    engine = IncidentEngine(repository, Windows(), ScriptedConfirmer(), dispatcher, BrokenRollups())
+
+    await feed(engine, failures(2))
+
+    assert len(opened(dispatcher)) == 1
+
+
+class RefusingPublisher:
+    """A bus publisher whose every put fails."""
+
+    def publish(self, detail_type: str, detail: Mapping[str, object]) -> None:
+        """Fail to publish.
+
+        Args:
+            detail_type: The event's `detail-type`.
+            detail: The event's `detail`.
+
+        Raises:
+            RuntimeError: Always.
+        """
+        del detail_type, detail
+        msg = "throttled"
+        raise RuntimeError(msg)
+
+
+async def test_an_opening_and_its_resolution_are_published_to_the_bus(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher
+) -> None:
+    """Each stored change puts one event naming the org and the monitor, for the status renderer."""
+    bus = InMemoryEventPublisher()
+    engine = IncidentEngine(repository, Windows(), ScriptedConfirmer(), dispatcher, events=IncidentEvents(bus))
+
+    await feed(engine, ["down", "down", "up", "up"])
+
+    [opening] = opened(dispatcher)
+    detail = {"org_id": ORG, "monitor_id": MONITOR, "monitor_ids": [MONITOR], "incident_id": opening.incident_id}
+    assert bus.published == [
+        PublishedEvent(detail_type="incident.opened", detail={**detail, "status": "investigating"}),
+        PublishedEvent(detail_type="incident.resolved", detail={**detail, "status": "resolved"}),
+    ]
+
+
+async def test_a_refused_publish_never_stops_the_incident(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher
+) -> None:
+    """A bus failure is logged, and the incident still opens, alerts and resolves."""
+    engine = IncidentEngine(
+        repository, Windows(), ScriptedConfirmer(), dispatcher, events=IncidentEvents(RefusingPublisher())
+    )
+
+    await feed(engine, ["down", "down", "up"])
+
+    assert len(opened(dispatcher)) == 1
+    assert len(resolved(dispatcher)) == 1
+
+
+@pytest.fixture
+def results(table: Table) -> ResultRepository:
+    """Return the result repository over the mocked table.
+
+    Args:
+        table: The created single table.
+
+    Returns:
+        The repository.
+    """
+    _ = table
+    settings = get_settings()
+    return ResultRepository(prefix=settings.dynamodb_table_prefix, endpoint_url=settings.dynamodb_endpoint_url)
+
+
+def checked(
+    repository: IncidentRepository,
+    results: ResultRecorder,
+    bus: InMemoryEventPublisher,
+    confirmer: ScriptedConfirmer | None = None,
+) -> IncidentEngine:
+    """Return an engine that stores results and publishes check events.
+
+    Args:
+        repository: The incident repository.
+        results: Where results are stored.
+        bus: Where events are published.
+        confirmer: The confirmer; one that confirms every failure when None.
+
+    Returns:
+        The engine.
+    """
+    return IncidentEngine(
+        repository,
+        Windows(),
+        confirmer if confirmer is not None else ScriptedConfirmer(),
+        results=results,
+        checks=CheckEvents(bus),
+    )
+
+
+def details(bus: InMemoryEventPublisher, detail_type: str) -> list[Mapping[str, object]]:
+    """Return the details of one type of event, in order.
+
+    Args:
+        bus: The recording bus.
+        detail_type: The event type.
+
+    Returns:
+        The details.
+    """
+    return [event.detail for event in bus.published if event.detail_type == detail_type]
+
+
+def health_moves(bus: InMemoryEventPublisher) -> list[tuple[object, object]]:
+    """Return each published state change as its health before and after.
+
+    Args:
+        bus: The recording bus.
+
+    Returns:
+        The moves, in order.
+    """
+    return [(detail["previous_health"], detail["health"]) for detail in details(bus, "check.state_changed")]
+
+
+class BrokenResults:
+    """A result store whose every write fails."""
+
+    def record(self, org_id: str, stored: StoredCheckResult) -> bool:
+        """Fail the write.
+
+        Args:
+            org_id: The org.
+            stored: The result.
+
+        Raises:
+            RuntimeError: Always.
+        """
+        del org_id, stored
+        msg = "throttled"
+        raise RuntimeError(msg)
+
+
+async def test_every_result_is_stored_and_published_newest_first(
+    repository: IncidentRepository, results: ResultRepository
+) -> None:
+    """Primary results and the confirmation they asked for are each stored and published once."""
+    bus = InMemoryEventPublisher()
+
+    await feed(checked(repository, results, bus), ["up", "down"])
+
+    page, _ = results.recent_page(ORG, MONITOR, limit=10, start_key=None)
+    assert [(entry.result.checked_at, entry.is_confirmation) for entry in page] == [
+        (at(1) + timedelta(seconds=5), True),
+        (at(1), False),
+        (at(0), False),
+    ]
+    assert [(detail["checked_at"], detail["is_confirmation"]) for detail in details(bus, "check.completed")] == [
+        (at(0).isoformat(), False),
+        (at(1).isoformat(), False),
+        ((at(1) + timedelta(seconds=5)).isoformat(), True),
+    ]
+
+
+async def test_an_outage_publishes_one_event_per_state_change(
+    repository: IncidentRepository, results: ResultRepository
+) -> None:
+    """Each move of the monitor's health is published once, and steady checks publish none."""
+    bus = InMemoryEventPublisher()
+
+    await feed(checked(repository, results, bus), ["up", "down", "down", "down", "up", "up"])
+
+    assert health_moves(bus) == [("up", "failing"), ("failing", "down"), ("down", "up")]
+
+
+async def test_redelivered_results_publish_nothing_again(
+    repository: IncidentRepository, results: ResultRepository
+) -> None:
+    """Applying every result of an outage a second time adds no event of either kind."""
+    bus = InMemoryEventPublisher()
+    engine = checked(repository, results, bus)
+    outcomes: list[Outcome] = ["up", "down", "down", "up"]
+    await feed(engine, outcomes)
+    published = list(bus.published)
+
+    await feed(engine, outcomes)
+
+    assert bus.published == published
+
+
+async def test_a_lost_race_publishes_no_state_change(table: Table, results: ResultRepository) -> None:
+    """When another writer stores the transition first, only that writer's change counts."""
+    _ = table
+    settings = get_settings()
+    racing = RacingRepository(prefix=settings.dynamodb_table_prefix, endpoint_url=settings.dynamodb_endpoint_url)
+    bus = InMemoryEventPublisher()
+
+    await checked(racing, results, bus, ScriptedConfirmer(None)).observe(
+        target(), result("down", 0), is_confirmation=False
+    )
+
+    assert health_moves(bus) == []
+    assert len(details(bus, "check.completed")) == 1
+
+
+async def test_a_degraded_check_is_a_state_change(repository: IncidentRepository, results: ResultRepository) -> None:
+    """A healthy monitor turning slow, and back, is published as two changes."""
+    bus = InMemoryEventPublisher()
+
+    await feed(checked(repository, results, bus), ["up", "degraded", "degraded", "up"])
+
+    assert [(detail["health"], detail["degraded"]) for detail in details(bus, "check.state_changed")] == [
+        ("up", True),
+        ("up", False),
+    ]
+
+
+async def test_a_result_that_cannot_be_stored_is_still_applied_and_published(
+    repository: IncidentRepository,
+) -> None:
+    """A failed result write is logged; the change and the result still reach the bus."""
+    bus = InMemoryEventPublisher()
+
+    await feed(checked(repository, BrokenResults(), bus), ["down"])
+
+    assert len(details(bus, "check.completed")) == 2
+    assert health_moves(bus) == [("up", "failing"), ("failing", "down")]

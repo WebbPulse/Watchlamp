@@ -30,6 +30,7 @@ variable "aws_account_id" {
   }
 }
 
+# tflint-ignore: terraform_unused_declarations
 variable "staging_profile" {
   description = "How much of the stack this environment provisions. 'none' switches the environment off."
   type        = string
@@ -46,28 +47,10 @@ variable "staging_profile" {
   }
 }
 
-variable "bootstrap_artifact_s3_key" {
-  description = "Key of the zip, in this account's Lambda artifact bucket, that the API function is created from. It must already exist when the function is created; the module ignores it afterwards because the deploy workflow publishes the code. The deploy workflow seeds the bootstrap.zip key."
-  type        = string
-  default     = "lambda/watchlamp-api/bootstrap.zip"
-
-  validation {
-    condition     = can(regex("^lambda/watchlamp-api/[A-Za-z0-9._-]+\\.zip$", var.bootstrap_artifact_s3_key))
-    error_message = "bootstrap_artifact_s3_key must be a zip under lambda/watchlamp-api/, the prefix the zip build uploads to."
-  }
-}
-
 variable "domain_name" {
   description = "Registered apex domain. Production owns its hosted zone; staging will serve staging.<domain_name> from a delegated child zone."
   type        = string
   default     = "watchlamp.dev"
-}
-
-variable "parent_route53_zone_id" {
-  description = "Hosted zone id of <domain_name> in the production account. Staging will write the NS delegation for staging.<domain_name> into it. Pushed to the staging workspace by WebbPulse-Platform (PLAT-294); unused until the delegation lands."
-  type        = string
-  default     = null
-  nullable    = true
 }
 
 variable "identity_issuer" {
@@ -143,5 +126,22 @@ variable "status_page_pending_custom_domains" {
   validation {
     condition     = length(setintersection(var.status_page_pending_custom_domains, var.status_page_custom_domains)) == 0
     error_message = "A custom domain is either pending or served, not both."
+  }
+}
+
+variable "staging_access_gate" {
+  description = "Put the staging API behind the shared staging access gate, whose REQUEST authorizer admits only requests carrying the x-origin-verify value it keeps in SSM. WebbPulse-Platform sets this on staging workspaces only; production never receives it and every gate resource is skipped there."
+  type        = bool
+  default     = false
+}
+
+variable "staging_access_users" {
+  description = "Email addresses allowed through the staging access gate; each becomes an invited Cognito user. WebbPulse-Platform sets this on staging workspaces only; production never receives it."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = !var.staging_access_gate || length(var.staging_access_users) > 0
+    error_message = "staging_access_users must list at least one email when staging_access_gate is true. An empty list is a gate nobody can open."
   }
 }

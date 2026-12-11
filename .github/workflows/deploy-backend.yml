@@ -61,7 +61,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: WebbPulse/WebbPulse-Artifacts/.github/workflows/python-lambda-zip.yml@84fd30388f224ceecf8317646ce03856b98f29c2
+    uses: WebbPulse/.github/.github/workflows/python-lambda-zip.yml@v3
     with:
       environment: ${{ needs.zip-gate.outputs.environment }}
       artifact-name: watchlamp-api
@@ -86,51 +86,85 @@ jobs:
       id-token: write
     steps:
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c # v6.2.4
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-west-2
 
-      - name: Publish the zip and move the live alias
+      - name: Publish the zip and move the live aliases
         env:
           FUNCTION_PREFIX: watchlamp-${{ needs.zip-gate.outputs.environment }}
-          FUNCTION_KEYS: api alert-worker
+          PRIMARY_FUNCTION_KEYS: api alert-worker check-worker status-renderer
+          CONFIRMER_FUNCTION_KEY: check-confirmer
+          PRIMARY_REGION: us-west-2
+          CONFIRMER_REGION: us-east-1
           ALIAS: live
           BUCKET: ${{ needs.zip.outputs.s3-bucket }}
           KEY: ${{ needs.zip.outputs.s3-key }}
           OBJECT_VERSION: ${{ needs.zip.outputs.s3-object-version }}
         run: |
           set -euo pipefail
-          VERSION_ARGS=()
-          if [ -n "$OBJECT_VERSION" ]; then
-            VERSION_ARGS=(--s3-object-version "$OBJECT_VERSION")
-          fi
-          for FUNCTION_KEY in $FUNCTION_KEYS; do
-            FUNCTION_NAME="${FUNCTION_PREFIX}-${FUNCTION_KEY}"
-            GET_ERR=$(mktemp)
-            if ! aws lambda get-function-configuration --function-name "$FUNCTION_NAME" > /dev/null 2> "$GET_ERR"; then
-              if grep -q -E "ResourceNotFoundException|AccessDeniedException" "$GET_ERR"; then
-                echo "::warning::${FUNCTION_NAME} is not provisioned yet, or the deploy role does not yet carry its deploy policy. Nothing is published; Terraform creates it from the bootstrap zip, and the next deploy publishes."
-                continue
-              fi
-              cat "$GET_ERR" >&2
-              exit 1
+
+          is_missing() {
+            grep -q -E "ResourceNotFoundException|AccessDeniedException|NoSuchBucket|AccessDenied" "$1"
+          }
+
+          publish() {
+            local function_name="$1" region="$2" bucket="$3" key="$4" object_version="$5"
+            local version_args=() get_err version
+            if [ -n "$object_version" ]; then
+              version_args=(--s3-object-version "$object_version")
             fi
-            VERSION=$(aws lambda update-function-code --function-name "$FUNCTION_NAME" \
-              --s3-bucket "$BUCKET" --s3-key "$KEY" "${VERSION_ARGS[@]}" \
+            get_err=$(mktemp)
+            if ! aws lambda get-function-configuration --region "$region" --function-name "$function_name" > /dev/null 2> "$get_err"; then
+              if is_missing "$get_err"; then
+                echo "::warning::${function_name} is not provisioned yet, or the deploy role does not yet carry its deploy policy. Nothing is published; Terraform creates it from the bootstrap zip, and the next deploy publishes."
+                return 0
+              fi
+              cat "$get_err" >&2
+              return 1
+            fi
+            version=$(aws lambda update-function-code --region "$region" --function-name "$function_name" \
+              --s3-bucket "$bucket" --s3-key "$key" "${version_args[@]}" \
               --publish --query Version --output text)
-            aws lambda wait published-version-active --function-name "$FUNCTION_NAME" --qualifier "$VERSION"
-            aws lambda update-alias --function-name "$FUNCTION_NAME" --name "$ALIAS" \
-              --function-version "$VERSION" > /dev/null
-            echo "${FUNCTION_NAME}:${ALIAS} -> ${VERSION} (s3://${BUCKET}/${KEY})"
+            aws lambda wait published-version-active --region "$region" --function-name "$function_name" --qualifier "$version"
+            aws lambda update-alias --region "$region" --function-name "$function_name" --name "$ALIAS" \
+              --function-version "$version" > /dev/null
+            echo "${function_name}:${ALIAS} -> ${version} (s3://${bucket}/${key}, ${region})"
             {
-              echo "### ${FUNCTION_NAME}"
+              echo "### ${function_name} (${region})"
               echo ""
               echo "| Alias | Version | Object |"
               echo "| --- | --- | --- |"
-              echo "| \`${ALIAS}\` | ${VERSION} | \`s3://${BUCKET}/${KEY}\` |"
+              echo "| \`${ALIAS}\` | ${version} | \`s3://${bucket}/${key}\` |"
             } >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          for FUNCTION_KEY in $PRIMARY_FUNCTION_KEYS; do
+            publish "${FUNCTION_PREFIX}-${FUNCTION_KEY}" "$PRIMARY_REGION" "$BUCKET" "$KEY" "$OBJECT_VERSION"
           done
+
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          CONFIRMER_BUCKET="${FUNCTION_PREFIX}-confirmer-${ACCOUNT_ID}-use1"
+          COPY_SOURCE="${BUCKET}/${KEY}"
+          if [ -n "$OBJECT_VERSION" ]; then
+            COPY_SOURCE="${COPY_SOURCE}?versionId=${OBJECT_VERSION}"
+          fi
+          COPY_ERR=$(mktemp)
+          if ! CONFIRMER_VERSION=$(aws s3api copy-object --region "$CONFIRMER_REGION" \
+            --bucket "$CONFIRMER_BUCKET" --key "$KEY" --copy-source "$COPY_SOURCE" \
+            --query 'VersionId' --output text 2> "$COPY_ERR"); then
+            if is_missing "$COPY_ERR"; then
+              echo "::warning::${CONFIRMER_BUCKET} is not provisioned yet, or the deploy role cannot write to it yet. The confirmer is not published."
+              exit 0
+            fi
+            cat "$COPY_ERR" >&2
+            exit 1
+          fi
+          if [ "$CONFIRMER_VERSION" = "None" ] || [ "$CONFIRMER_VERSION" = "null" ]; then
+            CONFIRMER_VERSION=""
+          fi
+          publish "${FUNCTION_PREFIX}-${CONFIRMER_FUNCTION_KEY}" "$CONFIRMER_REGION" "$CONFIRMER_BUCKET" "$KEY" "$CONFIRMER_VERSION"
 
       - name: Smoke the live alias with GET /health
         env:
@@ -168,3 +202,45 @@ jobs:
             exit 1
           fi
           echo "${FUNCTION_NAME}:${ALIAS} answered GET /health with 200."
+
+      - name: Smoke the check worker and the us-east-1 confirmer
+        env:
+          FUNCTION_PREFIX: watchlamp-${{ needs.zip-gate.outputs.environment }}
+          ALIAS: live
+        run: |
+          set -euo pipefail
+
+          smoke() {
+            local function_name="$1" region="$2" payload="$3" expectation="$4"
+            local invoke_err function_error
+            printf '%s' "$payload" > smoke-event.json
+            invoke_err=$(mktemp)
+            if ! function_error=$(aws lambda invoke --region "$region" --function-name "$function_name" --qualifier "$ALIAS" \
+              --cli-binary-format raw-in-base64-out --payload file://smoke-event.json \
+              --cli-read-timeout 90 --query FunctionError --output text smoke-response.json 2> "$invoke_err"); then
+              if grep -q -E "ResourceNotFoundException|AccessDeniedException" "$invoke_err"; then
+                echo "::warning::${function_name}:${ALIAS} is not provisioned yet, or the deploy role cannot invoke it yet. The smoke is skipped."
+                return 0
+              fi
+              cat "$invoke_err" >&2
+              return 1
+            fi
+            if [ "$function_error" != "None" ] && [ -n "$function_error" ]; then
+              echo "${function_name}:${ALIAS} raised ${function_error}."
+              cat smoke-response.json
+              return 1
+            fi
+            if ! jq -e "$expectation" smoke-response.json > /dev/null; then
+              echo "${function_name}:${ALIAS} answered, but not with ${expectation}."
+              cat smoke-response.json
+              return 1
+            fi
+            echo "${function_name}:${ALIAS} answered with ${expectation}."
+          }
+
+          smoke "${FUNCTION_PREFIX}-check-worker" us-west-2 \
+            '{"Records": []}' \
+            '.batchItemFailures == []'
+          smoke "${FUNCTION_PREFIX}-check-confirmer" us-east-1 \
+            '{"check": {"url": "http://127.0.0.1/"}}' \
+            '.region == "us-east-1" and .error_kind == "ssrf_blocked"'

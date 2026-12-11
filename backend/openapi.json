@@ -288,6 +288,7 @@
             "enum": [
               "delivered",
               "skipped",
+              "dropped_for_cap",
               "retrying",
               "rate_limited",
               "rejected",
@@ -770,6 +771,112 @@
           "keyword"
         ],
         "title": "KeywordAssertion",
+        "type": "object"
+      },
+      "LinearInstallComplete": {
+        "description": "What Linear redirected back with, relayed by the dashboard.\n\nAttributes:\n    code: The authorization code.\n    state: The signed `state` the install started with.\n    name: The new sink's label.",
+        "properties": {
+          "code": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "default": "Linear",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ],
+        "title": "LinearInstallComplete",
+        "type": "object"
+      },
+      "LinearInstallResult": {
+        "description": "The finished install.\n\nAttributes:\n    sink: The new sink, enabled only when its team was chosen for it.\n    teams: The teams the install can route to.",
+        "properties": {
+          "sink": {
+            "$ref": "#/components/schemas/AlertSink"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/LinearTeam"
+            },
+            "title": "Teams",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sink",
+          "teams"
+        ],
+        "title": "LinearInstallResult",
+        "type": "object"
+      },
+      "LinearInstallStart": {
+        "description": "Where to send the browser to install Watchlamp in Linear.\n\nAttributes:\n    authorize_url: Linear's consent screen, carrying a signed `state` for the caller's org.",
+        "properties": {
+          "authorize_url": {
+            "title": "Authorize Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorize_url"
+        ],
+        "title": "LinearInstallStart",
+        "type": "object"
+      },
+      "LinearTeam": {
+        "description": "A Linear team the installed app can create issues in.\n\nAttributes:\n    id: The team's UUID, the `team_id` a Linear sink routes to.\n    key: The team's short key, such as `ENG`.\n    name: The team's name.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name"
+        ],
+        "title": "LinearTeam",
+        "type": "object"
+      },
+      "LinearTeamList": {
+        "description": "The teams a sink's install can route to.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LinearTeam"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "LinearTeamList",
         "type": "object"
       },
       "MaintenanceCreate": {
@@ -1803,6 +1910,499 @@
         "summary": "Root"
       }
     },
+    "/api/auth/login": {
+      "post": {
+        "description": "Sign in with a password, or answer an MFA challenge when one is required.",
+        "operationId": "login_api_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The request carried no email address"
+          },
+          "401": {
+            "description": "The credentials were refused"
+          },
+          "403": {
+            "description": "The account is locked or password sign in is closed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "429": {
+            "description": "Too many sign in attempts from this address"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "description": "End the presented session and clear the refresh cookie. Always succeeds.",
+        "operationId": "logout_api_auth_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "The request did not come from an allowed origin"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/logout-all": {
+      "post": {
+        "description": "Revoke every session and device login for the caller and clear the refresh cookie.",
+        "operationId": "logout_all_api_auth_logout_all_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No bearer token was presented"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Logout All",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/oauth/providers": {
+      "get": {
+        "description": "The OAuth providers this deployment can actually sign a user in with.\n\nA provider is listed only when it has both a client id and a client secret.\nAnnotated `-> Any` with `response_model=None` so the OpenAPI schema still builds.",
+        "operationId": "oauth_providers_api_auth_oauth_providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "The OAuth providers this deployment can sign a user in with",
+        "tags": [
+          "identity",
+          "oauth"
+        ]
+      }
+    },
+    "/api/auth/passkeys/availability": {
+      "get": {
+        "description": "Whether this deployment offers passkeys, and whether they are an entry point.\n\nBoth flags are read back from settings rather than inferred from store presence.\nAnnotated `-> Any` with `response_model=None` so the OpenAPI schema still builds.",
+        "operationId": "passkey_availability_api_auth_passkeys_availability_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Whether this deployment offers passkeys, and passwordless sign-in",
+        "tags": [
+          "identity",
+          "passkeys"
+        ]
+      }
+    },
+    "/api/auth/password": {
+      "post": {
+        "description": "Change the caller's password, taking the subject from the verified claims.",
+        "operationId": "change_password_api_auth_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "The current password was refused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Change Password",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/refresh": {
+      "post": {
+        "description": "Exchange the refresh cookie for a new access token and a rotated cookie.",
+        "operationId": "refresh_api_auth_refresh_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "The refresh material was refused"
+          },
+          "403": {
+            "description": "The request did not come from an allowed origin"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "429": {
+            "description": "Too many refresh attempts from this address"
+          }
+        },
+        "summary": "Refresh",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "description": "Register an account, returning tokens unless the address already has one.\n\nThe body's `attributes` is client supplied: a non-object value is dropped, and the\nflow keeps only the keys named in `settings.registration_attributes`.",
+        "operationId": "register_api_auth_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "201": {
+            "description": "Account created and signed in"
+          },
+          "400": {
+            "description": "The request carried no email address"
+          },
+          "403": {
+            "description": "Registration or password sign up is closed on this deployment"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "429": {
+            "description": "Too many registration attempts from this address"
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/sessions": {
+      "get": {
+        "description": "List the caller's live sign-in sessions, marking the one this request came from.",
+        "operationId": "list_sessions_api_auth_sessions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No bearer token was presented"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "List Sessions",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/sessions/revoke-others": {
+      "post": {
+        "description": "Sign every one of the caller's sessions out except the one this request came from.\n\nAnswers with how many sessions ended, 0 when the caller had no other. The current\nsession is the access token's `sid`, so the refresh cookie stays valid.",
+        "operationId": "revoke_other_sessions_api_auth_sessions_revoke_others_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No bearer token was presented"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Revoke Other Sessions",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/sessions/{family_id}": {
+      "delete": {
+        "description": "Sign one of the caller's other sessions out.\n\nAnother user's session answers 404 like an unknown one. The session the request came\nfrom is refused with 400, since ending it is what `logout` does and clears the cookie.",
+        "operationId": "revoke_session_api_auth_sessions__family_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "title": "Family Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The session is the one the request came from"
+          },
+          "401": {
+            "description": "No bearer token was presented"
+          },
+          "404": {
+            "description": "No live session of that id belongs to the caller"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Revoke Session",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/step-up": {
+      "post": {
+        "description": "Re-authenticate inside the session, returning a fresher token and no cookie.\n\nOne route and three bodies: `{\"password\": ...}`, `{\"code\": ...}` or\n`{\"challenge_id\": ..., \"credential\": ...}`. None, or more than one, is the same 422,\nso a client is told what it sent rather than that its factor was wrong.",
+        "operationId": "step_up_api_auth_step_up_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No bearer token was presented, or the password or factor was refused"
+          },
+          "403": {
+            "description": "Password sign in is closed on this deployment"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "429": {
+            "description": "Too many attempts from this address, or the account is locked"
+          },
+          "501": {
+            "description": "A passkey step-up was sent to a deployment with passkeys off"
+          },
+          "503": {
+            "description": "Neither a password nor a second factor is available to this user"
+          }
+        },
+        "summary": "Step Up",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "description": "Report liveness and the table's state, answering 503 when the table is unreachable.\n\nArgs:\n    response: The outgoing response, whose status code drops to 503 on failure.\n\nReturns:\n    The liveness and database status.",
@@ -1874,7 +2474,7 @@
         ]
       },
       "post": {
-        "description": "Add an alert sink to the caller's org.\n\nArgs:\n    body: The sink to add, secrets included.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n\nReturns:\n    The sink, without its secrets.\n\nRaises:\n    HTTPException: 422 for an unavailable type, an invalid configuration or a refused\n        target, 409 past the per-org limit, 503 when secrets cannot be sealed.",
+        "description": "Add an alert sink to the caller's org, mailing an email sink's confirmation links.\n\nArgs:\n    body: The sink to add, secrets included.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n\nReturns:\n    The sink, without its secrets.\n\nRaises:\n    HTTPException: 422 for an unavailable type, an invalid configuration or a refused\n        target, 409 past the per-org limit, 503 when secrets cannot be sealed.",
         "operationId": "create_sink_v1_alert_sinks_post",
         "requestBody": {
           "content": {
@@ -1991,7 +2591,7 @@
         ]
       },
       "patch": {
-        "description": "Change one of the caller's alert sinks.\n\nArgs:\n    sink_id: The sink.\n    body: The change; a secret the new configuration leaves out keeps its value.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals and opens the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n\nReturns:\n    The sink as changed, without its secrets.\n\nRaises:\n    HTTPException: 404 for an unknown sink, 409 when it changed since `version`, 422 for\n        an invalid configuration or a refused target, 503 when secrets are unavailable.",
+        "description": "Change one of the caller's alert sinks, mailing an email sink's confirmation links.\n\nArgs:\n    sink_id: The sink.\n    body: The change; a secret the new configuration leaves out keeps its value.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals and opens the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n\nReturns:\n    The sink as changed, without its secrets.\n\nRaises:\n    HTTPException: 404 for an unknown sink, 409 when it changed since `version`, 422 for\n        an invalid configuration or a refused target, 503 when secrets are unavailable.",
         "operationId": "update_sink_v1_alert_sinks__sink_id__patch",
         "parameters": [
           {
@@ -2037,6 +2637,102 @@
           }
         },
         "summary": "Update Sink",
+        "tags": [
+          "alert-sinks"
+        ]
+      }
+    },
+    "/v1/email-confirmations/{token}": {
+      "get": {
+        "description": "Show the button that confirms an address wants Watchlamp alert email.\n\nFollowing the link changes nothing, so a mail scanner that fetches it confirms nothing.\n\nArgs:\n    token: The token from the confirmation link.\n\nReturns:\n    The page, or a 400 page for a malformed token.",
+        "operationId": "confirmation_page_v1_email_confirmations__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "text/html": {}
+            },
+            "description": "The link is malformed, unknown or expired."
+          },
+          "422": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Confirmation Page",
+        "tags": [
+          "alert-sinks"
+        ]
+      },
+      "post": {
+        "description": "Confirm that an address wants Watchlamp alert email.\n\nArgs:\n    token: The token from the confirmation link.\n    recipients: The confirmation repository.\n\nReturns:\n    A confirmation page, or a 400 page for a malformed, unknown or expired link.",
+        "operationId": "confirm_recipient_v1_email_confirmations__token__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "text/html": {}
+            },
+            "description": "The link is malformed, unknown or expired."
+          },
+          "422": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Confirm Recipient",
         "tags": [
           "alert-sinks"
         ]
@@ -2105,7 +2801,7 @@
         ]
       },
       "post": {
-        "description": "Declare a manual incident in the caller's org with its first update.\n\nArgs:\n    body: The incident and its first update.\n    org_id: The caller's org.\n    repository: The incident repository.\n    now: The current time.\n    dispatcher: Where the opening goes once stored.\n\nReturns:\n    The first update, with the new incident.",
+        "description": "Declare a manual incident in the caller's org with its first update.\n\nArgs:\n    body: The incident and its first update.\n    org_id: The caller's org.\n    repository: The incident repository.\n    now: The current time.\n    dispatcher: Where the opening goes once stored.\n    events: Where the opening is published once stored.\n\nReturns:\n    The first update, with the new incident.",
         "operationId": "declare_incident_v1_incidents_post",
         "requestBody": {
           "content": {
@@ -2303,7 +2999,7 @@
         ]
       },
       "post": {
-        "description": "Post a human update on one of the caller's incidents.\n\nArgs:\n    incident_id: The incident.\n    body: The update and the incident version it was written against.\n    org_id: The caller's org.\n    repository: The incident repository.\n    now: The current time.\n    dispatcher: Where a resolution goes once stored.\n\nReturns:\n    The update, with the incident's state after it.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version or a resolved incident.",
+        "description": "Post a human update on one of the caller's incidents.\n\nArgs:\n    incident_id: The incident.\n    body: The update and the incident version it was written against.\n    org_id: The caller's org.\n    repository: The incident repository.\n    now: The current time.\n    dispatcher: Where a resolution goes once stored.\n    events: Where the update or resolution is published once stored.\n\nReturns:\n    The update, with the incident's state after it.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version or a resolved incident.",
         "operationId": "post_incident_update_v1_incidents__incident_id__updates_post",
         "parameters": [
           {
@@ -2351,6 +3047,201 @@
         "summary": "Post Incident Update",
         "tags": [
           "incidents"
+        ]
+      }
+    },
+    "/v1/integrations/linear/callback": {
+      "get": {
+        "description": "Take Linear's redirect and forward it, unredeemed, to the dashboard.\n\nArgs:\n    dashboard_url: The dashboard origin.\n    code: The authorization code, when the tenant consented.\n    state: The signed `state` the install started with.\n    error: Linear's error, when the tenant declined or Linear failed.\n\nReturns:\n    A 303 to the dashboard's Linear callback page carrying the same parameters.\n\nRaises:\n    HTTPException: 503 when no dashboard URL is configured.",
+        "operationId": "install_callback_v1_integrations_linear_callback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Install Callback",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/v1/integrations/linear/complete": {
+      "post": {
+        "description": "Finish the install: redeem the code for the caller's org and store the sink.\n\nArgs:\n    body: The code and state Linear redirected back with.\n    org_id: The caller's org.\n    app: The Linear OAuth app.\n    http: Sends requests to Linear.\n    state_key: The key `state` is signed with.\n    repository: The sink repository.\n    sealer: Seals the tokens.\n\nReturns:\n    The new sink and the teams it can route to.\n\nRaises:\n    HTTPException: 400 for a state not signed for this org or a refused code, 502 when\n        Linear fails, 503 when the integration is not configured, 409 past the sink limit.",
+        "operationId": "complete_install_v1_integrations_linear_complete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinearInstallComplete"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinearInstallResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Complete Install",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/v1/integrations/linear/install": {
+      "post": {
+        "description": "Start installing Watchlamp in the caller's Linear workspace.\n\nArgs:\n    org_id: The caller's org.\n    app: The Linear OAuth app.\n    state_key: The key `state` is signed with.\n\nReturns:\n    The consent screen URL.\n\nRaises:\n    HTTPException: 503 when the app or the signing key is not configured.",
+        "operationId": "start_install_v1_integrations_linear_install_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinearInstallStart"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Start Install",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/v1/integrations/linear/sinks/{sink_id}/teams": {
+      "get": {
+        "description": "List the teams a Linear sink's install can route to.\n\nArgs:\n    sink_id: The sink.\n    org_id: The caller's org.\n    app: The Linear OAuth app, for refreshing the token.\n    http: Sends requests to Linear.\n    repository: The sink repository.\n    sealer: Opens the tokens and seals refreshed ones.\n\nReturns:\n    The teams, ordered by key.\n\nRaises:\n    HTTPException: 404 when the org holds no Linear sink by that id, 502 when Linear fails.",
+        "operationId": "list_teams_v1_integrations_linear_sinks__sink_id__teams_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sink_id",
+            "required": true,
+            "schema": {
+              "title": "Sink Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinearTeamList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "List Teams",
+        "tags": [
+          "integrations"
         ]
       }
     },

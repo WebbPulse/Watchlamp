@@ -12,12 +12,16 @@ checked. A shard that fails is logged and not retried: the next tick checks it a
 
 `confirm_handler` is the same code deployed in the second region. It re-runs the one check
 it is sent and answers with the result.
+
+Each invocation of either writes one cost metric line, its duration and how many monitors
+it checked, so the cost of a check can be read off CloudWatch.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING, Final, Protocol, TypedDict
@@ -29,6 +33,7 @@ from webbpulse.logging import configure_logging
 
 from app.crypto import master_key_source
 from app.domains.checks.confirmer import BotoLambdaInvoker, ConfirmRequest, LambdaConfirmer, arn_region
+from app.domains.checks.cost import InvocationMeter, invocation_meter
 from app.domains.checks.models import MAX_SHARD_SIZE
 from app.domains.checks.probe import SHARD_BUDGET_S, Prober
 from app.domains.incidents.engine import (
@@ -192,6 +197,7 @@ class CheckWorker:
         evictor: Takes stale members out of their shard.
         second_pass: Where a 30-second shard's second pass is queued, or None where there is none.
         budget_s: The most seconds one shard's probes may take.
+        meter: Records each invocation's duration and checks, or None to record nothing.
     """
 
     shards: ShardRepository
@@ -202,6 +208,7 @@ class CheckWorker:
     evictor: ShardEvictor
     second_pass: SecondPassQueue | None
     budget_s: float = SHARD_BUDGET_S
+    meter: InvocationMeter | None = None
 
     def targets(self, shard_id: str) -> list[MonitoredCheck]:
         """Load a shard's active monitors with their header values opened.
@@ -252,7 +259,7 @@ class CheckWorker:
         return await self.engine.run_shard(BudgetedProber(self.prober, self.budget_s), targets)
 
     async def handle(self, event: ShardEvent | SqsEvent) -> BatchResponse:
-        """Run the shard a schedule names, or each second pass in an SQS batch.
+        """Run the shard a schedule names, or each second pass in an SQS batch, and meter it.
 
         Args:
             event: The schedule's payload or the SQS batch.
@@ -264,11 +271,15 @@ class CheckWorker:
             runs = [(SecondPass.model_validate_json(record["body"]).shard_id, True) for record in event["Records"]]
         else:
             runs = [(event["shard_id"], False)]
+        started = time.perf_counter()
+        checks = 0
         for shard_id, second_pass in runs:
             try:
-                await self.run(shard_id, second_pass=second_pass)
+                checks += len(await self.run(shard_id, second_pass=second_pass))
             except Exception:
                 logger.exception("shard %s failed", shard_id)
+        if self.meter is not None:
+            self.meter.record(checks=checks, duration_s=time.perf_counter() - started)
         return {"batchItemFailures": []}
 
 
@@ -321,6 +332,7 @@ def build_worker(settings: Settings) -> CheckWorker:
         prober=prober,
         evictor=evictor,
         second_pass=second_pass,
+        meter=invocation_meter(settings, "check-worker"),
     )
 
 
@@ -374,18 +386,22 @@ def handler(event: ShardEvent | SqsEvent, context: object) -> BatchResponse:
     return asyncio.run(default_worker().handle(event))
 
 
-async def confirm(event: ConfirmEvent, prober: Prober) -> dict[str, object]:
+async def confirm(event: ConfirmEvent, prober: Prober, meter: InvocationMeter | None = None) -> dict[str, object]:
     """Re-run one check from this region.
 
     Args:
         event: The check to re-run.
         prober: This region's prober.
+        meter: Records the invocation's duration and its one check, or None to record nothing.
 
     Returns:
         The check result as JSON.
     """
+    started = time.perf_counter()
     request = ConfirmRequest.model_validate(event)
     result = await prober.check(request.check)
+    if meter is not None:
+        meter.record(checks=1, duration_s=time.perf_counter() - started)
     return result.model_dump(mode="json")
 
 
@@ -400,4 +416,6 @@ def confirm_handler(event: ConfirmEvent, context: object) -> dict[str, object]:
         The check result as JSON.
     """
     del context
-    return asyncio.run(confirm(event, Prober(region=get_settings().aws_region or LOCAL_REGION)))
+    settings = get_settings()
+    prober = Prober(region=settings.aws_region or LOCAL_REGION)
+    return asyncio.run(confirm(event, prober, invocation_meter(settings, "check-confirmer")))

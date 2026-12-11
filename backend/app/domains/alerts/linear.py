@@ -93,6 +93,16 @@ mutation WatchlampResolveIssue($issueId: String!, $comment: CommentCreateInput!,
   issueUpdate(id: $issueId, input: $update) { success issue { id identifier url } }
 }"""
 
+DONE_STATE_DOCUMENT = """\
+query WatchlampDoneState($teamId: String!) {
+  team(id: $teamId) { states(filter: { type: { eq: "completed" } }) { nodes { id name position } } }
+}"""
+
+TEAMS_DOCUMENT = """\
+query WatchlampTeams {
+  teams(first: 250) { nodes { id key name } }
+}"""
+
 
 @dataclass(frozen=True)
 class LinearSinkConfig:
@@ -204,6 +214,28 @@ class ResolveRequest(TypedDict):
     query: str
     operationName: Literal["WatchlampResolveIssue"]
     variables: ResolveVariables
+
+
+class DoneStateVariables(TypedDict):
+    """The variables of the team done-state query."""
+
+    teamId: str
+
+
+class DoneStateRequest(TypedDict):
+    """The JSON body that lists a team's completed workflow states."""
+
+    query: str
+    operationName: Literal["WatchlampDoneState"]
+    variables: DoneStateVariables
+
+
+class TeamsRequest(TypedDict):
+    """The JSON body that lists the teams the installed app can see."""
+
+    query: str
+    operationName: Literal["WatchlampTeams"]
+    variables: dict[str, str]
 
 
 class LinearDeliveryResult(BaseModel):
@@ -720,6 +752,169 @@ def parse_linear_response(
     if http_status != HTTPStatus.OK or envelope.data is None:
         return _failure(http_status, envelope.errors, headers, moment)
     return _read_data(operation, http_status, envelope, headers, moment)
+
+
+class LinearQueryResult(BaseModel):
+    """A classified Linear GraphQL response to a query, carrying its `data` on success.
+
+    Attributes:
+        outcome: Whether the call landed, must never be retried, or may be retried.
+        http_status: The response's status code.
+        error: Why the call failed, or None on success.
+        error_message: Linear's first error message, when it gave one.
+        retry_after: Seconds to wait before retrying, when the response said.
+        data: The response's `data` object on success.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    outcome: LinearOutcome
+    http_status: int
+    error: LinearError | None = None
+    error_message: str | None = None
+    retry_after: int | None = None
+    data: dict[str, object] | None = None
+
+
+def parse_linear_query(
+    http_status: int,
+    body: bytes,
+    headers: Mapping[str, str],
+    now: datetime | None = None,
+) -> LinearQueryResult:
+    """Classify a Linear GraphQL response to a query, keeping its `data` when it succeeded.
+
+    Args:
+        http_status: The response's status code.
+        body: The raw response body.
+        headers: The response headers, matched case-insensitively.
+        now: The current time for Retry-After and rate-limit resets; defaults to now in UTC.
+
+    Returns:
+        The classified result; a 200 with `data` and no errors is a success.
+    """
+    moment = now or datetime.now(UTC)
+    try:
+        envelope = _GraphQLEnvelope.model_validate(json.loads(body))
+    except (ValueError, ValidationError):
+        if HTTPStatus.OK <= http_status < HTTPStatus.MULTIPLE_CHOICES:
+            return LinearQueryResult(outcome="retryable_failure", http_status=http_status, error="malformed_response")
+        envelope = _GraphQLEnvelope()
+    if http_status != HTTPStatus.OK or envelope.data is None or envelope.errors:
+        failure = _failure(http_status, envelope.errors, headers, moment)
+        return LinearQueryResult(
+            outcome=failure.outcome,
+            http_status=http_status,
+            error=failure.error,
+            error_message=failure.error_message,
+            retry_after=failure.retry_after,
+        )
+    return LinearQueryResult(outcome="success", http_status=http_status, data=envelope.data)
+
+
+def build_done_state_request(team_id: str) -> DoneStateRequest:
+    """Build the query that lists a team's completed workflow states.
+
+    Args:
+        team_id: The Linear team.
+
+    Returns:
+        The GraphQL request body.
+    """
+    return DoneStateRequest(
+        query=DONE_STATE_DOCUMENT,
+        operationName="WatchlampDoneState",
+        variables=DoneStateVariables(teamId=team_id),
+    )
+
+
+def build_teams_request() -> TeamsRequest:
+    """Build the query that lists the teams the installed app can see.
+
+    Returns:
+        The GraphQL request body.
+    """
+    return TeamsRequest(query=TEAMS_DOCUMENT, operationName="WatchlampTeams", variables={})
+
+
+class _WorkflowState(BaseModel):
+    """One workflow state of a team."""
+
+    id: str
+    position: float
+
+
+class _StateConnection(BaseModel):
+    """A team's workflow states."""
+
+    nodes: list[_WorkflowState]
+
+
+class _TeamStates(BaseModel):
+    """A team and the workflow states the query selected."""
+
+    states: _StateConnection
+
+
+class LinearTeam(BaseModel):
+    """A Linear team the installed app can create issues in.
+
+    Attributes:
+        id: The team's UUID, the `team_id` a Linear sink routes to.
+        key: The team's short key, such as `ENG`.
+        name: The team's name.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    key: str
+    name: str
+
+
+class _TeamConnection(BaseModel):
+    """The `teams` connection."""
+
+    nodes: list[LinearTeam]
+
+
+def done_state_id(data: Mapping[str, object]) -> str | None:
+    """Pick the team's first completed workflow state from a done-state query's `data`.
+
+    A team may have several completed states; the one first in the team's workflow order is
+    the one Linear itself treats as Done.
+
+    Args:
+        data: The `data` of a `WatchlampDoneState` response.
+
+    Returns:
+        The state's id, or None when the team is gone or has no completed state.
+
+    Raises:
+        ValidationError: If the data is not shaped as the document asked.
+    """
+    if data.get("team") is None:
+        return None
+    states = _TeamStates.model_validate(data.get("team")).states.nodes
+    if not states:
+        return None
+    return min(states, key=lambda state: state.position).id
+
+
+def teams_from(data: Mapping[str, object]) -> tuple[LinearTeam, ...]:
+    """Read the teams out of a teams query's `data`.
+
+    Args:
+        data: The `data` of a `WatchlampTeams` response.
+
+    Returns:
+        The teams, ordered by key.
+
+    Raises:
+        ValidationError: If the data is not shaped as the document asked.
+    """
+    teams = _TeamConnection.model_validate(data.get("teams")).nodes
+    return tuple(sorted(teams, key=lambda team: team.key))
 
 
 @dataclass(frozen=True)

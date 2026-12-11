@@ -18,8 +18,8 @@ npm run test:run         # Vitest once; CI appends -- --coverage
 ```
 
 `@webbpulse/*` packages resolve from CodeArtifact through each app's `.npmrc`:
-run `aws codeartifact login --tool npm --domain webbpulse --domain-owner 432410731887 --repository npm --namespace @webbpulse --region us-west-2`
-before installing.
+run `aws codeartifact login --tool npm --domain webbpulse --domain-owner 432410731887 --repository npm --namespace webbpulse --region us-west-2 --profile WebbPulse-Artifacts/AgentToolkit >/dev/null 2>&1`
+before installing. Never read `~/.npmrc`.
 
 ### Backend (`backend/`)
 
@@ -32,9 +32,11 @@ uv run uvicorn app.main:app --reload       # every route
 PORT=8013 uv run python -m app.lambda_api  # as deployed
 ```
 
-`webbpulse` resolves from the CodeArtifact `codeartifact` uv index. Fetch the
-token inside the command that uses it, never in a separate `export` line:
-`UV_INDEX_CODEARTIFACT_USERNAME=aws UV_INDEX_CODEARTIFACT_PASSWORD="$(aws codeartifact get-authorization-token --profile WebbPulse-Artifacts/AgentToolkit --region us-west-2 --domain webbpulse --query authorizationToken --output text)" uv sync --locked`.
+`webbpulse` resolves from the CodeArtifact `codeartifact` uv index, whose URL
+carries the `aws@` username. uv authenticates through the `keyrings.codeartifact`
+keyring backend with `UV_KEYRING_PROVIDER=subprocess` and the machine's
+keyringrc pointing at the `WebbPulse-Artifacts/AgentToolkit` profile. Never call
+`aws codeartifact get-authorization-token` in a shell.
 The profile is `WebbPulse-Artifacts/AgentToolkit` (not `Artifacts/...`) and the
 domain lives in us-west-2; other regions answer "Domain not found".
 
@@ -97,7 +99,11 @@ Regenerate `.terraform.lock.hcl` after a provider change with
   which runs `app.lambda_api`. Domains register in `app/wiring.py`
   (`webbpulse.composition`); `status` is the only one so far
 - **Routes**: `GET /`, `GET /health` (describes the main table, 503 on
-  failure) and the `/v1/monitors` CRUD. API Gateway uses explicit route keys
+  failure) and the `/v1/monitors` CRUD. `GET /ping` (out of the schema, no
+  dependency call) is the Lambda Web Adapter readiness probe. The deployed app
+  (`app.lambda_api`) builds each domain on its first request
+  (`app/lazy_domains.py`), routed by `app/route_manifest.py`; after a route
+  change run `REGENERATE_ROUTE_MANIFEST=1 uv run pytest tests/test_lazy_domains.py -o addopts=`. API Gateway uses explicit route keys
   and no `$default`; tenant routes set `require_identity_jwt`. Other `/v1`
   domains are served by the app but not yet routed at the gateway
 - **Auth**: the native JWT authorizer (`identity_jwt` on `module "api"`) turns
@@ -131,7 +137,7 @@ Follows the global delivery pipeline. Repo-specific facts:
   artifact buckets. The `aws.use1` provider alias reaches `us-east-1` for the
   future cross-region confirmer and for any CloudFront ACM certificate.
 - State lives on the WebbPulse Terraform control plane, workspaces
-  `Watchlamp-staging` and `Watchlamp-production`, working directory `infra/`,
+  `Watchlamp-staging` and `Watchlamp`, working directory `infra/`,
   declared in WebbPulse-Platform. There is no `cloud` or `backend` block: the
   workspaces are VCS-driven. Each workspace passes `env/<environment>.tfvars`
   (environment, account, region, domain); the plan fails if the run role
@@ -140,9 +146,14 @@ Follows the global delivery pipeline. Repo-specific facts:
   created by the Route 53 Registrar), adopted by a production-only `import`
   block in `route53.tf`. Staging declares `parent_route53_zone_id` for the
   `staging.watchlamp.dev` delegation PLAT-294 will wire; nothing is delegated yet.
-- Terraform never ships application code: the API function is created from
-  `lambda/watchlamp-api/bootstrap.zip` in the account's
-  `webbpulse-lambda-artifacts-<account>-us-west-2` bucket, and CI publishes.
+- Terraform never ships application code, and a fresh account needs no
+  manual upload. Every function, the `lambda-api` ones (api, alert-worker)
+  and the `lambda-function` ones (check-worker, status-renderer,
+  check-confirmer), is created from the module's own placeholder package
+  (`bootstrap_package = "placeholder"`, platform modules 2.70.0+), sent with
+  the CreateFunction call, so nothing is uploaded to S3 first. CI publishes
+  the real code; the placeholders refuse every invocation until the first
+  deploy.
 - `deploy-backend.yml` builds the zip (WebbPulse-Artifacts
   `python-lambda-zip.yml`) when the Environment sets `LAMBDA_ARTIFACT_BUCKET`,
   then runs `update-function-code --publish`, moves `live` and smokes
@@ -152,7 +163,10 @@ Follows the global delivery pipeline. Repo-specific facts:
   or CodeArtifact (backend, both frontends, e2e local) and `all-checks-passed`
   counts the skips as success.
 - `e2e.yml` runs on completion of either deploy through `workflow_run`, so the
-  workflows keep the names `Deploy Backend` and `Deploy Frontend`.
+  workflows keep the names `Deploy Backend` and `Deploy Frontend`. A
+  `workflow_run` job runs on `main`, which the `staging` environment refuses
+  (PLAT-291), so for staging deploys it re-dispatches itself on `staging` with
+  the deployed `sha`, and that run publishes `e2e (staging)`.
 
 ### Environment variables (`staging`, `production`)
 

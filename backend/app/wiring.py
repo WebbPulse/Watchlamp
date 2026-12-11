@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 SERVICE_NAME_TEMPLATE: Final = "watchlamp-{domain}"
 """Service name pattern, matching the `SERVICE_NAME` Terraform sets on the function."""
 
+READINESS_PATH: Final = "/ping"
+"""The Lambda Web Adapter's readiness probe, answered by the shell with no domain or AWS call."""
+
 
 def _status_routers() -> Sequence[APIRouter]:
     """Import and return the status domain's routers.
@@ -57,6 +60,20 @@ def _incidents_routers() -> Sequence[APIRouter]:
     return [incidents, maintenance]
 
 
+def _identity_routers(settings: Settings) -> Sequence[APIRouter]:
+    """Import and build the identity domain's issuer router, which declares its own paths.
+
+    Args:
+        settings: The resolved application settings.
+
+    Returns:
+        The identity domain's routers.
+    """
+    from app.domains.identity.router import build_routers  # noqa: PLC0415
+
+    return build_routers(settings)
+
+
 def _statuspages_routers() -> Sequence[APIRouter]:
     """Import and return the status pages domain's routers.
 
@@ -72,11 +89,12 @@ def _alerts_routers() -> Sequence[APIRouter]:
     """Import and return the alert sinks domain's routers.
 
     Returns:
-        The alert sink and delivery record routers.
+        The alert sink, delivery record, email confirmation and Linear install routers.
     """
-    from app.domains.alerts.router import deliveries_router, router  # noqa: PLC0415
+    from app.domains.alerts.linear_router import router as linear_router  # noqa: PLC0415
+    from app.domains.alerts.router import confirmations_router, deliveries_router, router  # noqa: PLC0415
 
-    return [router, deliveries_router]
+    return [router, deliveries_router, confirmations_router, linear_router]
 
 
 DOMAINS: Final = composition.DomainRegistry(
@@ -116,8 +134,38 @@ DOMAINS: Final = composition.DomainRegistry(
             service_name_template=SERVICE_NAME_TEMPLATE,
             repositories=("main",),
         ),
+        composition.Domain(
+            name="identity",
+            title="Watchlamp identity",
+            load_unprefixed_routers=_identity_routers,
+            service_name_template=SERVICE_NAME_TEMPLATE,
+        ),
     ]
 )
+
+
+def _ping() -> dict[str, str]:
+    """Answer the readiness probe without touching a domain or a dependency.
+
+    Returns:
+        A fixed body naming the process as up.
+    """
+    return {"status": "ok"}
+
+
+def _add_readiness_route(app: FastAPI, domains: Sequence[composition.Domain]) -> None:
+    """Add the readiness probe the Lambda Web Adapter polls until init completes.
+
+    `/health` describes the main table, so probing it would hold every cold start on a
+    DynamoDB client and a network round trip. The probe is kept out of the OpenAPI
+    document because the gateway does not route it.
+
+    Args:
+        app: The application being built.
+        domains: The domains it serves, unused.
+    """
+    _ = domains
+    app.add_api_route(READINESS_PATH, _ping, methods=["GET"], include_in_schema=False)
 
 
 def _add_routing_middleware(app: FastAPI, domains: Sequence[composition.Domain]) -> None:
@@ -154,7 +202,7 @@ def build_app(
         settings=resolved,
         title=title,
         service_name="watchlamp-api",
-        after_routers=[_add_routing_middleware],
+        after_routers=[_add_readiness_route, _add_routing_middleware],
         instrument=True,
         version=VERSION,
         redirect_slashes=False,

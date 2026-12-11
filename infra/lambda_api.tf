@@ -30,27 +30,31 @@ locals {
         Resource = [aws_cloudwatch_event_bus.main.arn]
       },
       merge(module.secrets.read_policy_statement, { Sid = "EnvelopeMasterKey" }),
+      merge(module.linear_secrets.read_policy_statement, { Sid = "LinearClientSecret" }),
     ]
   })
 }
 
 module "api_lambda" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-api"
-  version = "2.52.0"
+  version = "2.70.0"
 
   name = local.prefix
 
-  code_delivery = "ci"
+  code_delivery     = "ci"
+  bootstrap_package = "placeholder"
 
   artifact = {
     s3_bucket = local.lambda_artifact_bucket_name
-    s3_key    = var.bootstrap_artifact_s3_key
+    s3_key    = "lambda/watchlamp-api/bootstrap.zip"
   }
 
   memory_size = 1024
   timeout     = 15
 
-  environment_variables = {
+  web_adapter_readiness_check_path = "/ping"
+
+  environment_variables = merge(local.status_page_api_environment, local.identity_api_environment, {
     ENVIRONMENT           = var.environment
     SERVICE_NAME          = "watchlamp-api"
     DYNAMODB_TABLE_PREFIX = local.prefix
@@ -59,7 +63,17 @@ module "api_lambda" {
 
     ENVELOPE_MASTER_SECRET_ID = module.secrets.arns["envelope-master"]
     ALERT_QUEUE_URLS          = jsonencode(local.alert_queue_urls)
-  }
+
+    API_URL                 = local.api_public_url
+    DASHBOARD_URL           = module.dashboard.frontend_url
+    LINEAR_CLIENT_ID        = local.linear_client_id
+    LINEAR_CLIENT_SECRET_ID = module.linear_secrets.arns["linear-client-secret"]
+    LINEAR_REDIRECT_URI     = local.linear_redirect_uri
+
+    CHECK_SCHEDULE_GROUP     = aws_scheduler_schedule_group.checks.name
+    CHECK_SCHEDULER_ROLE_ARN = aws_iam_role.check_scheduler.arn
+    CHECK_WORKER_ARN         = local.check_worker_alias_arn
+  })
 
   api_role = {
     inline_policies = {
@@ -73,7 +87,7 @@ module "api_lambda" {
       handler     = "app.alert_worker.handler"
       timeout     = local.alert_worker_timeout_seconds
       memory_size = 512
-      description = "Delivers queued incident alerts to email, webhook and Standupless sinks"
+      description = "Delivers queued incident alerts to email, webhook, Standupless and Linear sinks"
       environment_variables = {
         SERVICE_NAME           = "watchlamp-alert-worker"
         STANDUPLESS_ALERTS_URL = local.standupless_alerts_url
@@ -85,7 +99,7 @@ module "api_lambda" {
     inline_policies = {
       alert-worker = local.alert_worker_policy
     }
-    secret_arns = [module.secrets.arns["envelope-master"]]
+    secret_arns = [module.secrets.arns["envelope-master"], module.linear_secrets.arns["linear-client-secret"]]
   }
 
   log_retention_days    = 7

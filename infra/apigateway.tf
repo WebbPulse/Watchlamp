@@ -6,7 +6,7 @@ locals {
 
 module "api" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/http-api"
-  version = "2.52.0"
+  version = "2.70.0"
 
   name = "${local.prefix}-api"
 
@@ -19,6 +19,8 @@ module "api" {
   routes = {
     "GET /health" = { integration = "api" }
     "GET /"       = { integration = "api" }
+
+    "ANY /api/auth/{proxy+}" = { integration = "api" }
 
     "GET /v1/monitors"                 = local.tenant_route
     "POST /v1/monitors"                = local.tenant_route
@@ -50,9 +52,19 @@ module "api" {
     "GET /v1/alert-sinks/{sink_id}"    = local.tenant_route
     "PATCH /v1/alert-sinks/{sink_id}"  = local.tenant_route
     "DELETE /v1/alert-sinks/{sink_id}" = local.tenant_route
+
+    "GET /v1/email-confirmations/{token}"  = { integration = "api" }
+    "POST /v1/email-confirmations/{token}" = { integration = "api" }
+
+    "POST /v1/integrations/linear/install"              = local.tenant_route
+    "POST /v1/integrations/linear/complete"             = local.tenant_route
+    "GET /v1/integrations/linear/sinks/{sink_id}/teams" = local.tenant_route
+    "GET /v1/integrations/linear/callback"              = { integration = "api" }
   }
 
-  identity_jwt = var.identity_issuer == null ? null : {
+  authorizer_id = local.staging_gate_enabled ? module.staging_access_gate[0].http_api_authorizer_id : null
+
+  identity_jwt = var.identity_issuer == null || local.identity_jwt_gate_enforced ? null : {
     issuer   = var.identity_issuer
     audience = local.identity_audience
   }

@@ -13,6 +13,16 @@ output "api_url" {
   value       = module.api.api_url
 }
 
+output "api_id" {
+  description = "ID of the HTTP API, read by the deployed e2e suite as E2E_API_ID"
+  value       = module.api.api_id
+}
+
+output "api_access_log_group" {
+  description = "Name of the HTTP API access log group, read by the deployed e2e suite as E2E_ACCESS_LOG_GROUP"
+  value       = module.api.access_log_group_name
+}
+
 output "api_function_name" {
   description = "Name of the API Lambda function, used by the deploy workflow to publish code"
   value       = module.api_lambda.function_name
@@ -88,6 +98,21 @@ output "identity_audience" {
   value       = local.identity_audience
 }
 
+output "identity_issuer" {
+  description = "The issuer Watchlamp's own identity function signs as and serves discovery under. Set identity_issuer in the env tfvars to exactly this value to turn the gateway's JWT authorizer on."
+  value       = module.identity.issuer
+}
+
+output "identity_signing_key_arns" {
+  description = "ARNs of the KMS keys the identity function signs access tokens with, active signer first."
+  value       = module.identity.signing_key_arns
+}
+
+output "identity_table_names" {
+  description = "Physical names of the identity tables, keyed by logical name, the users table included."
+  value       = merge(module.identity.table_names, module.identity_users.table_names)
+}
+
 output "identity_jwt_route_keys" {
   description = "Route keys that require a verified tenant token. Enforced at the gateway once identity_issuer is set, and by the app's claims dependency in every case."
   value       = module.api.identity_jwt_route_keys
@@ -116,11 +141,51 @@ output "status_page_aliases" {
 output "status_page_pending_certificate_validation" {
   description = "DNS records each pending custom domain's tenant must publish before the domain can move to status_page_custom_domains, by hostname"
   value = {
-    for option in flatten(aws_acm_certificate.status_pages_pending[*].domain_validation_options) :
+    for option in module.status_page_pending_certificate.unvalidated_domain_validation_options :
     option.domain_name => {
       name  = option.resource_record_name
       type  = option.resource_record_type
       value = option.resource_record_value
     }
   }
+}
+
+output "stripe_price_lookup_keys" {
+  description = "Lookup keys of Watchlamp's Stripe prices, by price key, for the API to resolve with find_price_id, or null while stripe_billing_enabled is false."
+  value       = one(module.stripe_billing[*].price_lookup_keys)
+}
+
+output "stripe_meter_event_names" {
+  description = "Event names the API sends Stripe meter events under, by meter key, or null while stripe_billing_enabled is false."
+  value       = one(module.stripe_billing[*].meter_event_names)
+}
+
+output "stripe_webhook_secret_parameter_name" {
+  description = "SSM SecureString the Stripe webhook signing secret is written to, or null while stripe_billing_enabled is false."
+  value       = one(module.stripe_billing[*].webhook_secret_parameter_name)
+}
+
+output "stripe_portal_configuration_id" {
+  description = "Customer portal configuration the API passes when it creates portal sessions, or null while stripe_billing_enabled is false."
+  value       = one(module.stripe_billing[*].portal_configuration_id)
+}
+
+output "staging_access_gate_hosted_ui" {
+  description = "Cognito hosted UI base URL of the staging access gate (null when the gate is off)"
+  value       = one(module.staging_access_gate[*].hosted_ui_domain)
+}
+
+output "staging_access_gate_user_pool_id" {
+  description = "Cognito user pool id of the staging access gate (null when the gate is off)"
+  value       = one(module.staging_access_gate[*].user_pool_id)
+}
+
+output "staging_access_gate_ssm_parameter_name" {
+  description = "SSM SecureString holding the x-origin-verify value (null when the gate is off). Value for E2E_GATE_SSM_PARAMETER on the staging GitHub Environment; the suite reads it with decryption and never prints it."
+  value       = one(module.staging_access_gate[*].origin_verify_ssm_parameter_name)
+}
+
+output "e2e_identity_route_keys" {
+  description = "JSON array of the METHOD /path route keys the staging access gate requires an identity access token on (null when the gate is off). Value for E2E_IDENTITY_ROUTE_KEYS on the staging GitHub Environment, which Platform publishes; an empty array means the gate enforces no route."
+  value       = length(module.staging_access_gate) == 0 ? null : jsonencode(module.staging_access_gate[0].identity_jwt_route_keys)
 }
