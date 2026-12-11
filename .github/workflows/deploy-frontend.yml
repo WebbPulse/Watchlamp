@@ -94,6 +94,7 @@ jobs:
       build-env-json: ${{ needs.resolve-env.outputs.build-env-json }}
       s3-bucket: ${{ needs.resolve-env.outputs.status-page-s3-bucket }}
       cloudfront-distribution-id: ${{ needs.resolve-env.outputs.status-page-cloudfront-distribution-id }}
+      delete-exclude: pages/*
       invalidate-cloudfront: false
       aws-region: us-west-2
       codeartifact-domain: webbpulse
