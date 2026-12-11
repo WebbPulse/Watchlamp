@@ -48,13 +48,18 @@ variable "staging_profile" {
 }
 
 variable "bootstrap_artifact_s3_key" {
-  description = "Key of the zip, in this account's Lambda artifact bucket, that the API function is created from. It must already exist when the function is created; the module ignores it afterwards because the deploy workflow publishes the code. The deploy workflow seeds the bootstrap.zip key."
+  description = "Key of the placeholder zip Terraform uploads to this account's Lambda artifact bucket and to the confirmer's us-east-1 bucket, which every function is created from. The functions ignore it once they exist, because the deploy workflow publishes the code. It must differ from the key the deploy workflow seeds, so Terraform never writes over a key CI owns."
   type        = string
-  default     = "lambda/watchlamp-api/bootstrap.zip"
+  default     = "lambda/watchlamp-api/terraform-seed.zip"
 
   validation {
     condition     = can(regex("^lambda/watchlamp-api/[A-Za-z0-9._-]+\\.zip$", var.bootstrap_artifact_s3_key))
     error_message = "bootstrap_artifact_s3_key must be a zip under lambda/watchlamp-api/, the prefix the zip build uploads to."
+  }
+
+  validation {
+    condition     = var.bootstrap_artifact_s3_key != "lambda/watchlamp-api/bootstrap.zip"
+    error_message = "bootstrap_artifact_s3_key must not be lambda/watchlamp-api/bootstrap.zip: deploy-backend.yml seeds that key, and Terraform must not write over it."
   }
 }
 

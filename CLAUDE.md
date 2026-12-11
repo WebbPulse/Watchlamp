@@ -142,9 +142,12 @@ Follows the global delivery pipeline. Repo-specific facts:
   created by the Route 53 Registrar), adopted by a production-only `import`
   block in `route53.tf`. Staging declares `parent_route53_zone_id` for the
   `staging.watchlamp.dev` delegation PLAT-294 will wire; nothing is delegated yet.
-- Terraform never ships application code: the API function is created from
-  `lambda/watchlamp-api/bootstrap.zip` in the account's
-  `webbpulse-lambda-artifacts-<account>-us-west-2` bucket, and CI publishes.
+- Terraform never ships application code: every function is created from a
+  placeholder zip Terraform uploads itself (`infra/lambda_seed.tf`) to
+  `lambda/watchlamp-api/terraform-seed.zip` in the account's
+  `webbpulse-lambda-artifacts-<account>-us-west-2` bucket and the confirmer's
+  us-east-1 bucket, and CI publishes. A fresh account needs no manual upload.
+  The placeholder exits non-zero until the first deploy.
 - `deploy-backend.yml` builds the zip (WebbPulse-Artifacts
   `python-lambda-zip.yml`) when the Environment sets `LAMBDA_ARTIFACT_BUCKET`,
   then runs `update-function-code --publish`, moves `live` and smokes
