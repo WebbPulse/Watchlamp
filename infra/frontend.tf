@@ -1,6 +1,6 @@
 module "dashboard" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/spa-frontend"
-  version = "2.65.0"
+  version = "2.69.0"
 
   name = "${local.prefix}-dashboard"
 
@@ -22,7 +22,7 @@ module "dashboard" {
 
 module "status_page" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/spa-frontend"
-  version = "2.65.0"
+  version = "2.69.0"
 
   name = "${local.prefix}-status-page"
 
@@ -40,7 +40,7 @@ module "status_page" {
   }
 
   aliases                  = local.status_page_aliases
-  acm_certificate_arn      = one(aws_acm_certificate_validation.status_pages[*].certificate_arn)
+  acm_certificate_arn      = module.status_page_certificate.certificate_arn
   spa_fallback_error_codes = []
 
   viewer_request_function_arn = aws_cloudfront_function.status_host_router.arn

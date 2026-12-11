@@ -6,12 +6,6 @@ locals {
 
   status_page_aliases = local.status_page_domain_enabled ? concat([local.status_page_wildcard], var.status_page_custom_domains) : []
 
-  status_page_own_validations = local.status_page_domain_enabled ? {
-    for option in aws_acm_certificate.status_pages[0].domain_validation_options :
-    option.domain_name => option
-    if option.domain_name == local.status_page_wildcard
-  } : {}
-
   status_page_api_environment = {
     STATUS_DOMAIN        = var.status_page_domain == null ? "" : var.status_page_domain
     STATUS_HOSTS_KVS_ARN = aws_cloudfront_key_value_store.status_hosts.arn
@@ -48,55 +42,56 @@ resource "aws_cloudfront_function" "status_host_router" {
   key_value_store_associations = [aws_cloudfront_key_value_store.status_hosts.arn]
 }
 
-resource "aws_acm_certificate" "status_pages" {
-  count    = local.status_page_domain_enabled ? 1 : 0
-  provider = aws.use1
+module "status_page_certificate" {
+  source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/acm-certificate"
+  version = "2.69.0"
 
-  domain_name               = local.status_page_wildcard
+  providers = {
+    aws         = aws.use1
+    aws.records = aws
+  }
+
+  enabled                   = local.status_page_domain_enabled
+  domain_name               = coalesce(local.status_page_wildcard, "*.status.invalid")
   subject_alternative_names = var.status_page_custom_domains
-  validation_method         = "DNS"
+  zone_id                   = local.status_page_zone_id
+  validation_record_domains = local.status_page_domain_enabled ? [local.status_page_wildcard] : []
+}
 
-  lifecycle {
-    create_before_destroy = true
+module "status_page_pending_certificate" {
+  source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/acm-certificate"
+  version = "2.69.0"
 
-    precondition {
-      condition     = local.status_page_zone_id != null
-      error_message = "status_page_domain needs this environment's hosted zone for certificate validation and DNS; only production holds one until PLAT-294 delegates staging."
-    }
+  providers = {
+    aws         = aws.use1
+    aws.records = aws
   }
+
+  enabled                   = length(var.status_page_pending_custom_domains) > 0
+  domain_name               = try(var.status_page_pending_custom_domains[0], "pending.status.invalid")
+  subject_alternative_names = slice(var.status_page_pending_custom_domains, min(1, length(var.status_page_pending_custom_domains)), length(var.status_page_pending_custom_domains))
+  validation_record_domains = []
+  wait_for_validation       = false
 }
 
-resource "aws_route53_record" "status_page_certificate_validation" {
-  for_each = local.status_page_own_validations
-
-  zone_id         = local.status_page_zone_id
-  name            = each.value.resource_record_name
-  type            = each.value.resource_record_type
-  ttl             = 60
-  records         = [each.value.resource_record_value]
-  allow_overwrite = true
+moved {
+  from = aws_acm_certificate.status_pages
+  to   = module.status_page_certificate.aws_acm_certificate.this
 }
 
-resource "aws_acm_certificate_validation" "status_pages" {
-  count    = local.status_page_domain_enabled ? 1 : 0
-  provider = aws.use1
-
-  certificate_arn = aws_acm_certificate.status_pages[0].arn
-
-  depends_on = [aws_route53_record.status_page_certificate_validation]
+moved {
+  from = aws_route53_record.status_page_certificate_validation
+  to   = module.status_page_certificate.aws_route53_record.validation
 }
 
-resource "aws_acm_certificate" "status_pages_pending" {
-  count    = length(var.status_page_pending_custom_domains) > 0 ? 1 : 0
-  provider = aws.use1
+moved {
+  from = aws_acm_certificate_validation.status_pages
+  to   = module.status_page_certificate.aws_acm_certificate_validation.this
+}
 
-  domain_name               = var.status_page_pending_custom_domains[0]
-  subject_alternative_names = slice(var.status_page_pending_custom_domains, 1, length(var.status_page_pending_custom_domains))
-  validation_method         = "DNS"
-
-  lifecycle {
-    create_before_destroy = true
-  }
+moved {
+  from = aws_acm_certificate.status_pages_pending
+  to   = module.status_page_pending_certificate.aws_acm_certificate.this
 }
 
 resource "aws_iam_role_policy" "api_status_hosts_writer" {
