@@ -13,7 +13,7 @@ locals {
   } : {}
 
   status_page_api_environment = {
-    STATUS_DOMAIN        = coalesce(var.status_page_domain, "")
+    STATUS_DOMAIN        = var.status_page_domain == null ? "" : var.status_page_domain
     STATUS_HOSTS_KVS_ARN = aws_cloudfront_key_value_store.status_hosts.arn
   }
 
