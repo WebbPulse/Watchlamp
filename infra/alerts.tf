@@ -66,7 +66,7 @@ locals {
 
 module "alert_queue" {
   source   = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/sqs-queue"
-  version  = "2.69.0"
+  version  = "2.70.0"
   for_each = local.alert_sink_types
 
   name = "${local.prefix}-alerts-${each.key}"
@@ -95,7 +95,7 @@ resource "aws_cloudwatch_metric_alarm" "alert_dead_letters" {
 
 module "alert_worker_events" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-event-source"
-  version = "2.69.0"
+  version = "2.70.0"
 
   function_name            = module.api_lambda.workers["alert-worker"].alias_arn
   function_timeout_seconds = local.alert_worker_timeout_seconds
@@ -114,7 +114,7 @@ module "alert_worker_events" {
 
 module "linear_secrets" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/app-secrets"
-  version = "2.69.0"
+  version = "2.70.0"
 
   name_prefix = "${local.project}/${var.environment}"
 

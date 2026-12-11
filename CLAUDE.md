@@ -147,16 +147,13 @@ Follows the global delivery pipeline. Repo-specific facts:
   block in `route53.tf`. Staging declares `parent_route53_zone_id` for the
   `staging.watchlamp.dev` delegation PLAT-294 will wire; nothing is delegated yet.
 - Terraform never ships application code, and a fresh account needs no
-  manual upload. The `lambda-api` functions (api, alert-worker) are created
-  from the module's own placeholder package (`bootstrap_package =
-  "placeholder"`, platform modules 2.65.0+). The `lambda-function` based
-  functions (check-worker, status-renderer, check-confirmer) are created from
-  a placeholder zip Terraform uploads itself (`infra/lambda_seed.tf`) to
-  `lambda/watchlamp-api/terraform-seed.zip` in the account's
-  `webbpulse-lambda-artifacts-<account>-us-west-2` bucket and the confirmer's
-  us-east-1 bucket, until PLAT-514 gives `lambda-function` the same input.
-  CI publishes the real code; the placeholders refuse every invocation until
-  the first deploy.
+  manual upload. Every function, the `lambda-api` ones (api, alert-worker)
+  and the `lambda-function` ones (check-worker, status-renderer,
+  check-confirmer), is created from the module's own placeholder package
+  (`bootstrap_package = "placeholder"`, platform modules 2.70.0+), sent with
+  the CreateFunction call, so nothing is uploaded to S3 first. CI publishes
+  the real code; the placeholders refuse every invocation until the first
+  deploy.
 - `deploy-backend.yml` builds the zip (WebbPulse-Artifacts
   `python-lambda-zip.yml`) when the Environment sets `LAMBDA_ARTIFACT_BUCKET`,
   then runs `update-function-code --publish`, moves `live` and smokes

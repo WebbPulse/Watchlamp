@@ -11,7 +11,7 @@ locals {
 
 module "status_renderer" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-function"
-  version = "2.69.0"
+  version = "2.70.0"
 
   function_name = local.status_renderer_function_name
   description   = "Re-renders each status page's status.json on monitor and incident changes, and nightly"
@@ -21,10 +21,7 @@ module "status_renderer" {
   memory_size   = 512
   timeout       = local.status_renderer_timeout_seconds
 
-  code = {
-    s3_bucket = local.lambda_artifact_bucket_name
-    s3_key    = aws_s3_object.lambda_seed.key
-  }
+  bootstrap_package = "placeholder"
 
   environment_variables = {
     ENVIRONMENT           = var.environment

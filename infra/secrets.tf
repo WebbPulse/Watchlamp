@@ -1,6 +1,6 @@
 module "secrets" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/app-secrets"
-  version = "2.69.0"
+  version = "2.70.0"
 
   name_prefix = "${local.project}/${var.environment}"
 

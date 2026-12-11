@@ -37,7 +37,7 @@ locals {
 
 module "api_lambda" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-api"
-  version = "2.69.0"
+  version = "2.70.0"
 
   name = local.prefix
 
@@ -46,7 +46,7 @@ module "api_lambda" {
 
   artifact = {
     s3_bucket = local.lambda_artifact_bucket_name
-    s3_key    = var.bootstrap_artifact_s3_key
+    s3_key    = "lambda/watchlamp-api/bootstrap.zip"
   }
 
   memory_size = 1024

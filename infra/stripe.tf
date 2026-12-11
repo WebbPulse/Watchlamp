@@ -84,7 +84,7 @@ provider "stripe" {
 
 module "stripe_billing" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/stripe-billing"
-  version = "2.69.0"
+  version = "2.70.0"
   count   = var.stripe_billing_enabled ? 1 : 0
 
   product           = local.project
