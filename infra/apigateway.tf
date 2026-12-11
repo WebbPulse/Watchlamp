@@ -62,7 +62,9 @@ module "api" {
     "GET /v1/integrations/linear/callback"              = { integration = "api" }
   }
 
-  identity_jwt = var.identity_issuer == null ? null : {
+  authorizer_id = local.staging_gate_enabled ? module.staging_access_gate[0].http_api_authorizer_id : null
+
+  identity_jwt = var.identity_issuer == null || local.identity_jwt_gate_enforced ? null : {
     issuer   = var.identity_issuer
     audience = local.identity_audience
   }

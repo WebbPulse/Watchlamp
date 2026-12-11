@@ -128,3 +128,20 @@ variable "status_page_pending_custom_domains" {
     error_message = "A custom domain is either pending or served, not both."
   }
 }
+
+variable "staging_access_gate" {
+  description = "Put the staging API behind the shared staging access gate, whose REQUEST authorizer admits only requests carrying the x-origin-verify value it keeps in SSM. WebbPulse-Platform sets this on staging workspaces only; production never receives it and every gate resource is skipped there."
+  type        = bool
+  default     = false
+}
+
+variable "staging_access_users" {
+  description = "Email addresses allowed through the staging access gate; each becomes an invited Cognito user. WebbPulse-Platform sets this on staging workspaces only; production never receives it."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = !var.staging_access_gate || length(var.staging_access_users) > 0
+    error_message = "staging_access_users must list at least one email when staging_access_gate is true. An empty list is a gate nobody can open."
+  }
+}
