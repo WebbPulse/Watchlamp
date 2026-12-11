@@ -8,10 +8,12 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import pytest
 
 from app.domains.incidents.dispatch import InMemoryDispatcher
+from app.domains.incidents.events import IncidentEvents
 from app.domains.incidents.models import MonitorState, OpenIncident, OpenIncidentRecord, ResolveIncident
 from app.domains.incidents.records import Incident
 from app.domains.incidents.repository import IncidentRepository, incident_key, incident_repository
-from app.domains.incidents.router import get_clock, get_dispatcher
+from app.domains.incidents.router import get_clock, get_dispatcher, get_events
+from app.events import InMemoryEventPublisher, PublishedEvent
 from app.settings import get_settings
 from tests.domains.monitors.conftest import ORG_A, ORG_B, auth_headers
 
@@ -94,6 +96,23 @@ def dispatcher(client: TestClient) -> Iterator[InMemoryDispatcher]:
     app.dependency_overrides[get_dispatcher] = lambda: recorder
     yield recorder
     app.dependency_overrides.pop(get_dispatcher, None)
+
+
+@pytest.fixture
+def bus(client: TestClient) -> Iterator[InMemoryEventPublisher]:
+    """Record what the router publishes to the product bus.
+
+    Args:
+        client: The test client whose app is overridden.
+
+    Yields:
+        The recording publisher.
+    """
+    recorder = InMemoryEventPublisher()
+    app: Any = client.app
+    app.dependency_overrides[get_events] = lambda: IncidentEvents(recorder)
+    yield recorder
+    app.dependency_overrides.pop(get_events, None)
 
 
 def _monitor_incident(repository: IncidentRepository, now: datetime, monitor_id: str = "mon1") -> Incident:
@@ -408,3 +427,50 @@ def test_a_credential_bound_to_no_org_is_forbidden(client: TestClient, repositor
 
     assert response.status_code == 403
     assert response.json()["error_code"] == "NO_ORGANIZATION"
+
+
+@pytest.mark.usefixtures("clock")
+def test_declaring_publishes_an_opening_naming_its_components(client: TestClient, bus: InMemoryEventPublisher) -> None:
+    """A manual incident's opening reaches the bus with the monitors it affects."""
+    created = _declare(client, components=["m1", "m2"])
+
+    assert bus.published == [
+        PublishedEvent(
+            detail_type="incident.opened",
+            detail={
+                "org_id": ORG_A,
+                "monitor_id": None,
+                "monitor_ids": ["m1", "m2"],
+                "incident_id": created["incident"]["incident_id"],
+                "status": "investigating",
+            },
+        ),
+    ]
+
+
+def test_updates_publish_updated_then_resolved(
+    client: TestClient, clock: Clock, repository: IncidentRepository, bus: InMemoryEventPublisher
+) -> None:
+    """A non-resolving update publishes `incident.updated`, the resolving one `incident.resolved`."""
+    incident = _monitor_incident(repository, clock.now)
+
+    assert _post(client, incident.incident_id, "identified", 1).status_code == 201
+    assert _post(client, incident.incident_id, "resolved", 2).status_code == 201
+
+    assert [(event.detail_type, event.detail["status"]) for event in bus.published] == [
+        ("incident.updated", "identified"),
+        ("incident.resolved", "resolved"),
+    ]
+    assert all(event.detail["monitor_ids"] == ["mon1"] for event in bus.published)
+    assert all(event.detail["monitor_id"] == "mon1" for event in bus.published)
+
+
+@pytest.mark.usefixtures("clock")
+def test_a_refused_update_publishes_nothing(client: TestClient, bus: InMemoryEventPublisher) -> None:
+    """A stale version is refused before anything is stored, so nothing reaches the bus."""
+    created = _declare(client)
+    bus.published.clear()
+
+    assert _post(client, created["incident"]["incident_id"], "identified", 7).status_code == 409
+
+    assert bus.published == []

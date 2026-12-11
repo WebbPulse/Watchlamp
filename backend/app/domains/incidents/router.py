@@ -6,6 +6,9 @@ client names, so an incident id from another org reads as not found.
 Resolving a monitor-detected incident by hand also releases the monitor's open incident in
 the same transaction, so the engine does not resolve it a second time and the monitor can
 open a new one if it fails again.
+
+Every stored declaration and update is published to the product bus as `incident.opened`,
+`incident.updated` or `incident.resolved`, so the status pages showing the incident re-render.
 """
 
 from datetime import UTC, datetime
@@ -18,6 +21,7 @@ from webbpulse.http import CursorPage
 from app.domains.alerts.dispatcher import alert_dispatcher
 from app.domains.incidents.dispatch import IncidentDispatch, IncidentDispatcher
 from app.domains.incidents.engine import release_open_incident
+from app.domains.incidents.events import IncidentEvents, incident_events
 from app.domains.incidents.lifecycle import IncidentResolvedError, declare, post_update
 from app.domains.incidents.records import Incident, IncidentCreate, IncidentUpdate, IncidentUpdateCreate
 from app.domains.incidents.repository import (
@@ -99,10 +103,20 @@ def get_dispatcher() -> IncidentDispatcher:
     return alert_dispatcher(get_settings())
 
 
+def get_events() -> IncidentEvents:
+    """Return the publisher incident changes go to on the product bus.
+
+    Returns:
+        The bus publisher where a bus is named, one that drops events otherwise.
+    """
+    return incident_events(get_settings())
+
+
 OrgId = Annotated[str, Depends(current_org)]
 Repo = Annotated[IncidentRepository, Depends(get_repository)]
 Now = Annotated[datetime, Depends(get_clock)]
 Dispatcher = Annotated[IncidentDispatcher, Depends(get_dispatcher)]
+Events = Annotated[IncidentEvents, Depends(get_events)]
 
 
 def _found(repository: IncidentRepository, org_id: str, incident_id: str) -> Incident:
@@ -163,8 +177,14 @@ def _start_key(cursor: str | None, scope: str) -> dict[str, Any] | None:
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def declare_incident(
-    body: IncidentCreate, org_id: OrgId, repository: Repo, now: Now, dispatcher: Dispatcher
+def declare_incident(  # noqa: PLR0913
+    body: IncidentCreate,
+    *,
+    org_id: OrgId,
+    repository: Repo,
+    now: Now,
+    dispatcher: Dispatcher,
+    events: Events,
 ) -> PostedUpdate:
     """Declare a manual incident in the caller's org with its first update.
 
@@ -174,12 +194,14 @@ def declare_incident(
         repository: The incident repository.
         now: The current time.
         dispatcher: Where the opening goes once stored.
+        events: Where the opening is published once stored.
 
     Returns:
         The first update, with the new incident.
     """
     declared = declare(org_id, body, incident_id=new_ulid(now), update_id=new_ulid(now), now=now)
     repository.create(declared.incident, declared.update)
+    events.publish("incident.opened", declared.incident)
     dispatcher.dispatch(IncidentDispatch(org_id=org_id, monitor_id=None, effect=declared.effect))
     return PostedUpdate(**declared.update.model_dump(), incident=declared.incident)
 
@@ -230,6 +252,7 @@ def post_incident_update(  # noqa: PLR0913
     repository: Repo,
     now: Now,
     dispatcher: Dispatcher,
+    events: Events,
 ) -> PostedUpdate:
     """Post a human update on one of the caller's incidents.
 
@@ -240,6 +263,7 @@ def post_incident_update(  # noqa: PLR0913
         repository: The incident repository.
         now: The current time.
         dispatcher: Where a resolution goes once stored.
+        events: Where the update or resolution is published once stored.
 
     Returns:
         The update, with the incident's state after it.
@@ -259,6 +283,7 @@ def post_incident_update(  # noqa: PLR0913
         repository.post(posted.incident, posted.update, expected_version=current.version, monitor_state=released)
     except IncidentConflictError as error:
         raise _error(status.HTTP_409_CONFLICT, VERSION_CONFLICT, "The incident changed since it was read.") from error
+    events.publish("incident.updated" if posted.effect is None else "incident.resolved", posted.incident)
     if posted.effect is not None:
         dispatcher.dispatch(IncidentDispatch(org_id=org_id, monitor_id=current.monitor_id, effect=posted.effect))
     return PostedUpdate(**posted.update.model_dump(), incident=posted.incident)
