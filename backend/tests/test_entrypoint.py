@@ -6,7 +6,7 @@ from app.lambda_api import API, build
 
 
 def test_entrypoint_builds_every_route() -> None:
-    """The deployed build carries every domain's routes, alert sinks and status pages included."""
+    """The deployed build carries every domain's routes, alert sinks, status pages and identity included."""
     paths = set(build().openapi()["paths"])
 
     assert paths == {
@@ -29,6 +29,18 @@ def test_entrypoint_builds_every_route() -> None:
         "/v1/integrations/linear/callback",
         "/v1/integrations/linear/complete",
         "/v1/integrations/linear/sinks/{sink_id}/teams",
+        "/api/auth/oauth/providers",
+        "/api/auth/passkeys/availability",
+        "/api/auth/register",
+        "/api/auth/login",
+        "/api/auth/password",
+        "/api/auth/refresh",
+        "/api/auth/logout",
+        "/api/auth/logout-all",
+        "/api/auth/sessions",
+        "/api/auth/sessions/revoke-others",
+        "/api/auth/sessions/{family_id}",
+        "/api/auth/step-up",
     }
 
 

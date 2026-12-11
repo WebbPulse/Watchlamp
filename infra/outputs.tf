@@ -88,6 +88,21 @@ output "identity_audience" {
   value       = local.identity_audience
 }
 
+output "identity_issuer" {
+  description = "The issuer Watchlamp's own identity function signs as and serves discovery under. Set identity_issuer in the env tfvars to exactly this value to turn the gateway's JWT authorizer on."
+  value       = module.identity.issuer
+}
+
+output "identity_signing_key_arns" {
+  description = "ARNs of the KMS keys the identity function signs access tokens with, active signer first."
+  value       = module.identity.signing_key_arns
+}
+
+output "identity_table_names" {
+  description = "Physical names of the identity tables, keyed by logical name. The users table is in dynamodb_table_names alongside the main table."
+  value       = module.identity.table_names
+}
+
 output "identity_jwt_route_keys" {
   description = "Route keys that require a verified tenant token. Enforced at the gateway once identity_issuer is set, and by the app's claims dependency in every case."
   value       = module.api.identity_jwt_route_keys

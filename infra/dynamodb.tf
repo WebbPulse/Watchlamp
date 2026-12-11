@@ -14,6 +14,17 @@ module "dynamodb" {
       range_key     = "SK"
       ttl_attribute = "expires_at"
     }
+    users = {
+      attributes = [
+        { name = "id", type = "S" },
+        { name = "email_lower", type = "S" },
+      ]
+      hash_key               = "id"
+      point_in_time_recovery = true
+      global_secondary_indexes = [
+        { name = "email_lower-index", hash_key = "email_lower" },
+      ]
+    }
   }
 
   point_in_time_recovery = var.environment == "production"
