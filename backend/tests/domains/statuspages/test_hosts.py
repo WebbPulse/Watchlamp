@@ -94,7 +94,7 @@ class FakeKeyValueStore:
         """
         return {"KvsARN": KvsARN, "ETag": f"etag-{len(self.updates)}"}
 
-    def update_keys(self, **kwargs: Any) -> dict[str, str]:  # noqa: ANN401
+    def update_keys(self, **kwargs: Any) -> dict[str, str]:
         """Record an update, refusing it while conflicts remain.
 
         Args:
