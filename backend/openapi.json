@@ -2308,7 +2308,7 @@
         ]
       },
       "post": {
-        "description": "Declare a manual incident in the caller's org with its first update.\n\nArgs:\n    body: The incident and its first update.\n    org_id: The caller's org.\n    repository: The incident repository.\n    now: The current time.\n    dispatcher: Where the opening goes once stored.\n\nReturns:\n    The first update, with the new incident.",
+        "description": "Declare a manual incident in the caller's org with its first update.\n\nArgs:\n    body: The incident and its first update.\n    org_id: The caller's org.\n    repository: The incident repository.\n    now: The current time.\n    dispatcher: Where the opening goes once stored.\n    events: Where the opening is published once stored.\n\nReturns:\n    The first update, with the new incident.",
         "operationId": "declare_incident_v1_incidents_post",
         "requestBody": {
           "content": {
@@ -2506,7 +2506,7 @@
         ]
       },
       "post": {
-        "description": "Post a human update on one of the caller's incidents.\n\nArgs:\n    incident_id: The incident.\n    body: The update and the incident version it was written against.\n    org_id: The caller's org.\n    repository: The incident repository.\n    now: The current time.\n    dispatcher: Where a resolution goes once stored.\n\nReturns:\n    The update, with the incident's state after it.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version or a resolved incident.",
+        "description": "Post a human update on one of the caller's incidents.\n\nArgs:\n    incident_id: The incident.\n    body: The update and the incident version it was written against.\n    org_id: The caller's org.\n    repository: The incident repository.\n    now: The current time.\n    dispatcher: Where a resolution goes once stored.\n    events: Where the update or resolution is published once stored.\n\nReturns:\n    The update, with the incident's state after it.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version or a resolved incident.",
         "operationId": "post_incident_update_v1_incidents__incident_id__updates_post",
         "parameters": [
           {

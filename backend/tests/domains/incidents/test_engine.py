@@ -22,6 +22,7 @@ from app.domains.incidents.engine import (
     incident_engine,
     release_open_incident,
 )
+from app.domains.incidents.events import IncidentEvents
 from app.domains.incidents.models import (
     MonitorState,
     NoOp,
@@ -36,12 +37,13 @@ from app.domains.maintenance.models import MaintenanceWindow
 from app.domains.maintenance.repository import maintenance_repository
 from app.domains.statuspages.rollups import RollupRepository
 from app.domains.statuspages.uptime import DailyRollup
+from app.events import InMemoryEventPublisher, PublishedEvent
 from app.settings import Settings, get_settings
 from tests.domains.alerts.fakes import make_sink
 from tests.domains.checks.fakes import FakeResolver
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from mypy_boto3_dynamodb.service_resource import Table
     from mypy_boto3_sqs import SQSClient
@@ -825,3 +827,52 @@ async def test_a_lost_count_never_stops_the_incident(
     await feed(engine, failures(2))
 
     assert len(opened(dispatcher)) == 1
+
+
+class RefusingPublisher:
+    """A bus publisher whose every put fails."""
+
+    def publish(self, detail_type: str, detail: Mapping[str, object]) -> None:
+        """Fail to publish.
+
+        Args:
+            detail_type: The event's `detail-type`.
+            detail: The event's `detail`.
+
+        Raises:
+            RuntimeError: Always.
+        """
+        del detail_type, detail
+        msg = "throttled"
+        raise RuntimeError(msg)
+
+
+async def test_an_opening_and_its_resolution_are_published_to_the_bus(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher
+) -> None:
+    """Each stored change puts one event naming the org and the monitor, for the status renderer."""
+    bus = InMemoryEventPublisher()
+    engine = IncidentEngine(repository, Windows(), ScriptedConfirmer(), dispatcher, events=IncidentEvents(bus))
+
+    await feed(engine, ["down", "down", "up", "up"])
+
+    [opening] = opened(dispatcher)
+    detail = {"org_id": ORG, "monitor_id": MONITOR, "monitor_ids": [MONITOR], "incident_id": opening.incident_id}
+    assert bus.published == [
+        PublishedEvent(detail_type="incident.opened", detail={**detail, "status": "investigating"}),
+        PublishedEvent(detail_type="incident.resolved", detail={**detail, "status": "resolved"}),
+    ]
+
+
+async def test_a_refused_publish_never_stops_the_incident(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher
+) -> None:
+    """A bus failure is logged, and the incident still opens, alerts and resolves."""
+    engine = IncidentEngine(
+        repository, Windows(), ScriptedConfirmer(), dispatcher, events=IncidentEvents(RefusingPublisher())
+    )
+
+    await feed(engine, ["down", "down", "up"])
+
+    assert len(opened(dispatcher)) == 1
+    assert len(resolved(dispatcher)) == 1
