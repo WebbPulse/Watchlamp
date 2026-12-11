@@ -13,8 +13,8 @@ from app.domains.alerts.email_confirmations import (
     email_recipient_repository,
 )
 from app.domains.alerts.router import get_mailer
-from app.wiring import build_app
 from app.settings import get_settings, reset_settings_cache
+from app.wiring import build_app
 from tests.domains.alerts.fakes import FakeEmailSender, FakeSendCap
 from tests.domains.monitors.conftest import MASTER_KEY, ORG_A, auth_headers
 
