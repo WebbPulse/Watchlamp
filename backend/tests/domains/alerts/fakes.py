@@ -10,7 +10,7 @@ import httpx
 from app.domains.alerts.records import AlertSink, StoredSink
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable
+    from collections.abc import AsyncIterator, Callable, Iterable
 
     from app.domains.alerts.records import SinkConfigBody, SinkType
     from app.domains.alerts.ses import EmailMessage
@@ -245,3 +245,56 @@ class MockFactory:
             return httpx.Response(response.status_code, headers=response.headers, stream=_UnreadBody(response.content))
 
         return httpx.MockTransport(handle)
+
+
+@dataclass
+class FakeConfirmedRecipients:
+    """Answers that a fixed set of addresses confirmed, in any org.
+
+    Attributes:
+        addresses: The confirmed addresses.
+    """
+
+    addresses: frozenset[str] = frozenset()
+
+    def confirmed(self, org_id: str, addresses: Iterable[str]) -> frozenset[str]:
+        """Pick the confirmed addresses.
+
+        Args:
+            org_id: The org, ignored.
+            addresses: The candidates.
+
+        Returns:
+            Those in the fixed set.
+        """
+        del org_id
+        return frozenset(address for address in addresses if address in self.addresses)
+
+
+@dataclass
+class FakeSendCap:
+    """A daily allowance held in memory, recording each take.
+
+    Attributes:
+        remaining: Recipients left today.
+        taken: Each org and count taken, in order.
+    """
+
+    remaining: int = 1000
+    taken: list[tuple[str, int]] = field(default_factory=list)
+
+    def take(self, org_id: str, count: int) -> bool:
+        """Take `count` from the allowance, all or nothing.
+
+        Args:
+            org_id: The org.
+            count: How many recipients.
+
+        Returns:
+            True when the allowance covered them.
+        """
+        if count > self.remaining:
+            return False
+        self.remaining -= count
+        self.taken.append((org_id, count))
+        return True

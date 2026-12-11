@@ -29,6 +29,7 @@ from webbpulse.identity.crypto import EnvelopeDecryptionFailed, MasterKeyUnavail
 from webbpulse.logging import configure_logging
 
 from app.domains.alerts.dispatcher import AlertMessage
+from app.domains.alerts.email_confirmations import daily_email_cap, email_recipient_repository
 from app.domains.alerts.linear_client import linear_client_secret_source
 from app.domains.alerts.records import DELIVERY_KINDS
 from app.domains.alerts.registry import (
@@ -496,6 +497,7 @@ def default_worker() -> AlertWorker:
     configure_logging(service=f"watchlamp-{settings.environment}-alert-worker", environment=settings.environment)
     repository = alert_sink_repository(settings)
     sealer = sink_sealer(settings)
+    recipients = email_recipient_repository(settings)
     return AlertWorker(
         repository=repository,
         sealer=sealer,
@@ -503,6 +505,8 @@ def default_worker() -> AlertWorker:
         dependencies=SinkDependencies(
             email_sender=SesEmailSender(),
             email_from=settings.alert_email_from,
+            email_recipients=recipients,
+            email_cap=daily_email_cap(settings, recipients),
             standupless_alerts_url=settings.standupless_alerts_url,
             dashboard_url=settings.dashboard_url,
             linear_client_id=settings.linear_client_id,

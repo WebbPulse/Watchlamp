@@ -27,6 +27,10 @@ class Settings(BaseServiceSettings):
             type, read from `ALERT_QUEUE_URLS` as JSON. A type with no queue is not dispatched.
         alert_email_from: The verified SES address alert email is sent from, empty until one
             is set up.
+        alert_email_daily_cap: The most recipients an org's alert and confirmation email
+            may reach in one UTC day.
+        api_url: The public API origin, which email confirmation links point at, empty
+            where none is configured.
         standupless_alerts_url: The Standupless alert intake (`POST /v1/alerts`) the
             Standupless sink pages through, empty where none is configured.
         status_domain: The shared status domain each page is served under as
@@ -63,6 +67,8 @@ class Settings(BaseServiceSettings):
     envelope_master_key: SecretStr | None = None
     alert_queue_urls: dict[str, str] = Field(default_factory=dict)
     alert_email_from: str = ""
+    alert_email_daily_cap: int = Field(default=500, ge=0)
+    api_url: str = ""
     standupless_alerts_url: str = ""
     status_domain: str = ""
     status_hosts_kvs_arn: str = ""

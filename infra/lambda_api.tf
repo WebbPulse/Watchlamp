@@ -61,6 +61,7 @@ module "api_lambda" {
     ENVELOPE_MASTER_SECRET_ID = module.secrets.arns["envelope-master"]
     ALERT_QUEUE_URLS          = jsonencode(local.alert_queue_urls)
 
+    API_URL                 = local.api_public_url
     DASHBOARD_URL           = module.dashboard.frontend_url
     LINEAR_CLIENT_ID        = local.linear_client_id
     LINEAR_CLIENT_SECRET_ID = module.linear_secrets.arns["linear-client-secret"]

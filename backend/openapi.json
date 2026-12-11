@@ -288,6 +288,7 @@
             "enum": [
               "delivered",
               "skipped",
+              "dropped_for_cap",
               "retrying",
               "rate_limited",
               "rejected",
@@ -1980,7 +1981,7 @@
         ]
       },
       "post": {
-        "description": "Add an alert sink to the caller's org.\n\nArgs:\n    body: The sink to add, secrets included.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n\nReturns:\n    The sink, without its secrets.\n\nRaises:\n    HTTPException: 422 for an unavailable type, an invalid configuration or a refused\n        target, 409 past the per-org limit, 503 when secrets cannot be sealed.",
+        "description": "Add an alert sink to the caller's org, mailing an email sink's confirmation links.\n\nArgs:\n    body: The sink to add, secrets included.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n\nReturns:\n    The sink, without its secrets.\n\nRaises:\n    HTTPException: 422 for an unavailable type, an invalid configuration or a refused\n        target, 409 past the per-org limit, 503 when secrets cannot be sealed.",
         "operationId": "create_sink_v1_alert_sinks_post",
         "requestBody": {
           "content": {
@@ -2097,7 +2098,7 @@
         ]
       },
       "patch": {
-        "description": "Change one of the caller's alert sinks.\n\nArgs:\n    sink_id: The sink.\n    body: The change; a secret the new configuration leaves out keeps its value.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals and opens the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n\nReturns:\n    The sink as changed, without its secrets.\n\nRaises:\n    HTTPException: 404 for an unknown sink, 409 when it changed since `version`, 422 for\n        an invalid configuration or a refused target, 503 when secrets are unavailable.",
+        "description": "Change one of the caller's alert sinks, mailing an email sink's confirmation links.\n\nArgs:\n    sink_id: The sink.\n    body: The change; a secret the new configuration leaves out keeps its value.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals and opens the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n\nReturns:\n    The sink as changed, without its secrets.\n\nRaises:\n    HTTPException: 404 for an unknown sink, 409 when it changed since `version`, 422 for\n        an invalid configuration or a refused target, 503 when secrets are unavailable.",
         "operationId": "update_sink_v1_alert_sinks__sink_id__patch",
         "parameters": [
           {
@@ -2143,6 +2144,102 @@
           }
         },
         "summary": "Update Sink",
+        "tags": [
+          "alert-sinks"
+        ]
+      }
+    },
+    "/v1/email-confirmations/{token}": {
+      "get": {
+        "description": "Show the button that confirms an address wants Watchlamp alert email.\n\nFollowing the link changes nothing, so a mail scanner that fetches it confirms nothing.\n\nArgs:\n    token: The token from the confirmation link.\n\nReturns:\n    The page, or a 400 page for a malformed token.",
+        "operationId": "confirmation_page_v1_email_confirmations__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "text/html": {}
+            },
+            "description": "The link is malformed, unknown or expired."
+          },
+          "422": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Confirmation Page",
+        "tags": [
+          "alert-sinks"
+        ]
+      },
+      "post": {
+        "description": "Confirm that an address wants Watchlamp alert email.\n\nArgs:\n    token: The token from the confirmation link.\n    recipients: The confirmation repository.\n\nReturns:\n    A confirmation page, or a 400 page for a malformed, unknown or expired link.",
+        "operationId": "confirm_recipient_v1_email_confirmations__token__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "text/html": {}
+            },
+            "description": "The link is malformed, unknown or expired."
+          },
+          "422": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Confirm Recipient",
         "tags": [
           "alert-sinks"
         ]

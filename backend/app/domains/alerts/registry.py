@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
     import httpx
 
+    from app.domains.alerts.email_confirmations import ConfirmedRecipients, EmailSendCap
     from app.domains.alerts.models import AlertEvent
     from app.domains.alerts.records import AlertSink, SinkType
     from app.domains.alerts.ses import EmailSender
@@ -180,12 +181,13 @@ class DeliveryResult:
     """How a delivery that raised nothing ended.
 
     Attributes:
-        status: `delivered`, or `skipped` when the sink type does not send this change.
+        status: `delivered`; `skipped` when the sink type does not send this change or has
+            nobody to send it to; `dropped_for_cap` when the org's send cap held it back.
         external_id: The id the far end gave the delivery, if any.
-        detail: Why it was skipped, if it was.
+        detail: Why it was skipped or dropped, or what part of it was left out.
     """
 
-    status: Literal["delivered", "skipped"]
+    status: Literal["delivered", "skipped", "dropped_for_cap"]
     external_id: str | None = None
     detail: str | None = None
 
@@ -281,6 +283,10 @@ class SinkDependencies:
     Attributes:
         email_sender: Sends email; SES in production.
         email_from: The verified address alert email is sent from, empty when none is set.
+        email_recipients: Answers which email recipients confirmed, None where nobody can,
+            so email sends nothing.
+        email_cap: The per-org daily email allowance, None where none can be spent, so
+            email sends nothing.
         resolver: Resolves hostnames for the SSRF guard.
         transport_factory: Builds the transport pinned to a vetted address.
         clock: The current time, for signatures.
@@ -297,6 +303,8 @@ class SinkDependencies:
 
     email_sender: EmailSender
     email_from: str = ""
+    email_recipients: ConfirmedRecipients | None = None
+    email_cap: EmailSendCap | None = None
     resolver: Resolver = field(default=system_resolver)
     transport_factory: TransportFactory = field(default=pinned_transport)
     clock: Callable[[], datetime] = field(default=_utc_now)

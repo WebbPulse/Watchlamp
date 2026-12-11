@@ -72,12 +72,12 @@ def _alerts_routers() -> Sequence[APIRouter]:
     """Import and return the alert sinks domain's routers.
 
     Returns:
-        The alert sink, delivery record and Linear install routers.
+        The alert sink, delivery record, email confirmation and Linear install routers.
     """
     from app.domains.alerts.linear_router import router as linear_router  # noqa: PLC0415
-    from app.domains.alerts.router import deliveries_router, router  # noqa: PLC0415
+    from app.domains.alerts.router import confirmations_router, deliveries_router, router  # noqa: PLC0415
 
-    return [router, deliveries_router, linear_router]
+    return [router, deliveries_router, confirmations_router, linear_router]
 
 
 DOMAINS: Final = composition.DomainRegistry(

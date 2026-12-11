@@ -5,6 +5,8 @@ locals {
 
   linear_client_id = "bb58e28575fe0de841b54b90c14b68c3"
 
+  api_public_url = var.environment == "production" ? "https://api.${var.domain_name}" : "https://api.staging.${var.domain_name}"
+
   linear_redirect_uri = var.environment == "production" ? "https://api.${var.domain_name}/v1/integrations/linear/callback" : "https://api.staging.${var.domain_name}/v1/integrations/linear/callback"
 
   alert_worker_timeout_seconds = 60
@@ -23,6 +25,12 @@ locals {
         Effect   = "Allow"
         Action   = ["sqs:SendMessage"]
         Resource = local.alert_queue_arns
+      },
+      {
+        Sid      = "SendConfirmationEmail"
+        Effect   = "Allow"
+        Action   = ["ses:SendEmail"]
+        Resource = ["arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*"]
       },
     ]
   })
