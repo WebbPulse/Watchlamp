@@ -14,7 +14,7 @@ locals {
 
 module "identity" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/identity"
-  version = "2.65.0"
+  version = "2.69.0"
 
   name_prefix        = local.prefix
   issuer             = local.identity_issuer
@@ -35,7 +35,7 @@ module "identity" {
 
 module "identity_users" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/dynamodb-tables"
-  version = "2.65.0"
+  version = "2.69.0"
 
   name_prefix = local.prefix
 
