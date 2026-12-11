@@ -1,7 +1,6 @@
 data "archive_file" "lambda_seed" {
-  type             = "zip"
-  output_path      = "${path.module}/.terraform/watchlamp-lambda-seed.zip"
-  output_file_mode = "0755"
+  type        = "zip"
+  output_path = "${path.module}/.terraform/watchlamp-lambda-seed.zip"
 
   source {
     filename = "run.sh"
