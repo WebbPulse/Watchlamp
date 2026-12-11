@@ -37,15 +37,16 @@ locals {
 
 module "api_lambda" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-api"
-  version = "2.52.0"
+  version = "2.65.0"
 
   name = local.prefix
 
-  code_delivery = "ci"
+  code_delivery     = "ci"
+  bootstrap_package = "placeholder"
 
   artifact = {
     s3_bucket = local.lambda_artifact_bucket_name
-    s3_key    = aws_s3_object.lambda_seed.key
+    s3_key    = var.bootstrap_artifact_s3_key
   }
 
   memory_size = 1024
