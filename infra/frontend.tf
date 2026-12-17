@@ -1,6 +1,6 @@
 module "dashboard" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/spa-frontend"
-  version = "2.83.0"
+  version = "2.89.0"
 
   name = "${local.prefix}-dashboard"
 
@@ -31,7 +31,7 @@ module "dashboard" {
 
 module "status_page" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/spa-frontend"
-  version = "2.83.0"
+  version = "2.89.0"
 
   name = "${local.prefix}-status-page"
 
