@@ -161,8 +161,8 @@ output "stripe_meter_event_names" {
 }
 
 output "stripe_webhook_secret_parameter_name" {
-  description = "SSM SecureString the Stripe webhook signing secret is written to, or null while stripe_billing_enabled is false."
-  value       = one(module.stripe_billing[*].webhook_secret_parameter_name)
+  description = "SSM SecureString the Stripe webhook signing secret is put in out of band, or null while stripe_billing_enabled is false."
+  value       = var.stripe_billing_enabled ? local.stripe_webhook_secret_parameter_name : null
 }
 
 output "stripe_portal_configuration_id" {

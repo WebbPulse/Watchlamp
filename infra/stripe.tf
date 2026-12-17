@@ -1,6 +1,8 @@
 locals {
   stripe_account_id = "acct_1UkxnTRQtet8P5Wf"
 
+  stripe_webhook_secret_parameter_name = "/${local.project}/${var.environment}/stripe/webhook-signing-secret"
+
   stripe_paid_tiers = {
     starter  = { name = "Starter", monthly_cents = 1200, included_synthetic_runs = 25000 }
     team     = { name = "Team", monthly_cents = 3900, included_synthetic_runs = 100000 }
@@ -84,16 +86,13 @@ provider "stripe" {
 
 module "stripe_billing" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/stripe-billing"
-  version = "2.70.0"
+  version = "2.83.0"
   count   = var.stripe_billing_enabled ? 1 : 0
 
   product           = local.project
   environment       = var.environment
   stripe_account_id = local.stripe_account_id
   live_mode         = var.environment == "production"
-
-  stripe_webhook_url                   = "${module.api.api_url}/billing/stripe/webhook"
-  stripe_webhook_secret_parameter_name = "/${local.project}/${var.environment}/stripe/webhook-signing-secret"
 
   products = local.stripe_products
 
