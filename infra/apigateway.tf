@@ -76,10 +76,11 @@ module "api" {
 
   lambda_permission_statement_id = "AllowAPIGatewayInvoke"
 
-  domain_name        = local.api_host
-  certificate_arn    = module.api_certificate.certificate_arn
-  zone_id            = local.environment_zone_id
-  dns_record_enabled = true
+  domain_name                  = local.api_host
+  certificate_arn              = module.api_certificate.certificate_arn
+  zone_id                      = local.environment_zone_id
+  dns_record_enabled           = true
+  disable_execute_api_endpoint = true
 
   access_log_format = {
     requestId               = "$context.requestId"

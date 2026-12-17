@@ -1,7 +1,6 @@
 locals {
-  identity_api_host           = trimprefix(module.api.api_endpoint, "https://")
-  identity_issuer             = "https://${local.identity_api_host}/api/auth"
-  identity_registrable_domain = local.identity_api_host
+  identity_issuer             = "${local.api_public_url}/api/auth"
+  identity_registrable_domain = local.environment_domain
 
   identity_api_environment = merge(module.identity.identity_environment, {
     IDENTITY_ENVIRONMENT             = var.environment
