@@ -161,8 +161,8 @@ output "stripe_meter_event_names" {
 }
 
 output "stripe_webhook_secret_parameter_name" {
-  description = "SSM SecureString the Stripe webhook signing secret is written to, or null while stripe_billing_enabled is false."
-  value       = one(module.stripe_billing[*].webhook_secret_parameter_name)
+  description = "SSM SecureString the Stripe webhook signing secret is put in out of band, or null while stripe_billing_enabled is false."
+  value       = var.stripe_billing_enabled ? local.stripe_webhook_secret_parameter_name : null
 }
 
 output "stripe_portal_configuration_id" {
@@ -188,4 +188,19 @@ output "staging_access_gate_ssm_parameter_name" {
 output "e2e_identity_route_keys" {
   description = "JSON array of the METHOD /path route keys the staging access gate requires an identity access token on (null when the gate is off). Value for E2E_IDENTITY_ROUTE_KEYS on the staging GitHub Environment, which Platform publishes; an empty array means the gate enforces no route."
   value       = length(module.staging_access_gate) == 0 ? null : jsonencode(module.staging_access_gate[0].identity_jwt_route_keys)
+}
+
+output "e2e_gate_signing_key_ssm_parameter_name" {
+  description = "SSM SecureString holding the gate's CloudFront cookie signing key, set as the E2E_GATE_SIGNING_KEY_SSM_PARAMETER environment variable. Null when the gate is off"
+  value       = one(module.staging_access_gate[*].signing_key_ssm_parameter_name)
+}
+
+output "e2e_gate_key_pair_id" {
+  description = "CloudFront public key id the gate trusts, set as the E2E_GATE_KEY_PAIR_ID environment variable. Null when the gate is off"
+  value       = one(module.staging_access_gate[*].signing_key_pair_id)
+}
+
+output "e2e_gate_cookie_domain" {
+  description = "Domain the gate's signed cookies are scoped to, set as the E2E_GATE_COOKIE_DOMAIN environment variable. Null when the gate is off"
+  value       = one(module.staging_access_gate[*].cookie_domain)
 }
