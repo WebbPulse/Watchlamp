@@ -149,8 +149,7 @@ Follows the global delivery pipeline. Repo-specific facts:
   dashboard on its apex (`watchlamp.dev`, `staging.watchlamp.dev`), with
   `app.<env domain>` a 301 to the apex that keeps the path, the API at
   `api.<env domain>` and status pages at `<slug>.status.<env domain>`, with
-  certificates and alias records in its own zone. The staging dashboard sits
-  behind the staging access gate; production is public.
+  certificates and alias records in its own zone.
 - Terraform never ships application code, and a fresh account needs no
   manual upload. Every function, the `lambda-api` ones (api, alert-worker)
   and the `lambda-function` ones (check-worker, status-renderer,
