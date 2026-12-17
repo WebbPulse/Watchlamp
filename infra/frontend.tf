@@ -20,6 +20,8 @@ module "dashboard" {
   aliases             = local.dashboard_hosts
   acm_certificate_arn = module.dashboard_certificate.certificate_arn
 
+  viewer_request_function_arn = aws_cloudfront_function.app_redirect.arn
+
   create_dns_records  = true
   create_aaaa_records = true
   zone_id             = local.environment_zone_id
@@ -54,4 +56,12 @@ module "status_page" {
   create_dns_records = local.status_page_domain_enabled
   zone_id            = local.status_page_zone_id
   dns_records        = local.status_page_domain_enabled ? { wildcard = local.status_page_wildcard } : {}
+}
+
+resource "aws_cloudfront_function" "app_redirect" {
+  name    = "${local.prefix}-app-redirect"
+  runtime = "cloudfront-js-2.0"
+  comment = "Redirects app.<env domain> to the dashboard on the environment apex"
+  publish = true
+  code    = join("\n", [local.app_redirect_handler_js, file("${path.module}/functions/app-redirect/handler.js")])
 }
