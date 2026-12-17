@@ -34,7 +34,7 @@ resource "aws_route53_zone" "apex" {
 
 module "staging_dns" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/staging-dns"
-  version = "2.52.0"
+  version = "2.83.0"
 
   providers = {
     aws        = aws
@@ -49,7 +49,7 @@ module "staging_dns" {
 
 module "dashboard_certificate" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/acm-certificate"
-  version = "2.70.0"
+  version = "2.83.0"
 
   providers = {
     aws         = aws.use1
@@ -64,7 +64,7 @@ module "dashboard_certificate" {
 
 module "api_certificate" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/acm-certificate"
-  version = "2.70.0"
+  version = "2.83.0"
 
   providers = {
     aws         = aws
