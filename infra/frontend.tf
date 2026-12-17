@@ -20,7 +20,8 @@ module "dashboard" {
   aliases             = local.dashboard_hosts
   acm_certificate_arn = module.dashboard_certificate.certificate_arn
 
-  viewer_request_function_arn = aws_cloudfront_function.app_redirect.arn
+  viewer_request_function_arn = one(aws_cloudfront_function.app_redirect[*].arn)
+  access_gate                 = local.staging_gate_enabled ? module.staging_access_gate[0].spa_frontend_access_gate : null
 
   create_dns_records  = true
   create_aaaa_records = true
@@ -58,6 +59,8 @@ module "status_page" {
 }
 
 resource "aws_cloudfront_function" "app_redirect" {
+  count = local.staging_gate_enabled ? 0 : 1
+
   name    = "${local.prefix}-app-redirect"
   runtime = "cloudfront-js-2.0"
   comment = "Redirects app.<env domain> to the dashboard on the environment apex"
