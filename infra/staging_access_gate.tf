@@ -5,10 +5,11 @@ module "staging_access_gate" {
   version = "2.70.0"
 
   name             = local.prefix
-  cookie_domain    = module.dashboard.distribution_domain_name
-  site_host        = module.dashboard.distribution_domain_name
+  cookie_domain    = local.environment_domain
+  site_host        = local.dashboard_hosts[0]
+  additional_hosts = slice(local.dashboard_hosts, 1, length(local.dashboard_hosts))
   allowed_emails   = var.staging_access_users
-  invite_login_url = module.dashboard.frontend_url
+  invite_login_url = "https://${local.dashboard_hosts[0]}/"
 
   http_api_id       = module.api.api_id
   http_api_attached = true

@@ -9,8 +9,11 @@ locals {
   environment_domain  = local.apex_zone_enabled ? var.domain_name : "staging.${var.domain_name}"
   environment_zone_id = local.apex_zone_enabled ? one(aws_route53_zone.apex[*].zone_id) : module.staging_dns.zone_id
 
-  dashboard_host = "app.${local.environment_domain}"
-  api_host       = "api.${local.environment_domain}"
+  dashboard_host     = "app.${local.environment_domain}"
+  dashboard_apex     = local.environment_domain
+  dashboard_hosts    = [local.dashboard_host, local.dashboard_apex]
+  dashboard_dns_keys = { app = local.dashboard_host, apex = local.dashboard_apex }
+  api_host           = "api.${local.environment_domain}"
 }
 
 import {
@@ -51,9 +54,10 @@ module "dashboard_certificate" {
     aws.records = aws
   }
 
-  enabled     = true
-  domain_name = local.dashboard_host
-  zone_id     = local.environment_zone_id
+  enabled                   = true
+  domain_name               = local.dashboard_apex
+  subject_alternative_names = [local.dashboard_host]
+  zone_id                   = local.environment_zone_id
 }
 
 module "api_certificate" {
