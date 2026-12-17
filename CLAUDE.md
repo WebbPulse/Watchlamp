@@ -146,9 +146,10 @@ Follows the global delivery pipeline. Repo-specific facts:
   created by the Route 53 Registrar), adopted by a production-only `import`
   block in `route53.tf`. Staging owns `staging.watchlamp.dev`, delegated from
   the apex through `parent_route53_zone_id`. Each environment serves the
-  dashboard at `app.<env domain>`, the API at `api.<env domain>` and status
-  pages at `<slug>.status.<env domain>`, with certificates and alias records
-  in its own zone. The apex itself serves nothing yet.
+  dashboard on its apex (`watchlamp.dev`, `staging.watchlamp.dev`), with
+  `app.<env domain>` a 301 to the apex that keeps the path, the API at
+  `api.<env domain>` and status pages at `<slug>.status.<env domain>`, with
+  certificates and alias records in its own zone.
 - Terraform never ships application code, and a fresh account needs no
   manual upload. Every function, the `lambda-api` ones (api, alert-worker)
   and the `lambda-function` ones (check-worker, status-renderer,

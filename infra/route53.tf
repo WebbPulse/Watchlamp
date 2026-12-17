@@ -11,9 +11,11 @@ locals {
 
   dashboard_host     = "app.${local.environment_domain}"
   dashboard_apex     = local.environment_domain
-  dashboard_hosts    = [local.dashboard_host, local.dashboard_apex]
+  dashboard_hosts    = [local.dashboard_apex, local.dashboard_host]
   dashboard_dns_keys = { app = local.dashboard_host, apex = local.dashboard_apex }
   api_host           = "api.${local.environment_domain}"
+
+  app_redirect_handler_js = file("${path.module}/functions/app-redirect/app-handler.js")
 }
 
 import {
