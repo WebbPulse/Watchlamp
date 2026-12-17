@@ -4,10 +4,13 @@ module "staging_access_gate" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/staging-access-gate"
   version = "2.83.0"
 
-  name           = local.prefix
-  cookie_domain  = module.dashboard.distribution_domain_name
-  site_host      = module.dashboard.distribution_domain_name
-  allowed_emails = var.staging_access_users
+  name             = local.prefix
+  cookie_domain    = local.dashboard_apex
+  site_host        = local.dashboard_apex
+  additional_hosts = [local.dashboard_host]
+  allowed_emails   = var.staging_access_users
+
+  viewer_request_handler_js = local.app_redirect_handler_js
 
   http_api_id       = module.api.api_id
   http_api_attached = true
