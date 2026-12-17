@@ -144,8 +144,11 @@ Follows the global delivery pipeline. Repo-specific facts:
   resolves to a different account than `aws_account_id`.
 - DNS: production owns the `watchlamp.dev` apex zone (`Z01462541UQK6J7SFITT6`,
   created by the Route 53 Registrar), adopted by a production-only `import`
-  block in `route53.tf`. Staging declares `parent_route53_zone_id` for the
-  `staging.watchlamp.dev` delegation PLAT-294 will wire; nothing is delegated yet.
+  block in `route53.tf`. Staging owns `staging.watchlamp.dev`, delegated from
+  the apex through `parent_route53_zone_id`. Each environment serves the
+  dashboard at `app.<env domain>`, the API at `api.<env domain>` and status
+  pages at `<slug>.status.<env domain>`, with certificates and alias records
+  in its own zone. The apex itself serves nothing yet.
 - Terraform never ships application code, and a fresh account needs no
   manual upload. Every function, the `lambda-api` ones (api, alert-worker)
   and the `lambda-function` ones (check-worker, status-renderer,
