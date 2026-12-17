@@ -13,11 +13,17 @@ module "dashboard" {
   security_headers = {
     content_security_policy = {
       mode        = "enforce"
-      connect_src = [local.api_connect_src]
+      connect_src = [local.api_connect_src, local.api_public_url]
     }
   }
 
-  create_dns_records = false
+  aliases             = [local.dashboard_host]
+  acm_certificate_arn = module.dashboard_certificate.certificate_arn
+
+  create_dns_records  = true
+  create_aaaa_records = true
+  zone_id             = local.environment_zone_id
+  dns_records         = { app = local.dashboard_host }
 }
 
 module "status_page" {

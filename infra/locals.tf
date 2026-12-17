@@ -13,7 +13,7 @@ locals {
 
   api_connect_src = "https://*.execute-api.${var.aws_region}.amazonaws.com"
 
-  frontend_urls = [module.dashboard.frontend_url]
+  frontend_urls = [module.dashboard.frontend_url, "https://${module.dashboard.distribution_domain_name}"]
 
   staging_gate_enabled = var.environment == "staging" && var.staging_access_gate
   staging_gate_count   = local.staging_gate_enabled ? 1 : 0

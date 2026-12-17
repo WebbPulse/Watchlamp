@@ -5,9 +5,9 @@ locals {
 
   linear_client_id = "bb58e28575fe0de841b54b90c14b68c3"
 
-  api_public_url = var.environment == "production" ? "https://api.${var.domain_name}" : "https://api.staging.${var.domain_name}"
+  api_public_url = "https://${local.api_host}"
 
-  linear_redirect_uri = var.environment == "production" ? "https://api.${var.domain_name}/v1/integrations/linear/callback" : "https://api.staging.${var.domain_name}/v1/integrations/linear/callback"
+  linear_redirect_uri = "${local.api_public_url}/v1/integrations/linear/callback"
 
   alert_worker_timeout_seconds = 60
 
