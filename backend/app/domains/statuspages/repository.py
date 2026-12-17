@@ -226,7 +226,8 @@ class StatusPageRepository(Repository):
         Returns:
             The pages.
         """
-        items = self.iter_query(Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(PAGE_PREFIX))
+        pages = self.query_pages(Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(PAGE_PREFIX))
+        items = self.iter_all(pages, reason="completeness-check")
         return [_from_item(item) for item in items]
 
     def directory(self) -> list[HostClaim]:
@@ -237,7 +238,7 @@ class StatusPageRepository(Repository):
         """
         return [
             HostClaim(org_id=str(item["org_id"]), page_id=str(item["page_id"]))
-            for item in self.iter_query(Key("PK").eq(DIRECTORY_PK))
+            for item in self.iter_all(self.query_pages(Key("PK").eq(DIRECTORY_PK)), reason="bulk-edit")
         ]
 
     def claim_for_slug(self, slug: str) -> HostClaim | None:
