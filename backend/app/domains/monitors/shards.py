@@ -223,7 +223,7 @@ class ShardRepository(Repository):
         condition: ConditionBase = Key("PK").eq(shard_pk(shard_id)) & Key("SK").begins_with(MEMBER_PREFIX)
         return [
             ShardMember(org_id=str(item["org_id"]), monitor_id=str(item["SK"]).removeprefix(MEMBER_PREFIX))
-            for item in self.iter_query(condition, consistent=True)
+            for item in self.iter_all(self.query_pages(condition, consistent=True), reason="completeness-check")
         ]
 
     def add(self, shard_id: str, monitor: Monitor) -> bool:
