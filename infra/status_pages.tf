@@ -1,6 +1,6 @@
 locals {
   status_page_domain_enabled = var.status_page_domain != null
-  status_page_zone_id        = one(aws_route53_zone.apex[*].zone_id)
+  status_page_zone_id        = local.environment_zone_id
 
   status_page_wildcard = local.status_page_domain_enabled ? "*.${var.status_page_domain}" : null
 
