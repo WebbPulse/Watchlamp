@@ -20,8 +20,6 @@ module "dashboard" {
   aliases             = local.dashboard_hosts
   acm_certificate_arn = module.dashboard_certificate.certificate_arn
 
-  access_gate = local.staging_gate_enabled ? module.staging_access_gate[0].spa_frontend_access_gate : null
-
   create_dns_records  = true
   create_aaaa_records = true
   zone_id             = local.environment_zone_id
