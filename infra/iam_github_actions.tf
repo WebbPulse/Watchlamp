@@ -87,8 +87,7 @@ module "github_actions_role" {
   role_name = "${local.prefix}-github-actions-deploy"
 
   subjects = [
-    "${local.github_repository_subject}:environment:staging",
-    "${local.github_repository_subject}:environment:production",
+    "${local.github_repository_subject}:environment:${var.environment}",
   ]
 
   policy_statements = concat([
