@@ -8,11 +8,13 @@ const REDIRECT_PREFIX = 'app.';
  */
 function serializeQuery(querystring) {
   const parts = [];
-  for (const key of Object.keys(querystring || {})) {
+  const keys = Object.keys(querystring || {});
+  for (let k = 0; k < keys.length; k++) {
+    const key = keys[k];
     const entry = querystring[key];
     const values = entry.multiValue ? entry.multiValue.map((item) => item.value) : [entry.value];
-    for (const value of values) {
-      parts.push(value === '' ? key : `${key}=${value}`);
+    for (let v = 0; v < values.length; v++) {
+      parts.push(values[v] === '' ? key : `${key}=${values[v]}`);
     }
   }
   return parts.length > 0 ? `?${parts.join('&')}` : '';

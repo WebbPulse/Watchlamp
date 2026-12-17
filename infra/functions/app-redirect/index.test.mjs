@@ -60,3 +60,7 @@ test('passes requests without a Host header through unchanged', () => {
   const request = event(null, '/');
   assert.equal(load()(request), request.request);
 });
+
+test('avoids for...of, which the cloudfront-js-2.0 runtime rejects', () => {
+  assert.doesNotMatch(SOURCE, /for\s*\([^)]*\sof\s/);
+});
