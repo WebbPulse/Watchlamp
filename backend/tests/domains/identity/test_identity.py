@@ -72,7 +72,7 @@ def test_local_settings_sign_in_process() -> None:
 
 
 def test_configured_issuer_overrides_the_local_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    issuer = "https://abc123.execute-api.us-west-2.amazonaws.com/api/auth"
+    issuer = "https://api.staging.watchlamp.dev/api/auth"
     monkeypatch.setenv("IDENTITY_ISSUER", issuer)
     monkeypatch.setenv("IDENTITY_AUDIENCE", "watchlamp-staging-api")
     monkeypatch.setenv("IDENTITY_SIGNING_KEY_ARNS", '["arn:aws:kms:us-west-2:1:key/abc"]')

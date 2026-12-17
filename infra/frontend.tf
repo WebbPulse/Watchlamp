@@ -13,7 +13,7 @@ module "dashboard" {
   security_headers = {
     content_security_policy = {
       mode        = "enforce"
-      connect_src = [local.api_connect_src, local.api_public_url]
+      connect_src = [local.api_public_url]
     }
   }
 
@@ -42,8 +42,7 @@ module "status_page" {
 
   security_headers = {
     content_security_policy = {
-      mode        = "enforce"
-      connect_src = [local.api_connect_src]
+      mode = "enforce"
     }
   }
 
