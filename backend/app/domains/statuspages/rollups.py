@@ -115,10 +115,11 @@ class RollupRepository(Repository):
             The days that have a rollup, oldest first.
         """
         first = today - timedelta(days=days - 1)
-        items = self.iter_query(
+        days_in_range = self.query_pages(
             Key("PK").eq(rollup_pk(org_id, monitor_id))
             & Key("SK").between(f"{DAY_PREFIX}{first.isoformat()}", f"{DAY_PREFIX}{today.isoformat()}")
         )
+        items = self.iter_all(days_in_range, reason="completeness-check")
         return [_from_item(item) for item in items]
 
 

@@ -130,7 +130,8 @@ class MaintenanceRepository(Repository):
         Returns:
             The windows, oldest first.
         """
-        items = self.iter_query(Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(MAINTENANCE_PREFIX))
+        windows = self.query_pages(Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(MAINTENANCE_PREFIX))
+        items = self.iter_all(windows, reason="completeness-check")
         return [_from_item(item) for item in items]
 
     def create(self, window: MaintenanceWindow) -> None:

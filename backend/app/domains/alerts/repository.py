@@ -189,8 +189,9 @@ class AlertSinkRepository(Repository):
         Returns:
             The stored sinks, at most `MAX_SINKS_PER_ORG`.
         """
-        items = self.iter_query(
-            Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(SINK_PREFIX),
+        items = self.iter_all(
+            self.query_pages(Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(SINK_PREFIX)),
+            reason="completeness-check",
             max_items=MAX_SINKS_PER_ORG,
         )
         return [_from_item(item) for item in items]
@@ -413,9 +414,12 @@ class AlertSinkRepository(Repository):
         Returns:
             The record of each change kind attempted, by kind.
         """
-        items = self.iter_query(
-            Key("PK").eq(updates_pk(org_id, incident_id)) & Key("SK").begins_with(delivery_prefix(sink_id)),
-            consistent=True,
+        items = self.iter_all(
+            self.query_pages(
+                Key("PK").eq(updates_pk(org_id, incident_id)) & Key("SK").begins_with(delivery_prefix(sink_id)),
+                consistent=True,
+            ),
+            reason="completeness-check",
         )
         records = (_record_from_item(item) for item in items)
         return {record.kind: record for record in records}
@@ -430,8 +434,9 @@ class AlertSinkRepository(Repository):
         Returns:
             One record per sink and change kind attempted, by sink id then kind.
         """
-        items = self.iter_query(
-            Key("PK").eq(updates_pk(org_id, incident_id)) & Key("SK").begins_with(SINK_PREFIX),
+        items = self.iter_all(
+            self.query_pages(Key("PK").eq(updates_pk(org_id, incident_id)) & Key("SK").begins_with(SINK_PREFIX)),
+            reason="completeness-check",
             max_items=MAX_SINKS_PER_ORG * len(DELIVERY_KINDS),
         )
         return [_record_from_item(item) for item in items]
