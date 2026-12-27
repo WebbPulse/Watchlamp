@@ -1,8 +1,8 @@
 """The API function builds each domain on first use and still answers as the full application.
 
 `ROUTE_TEMPLATES` is what the lazy loader routes by, so it is pinned here against the routes
-every domain really serves, the identity issuer's included with the staging-only e2e user
-routes on. Run with `REGENERATE_ROUTE_MANIFEST=1` to accept a route change.
+every domain really serves, with the staging-only e2e user and e2e target routes on. Run with
+`REGENERATE_ROUTE_MANIFEST=1` to accept a route change.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from app import lambda_api
 from app.lazy_domains import PROBE_PATHS, DomainLoader, build_lazy_app
 from app.route_manifest import ROUTE_TEMPLATES
 from app.settings import get_settings
-from app.wiring import DOMAINS, READINESS_PATH, build_app
+from app.wiring import DOMAINS, E2E_TARGET_ENVIRONMENT, READINESS_PATH, build_app
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -78,7 +78,7 @@ def _domain_templates(app: FastAPI) -> tuple[str, ...]:
 
 @pytest.fixture
 def expected_templates(monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[str, ...]]:
-    """Build each domain's real path templates, with the staging-only identity routes on.
+    """Build each domain's real path templates, with the staging-only routes on.
 
     Args:
         monkeypatch: The pytest monkeypatch fixture.
@@ -87,10 +87,12 @@ def expected_templates(monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[str, 
         Path templates by domain name, in registration order.
     """
     monkeypatch.setenv("IDENTITY_EPHEMERAL_USERS_ENABLED", "true")
+    staging = get_settings().model_copy(update={"environment": E2E_TARGET_ENVIRONMENT})
     result: dict[str, tuple[str, ...]] = {}
     for name in DOMAIN_NAMES:
         app = FastAPI()
-        DomainLoader(app, [DOMAINS[name]], get_settings(), templates={}).load_all()
+        settings = staging if name == "e2e-target" else get_settings()
+        DomainLoader(app, [DOMAINS[name]], settings, templates={}).load_all()
         result[name] = _domain_templates(app)
     return result
 

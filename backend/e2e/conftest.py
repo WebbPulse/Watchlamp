@@ -3,8 +3,8 @@
 The OpenAPI document is built from the same factory the deployed function uses, so it
 describes exactly the commit under test. The dashboard sits behind sign-in, but no environment
 has an e2e user, so every plugin case that signs in, mints a token or writes is skipped and the
-browser cases prove what an anonymous visitor gets. Watchlamp's own isolation and email
-confirmation cases sign in as the isolation test accounts instead.
+browser cases prove what an anonymous visitor gets. Watchlamp's own isolation, email
+confirmation and confirmed incident cases sign in as the isolation test accounts instead.
 """
 
 from __future__ import annotations
@@ -119,7 +119,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 def pytest_e2e_cleanup(env: E2EEnvironment, phase: str, created: Sequence[object]) -> None:
-    """Clean up nothing, because the one case that writes deletes what it creates.
+    """Clean up nothing, because each case that writes deletes what it creates.
 
     Args:
         env: The environment under test, unused.
