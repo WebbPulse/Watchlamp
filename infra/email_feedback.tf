@@ -189,37 +189,6 @@ resource "aws_iam_role_policy" "github_actions_email_feedback_deploy" {
   })
 }
 
-resource "aws_iam_role_policy" "pruner_email_feedback" {
-  name = "prune-email-feedback-versions"
-  role = module.api_lambda.pruner_function_name
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "ReadAliasesAndVersions"
-        Effect   = "Allow"
-        Action   = ["lambda:ListAliases", "lambda:ListVersionsByFunction"]
-        Resource = [local.email_feedback_function_arn]
-      },
-      {
-        Sid      = "DeleteQualifiedVersionsOnly"
-        Effect   = "Allow"
-        Action   = ["lambda:DeleteFunction"]
-        Resource = ["${local.email_feedback_function_arn}:*"]
-      },
-    ]
-  })
-}
-
-resource "aws_cloudwatch_event_target" "prune_email_feedback" {
-  rule      = module.api_lambda.pruner_function_name
-  target_id = "prune-email-feedback"
-  arn       = "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${module.api_lambda.pruner_function_name}"
-  input     = jsonencode({ function_names = [module.email_feedback.function_name] })
-
-  depends_on = [aws_iam_role_policy.pruner_email_feedback]
-}
-
 output "email_feedback_function_name" {
   description = "Name of the Lambda function that unconfirms recipients SES reports as bounced or complaining"
   value       = module.email_feedback.function_name
