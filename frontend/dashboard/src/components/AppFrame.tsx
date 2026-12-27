@@ -20,7 +20,7 @@ export interface AppFrameProps {
 /**
  * The dashboard's frame: the header with the product mark, the primary
  * navigation, the theme toggle, sign-out and, in fixture mode, the fixture
- * marker, around the current page. Below the tablet breakpoint the navigation
+ * marker, around the current page. When the tabs no longer fit, the navigation
  * folds into a menu button.
  *
  * @param props - The data source and the API origin.
@@ -47,7 +47,7 @@ export function AppFrame({ source, apiBaseUrl }: AppFrameProps) {
           <Link to="/" className="wl-brand" aria-label="Watchlamp home">
             <ProductMark />
             <span className="wl-wordmark" aria-hidden="true">
-              Watchlamp
+              watchlamp
             </span>
           </Link>
           <button
