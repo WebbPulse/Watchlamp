@@ -195,7 +195,7 @@ variable "staging_access_users" {
 }
 
 variable "alert_email_verified_recipients" {
-  description = "Addresses verified as SES recipient identities, so an account still in the SES sandbox can send alert email to them. SES mails each one a verification link when it is added. Leave it empty in an account with SES production access."
+  description = "Addresses verified as SES recipient identities, so an account still in the SES sandbox can send alert email to them. In the sandbox, sends to any other address fail. SES mails each one a verification link when it is added. Leave it empty in an account with SES production access."
   type        = list(string)
   default     = []
 

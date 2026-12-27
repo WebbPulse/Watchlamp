@@ -30,7 +30,7 @@ from pydantic import BaseModel, ConfigDict
 from webbpulse.dynamodb import ConditionFailed, Repository, ttl_at
 
 from app.db import TABLE
-from app.domains.alerts.records import RecipientStatus  # noqa: TC001
+from app.domains.alerts.records import RecipientStatus, UnconfirmedReason  # noqa: TC001
 from app.domains.alerts.registry import DeliveryError
 from app.domains.alerts.ses import EmailMessage
 from app.domains.incidents.repository import org_pk
@@ -88,6 +88,8 @@ class RecipientRecord(BaseModel):
         token_expires_at: When the latest link stops confirming a pending address.
         last_sent_at: When the latest confirmation email was sent.
         confirmed_at: When the address confirmed, if it has.
+        unconfirmed_reason: Why a bounce or complaint last took the address back to `pending`.
+        unconfirmed_at: When that was reported.
     """
 
     model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
@@ -98,6 +100,8 @@ class RecipientRecord(BaseModel):
     token_expires_at: str | None = None
     last_sent_at: str | None = None
     confirmed_at: str | None = None
+    unconfirmed_reason: UnconfirmedReason | None = None
+    unconfirmed_at: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -607,7 +611,12 @@ class ConfirmationMailer:
             return self._refusal(self.repository.find(org_id, address), now) or ResendOutcome("failed")
         text, html = render_confirmation_email(address, confirmation_link(self.api_url, token))
         message = EmailMessage(
-            sender=self.from_address, recipients=(address,), subject=CONFIRMATION_SUBJECT, text=text, html=html
+            org_id=org_id,
+            sender=self.from_address,
+            recipients=(address,),
+            subject=CONFIRMATION_SUBJECT,
+            text=text,
+            html=html,
         )
         try:
             self.sender.send(message)

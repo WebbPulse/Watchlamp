@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol, TypedDict
 
 from botocore.exceptions import BotoCoreError, ClientError
 
@@ -23,12 +23,16 @@ REJECTED_ERROR_CODES: Final = frozenset(
 )
 """SES error codes that no retry of the same message will fix."""
 
+ORG_TAG: Final = "org_id"
+"""The SES message tag naming the org an email is sent for, which bounce and complaint events carry back."""
+
 
 @dataclass(frozen=True, slots=True)
 class EmailMessage:
     """One email ready to send.
 
     Attributes:
+        org_id: The org it is sent for.
         sender: The verified From address.
         recipients: The To addresses.
         subject: The subject, on one line.
@@ -37,6 +41,7 @@ class EmailMessage:
         headers: Extra headers, such as the incident's dedup key.
     """
 
+    org_id: str
     sender: str
     recipients: tuple[str, ...]
     subject: str
@@ -60,16 +65,24 @@ class EmailSender(Protocol):
         ...
 
 
+class _Configuration(TypedDict, total=False):
+    """The configuration set argument of a send, absent when none is named."""
+
+    ConfigurationSetName: str
+
+
 class SesEmailSender:
     """Sends email through SES v2, creating its client on first use."""
 
-    def __init__(self, client: SESV2Client | None = None) -> None:
+    def __init__(self, client: SESV2Client | None = None, *, configuration_set: str = "") -> None:
         """Bind the sender to a client.
 
         Args:
             client: An SES v2 client, or None to create one on first send.
+            configuration_set: The configuration set to send through, empty to name none.
         """
         self._client = client
+        self._configuration_set = configuration_set
         self._lock = threading.Lock()
 
     def _ses(self) -> SESV2Client:
@@ -87,7 +100,7 @@ class SesEmailSender:
             return self._client
 
     def send(self, message: EmailMessage) -> str:
-        """Send the message through SES.
+        """Send the message through SES, tagged with its org.
 
         Args:
             message: The message.
@@ -99,8 +112,13 @@ class SesEmailSender:
             PermanentDeliveryError: When SES rejects the message itself.
             TransientDeliveryError: When SES is throttling, failing or unreachable.
         """
+        configuration: _Configuration = (
+            {"ConfigurationSetName": self._configuration_set} if self._configuration_set else {}
+        )
         try:
             response = self._ses().send_email(
+                **configuration,
+                EmailTags=[{"Name": ORG_TAG, "Value": message.org_id}],
                 FromEmailAddress=message.sender,
                 Destination={"ToAddresses": list(message.recipients)},
                 Content={

@@ -503,7 +503,7 @@ def default_worker() -> AlertWorker:
         sealer=sealer,
         registry=default_registry(),
         dependencies=SinkDependencies(
-            email_sender=SesEmailSender(),
+            email_sender=SesEmailSender(configuration_set=settings.alert_email_configuration_set),
             email_from=settings.alert_email_from,
             email_recipients=recipients,
             email_cap=daily_email_cap(settings, recipients),

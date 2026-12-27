@@ -6,14 +6,14 @@ from typing import TYPE_CHECKING
 
 import boto3
 import pytest
-from botocore.stub import Stubber
+from botocore.stub import ANY, Stubber
 from pydantic import ValidationError
 
 from app.domains.alerts.registry import Delivery, PermanentDeliveryError, TransientDeliveryError
 from app.domains.alerts.ses import EmailMessage, SesEmailSender
 from app.domains.alerts.sinks.email import DEDUP_HEADER, EmailSink, EmailSinkConfig
 from tests.domains.alerts.conftest import make_event
-from tests.domains.alerts.fakes import FakeConfirmedRecipients, FakeEmailSender, FakeSendCap, make_sink
+from tests.domains.alerts.fakes import ORG, FakeConfirmedRecipients, FakeEmailSender, FakeSendCap, make_sink
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -184,7 +184,13 @@ def ses(aws_credentials: None) -> Iterator[tuple[SESV2Client, Stubber]]:
 
 
 MESSAGE = EmailMessage(
-    sender=FROM, recipients=("a@example.com",), subject="s", text="t", html="<p>t</p>", headers={"X-K": "v"}
+    org_id=ORG,
+    sender=FROM,
+    recipients=("a@example.com",),
+    subject="s",
+    text="t",
+    html="<p>t</p>",
+    headers={"X-K": "v"},
 )
 
 
@@ -194,6 +200,26 @@ def test_ses_returns_the_message_id(ses: tuple[SESV2Client, Stubber]) -> None:
     stubber.add_response("send_email", {"MessageId": "ses-abc"})
 
     assert SesEmailSender(client).send(MESSAGE) == "ses-abc"
+
+
+def test_ses_sends_through_the_configuration_set_tagged_with_the_org(ses: tuple[SESV2Client, Stubber]) -> None:
+    """Every send names the configuration set and the org, so its bounces can be traced back."""
+    client, stubber = ses
+    stubber.add_response(
+        "send_email",
+        {"MessageId": "ses-abc"},
+        {
+            "ConfigurationSetName": "watchlamp-test-alert-email",
+            "EmailTags": [{"Name": "org_id", "Value": ORG}],
+            "FromEmailAddress": FROM,
+            "Destination": {"ToAddresses": ["a@example.com"]},
+            "Content": ANY,
+        },
+    )
+
+    SesEmailSender(client, configuration_set="watchlamp-test-alert-email").send(MESSAGE)
+
+    stubber.assert_no_pending_responses()
 
 
 def test_ses_rejecting_the_message_is_permanent(ses: tuple[SESV2Client, Stubber]) -> None:

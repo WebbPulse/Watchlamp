@@ -28,6 +28,7 @@ from app.domains.alerts.confirmation_page import PAGE, PAGE_HEADERS
 from app.domains.alerts.email_confirmations import (
     ConfirmationMailer,
     EmailRecipientRepository,
+    RecipientRecord,
     ResendOutcome,
     daily_email_cap,
     email_recipient_repository,
@@ -181,7 +182,7 @@ def get_mailer() -> ConfirmationMailer:
     recipients = email_recipient_repository(settings)
     return ConfirmationMailer(
         repository=recipients,
-        sender=SesEmailSender(),
+        sender=SesEmailSender(configuration_set=settings.alert_email_configuration_set),
         from_address=settings.alert_email_from,
         api_url=settings.api_url,
         cap=daily_email_cap(settings, recipients),
@@ -217,6 +218,25 @@ def _found(repository: AlertSinkRepository, org_id: str, sink_id: str) -> Stored
     return stored
 
 
+def _recipient_state(record: RecipientRecord) -> RecipientState:
+    """Read a recipient's state from its confirmation record.
+
+    Args:
+        record: The record.
+
+    Returns:
+        The state, saying why the recipient was unconfirmed only while it still is.
+    """
+    pending = record.status == "pending"
+    return RecipientState(
+        address=record.address,
+        status=record.status,
+        last_sent_at=record.last_sent_at,
+        unconfirmed_reason=record.unconfirmed_reason if pending else None,
+        unconfirmed_at=record.unconfirmed_at if pending else None,
+    )
+
+
 def _presented(recipients: EmailRecipientRepository, org_id: str, sinks: list[AlertSink]) -> list[AlertSink]:
     """Add each email sink's recipient confirmation states to it, leaving other types alone.
 
@@ -232,10 +252,7 @@ def _presented(recipients: EmailRecipientRepository, org_id: str, sinks: list[Al
         sink.sink_id: EmailSinkConfig.model_validate(sink.config).recipients for sink in sinks if sink.type == "email"
     }
     records = recipients.records_for(org_id, [address for named in addresses.values() for address in named])
-    states = {
-        address: RecipientState(address=address, status=record.status, last_sent_at=record.last_sent_at)
-        for address, record in records.items()
-    }
+    states = {address: _recipient_state(record) for address, record in records.items()}
     return [
         EmailAlertSink(
             **sink.model_dump(),

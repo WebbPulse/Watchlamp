@@ -363,7 +363,13 @@ def test_a_recipient_never_mailed_is_pending(api: TestClient) -> None:
     """A disabled sink mails nobody, so its recipients are pending with no send time."""
     created = _create(api, enabled=False)
 
-    assert created["recipient_status"][0] == {"address": ADDRESS, "status": "pending", "last_sent_at": None}
+    assert created["recipient_status"][0] == {
+        "address": ADDRESS,
+        "status": "pending",
+        "last_sent_at": None,
+        "unconfirmed_reason": None,
+        "unconfirmed_at": None,
+    }
 
 
 def test_other_sink_types_carry_no_recipient_status(api: TestClient) -> None:

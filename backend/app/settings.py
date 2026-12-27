@@ -44,6 +44,8 @@ class Settings(BaseServiceSettings):
             type, read from `ALERT_QUEUE_URLS` as JSON. A type with no queue is not dispatched.
         alert_email_from: The verified SES address alert email is sent from, empty until one
             is set up.
+        alert_email_configuration_set: The SES configuration set every email is sent through,
+            which publishes its bounces and complaints, empty to name none.
         alert_email_daily_cap: The most recipients an org's alert and confirmation email
             may reach in one UTC day.
         api_url: The public API origin, which email confirmation links point at, empty
@@ -86,6 +88,7 @@ class Settings(BaseServiceSettings):
     envelope_master_key: SecretStr | None = None
     alert_queue_urls: dict[str, str] = Field(default_factory=dict)
     alert_email_from: str = ""
+    alert_email_configuration_set: str = ""
     alert_email_daily_cap: int = Field(default=500, ge=0)
     api_url: str = ""
     standupless_alerts_url: str = ""
