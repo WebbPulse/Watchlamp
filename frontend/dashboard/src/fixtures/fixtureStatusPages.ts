@@ -83,7 +83,7 @@ export function createFixtureStatusPages({
   scenario,
   delayMs,
 }: Required<FixtureApiOptions>): StatusPagesApi {
-  const pages = scenario === 'empty' ? [] : fixtureStatusPages();
+  const pages = scenario === 'empty' ? [] : [...fixtureStatusPages()];
 
   /**
    * Waits, then fails when the scenario fails every call.
@@ -127,6 +127,38 @@ export function createFixtureStatusPages({
         });
       }
       return page;
+    },
+    async update(pageId, { version, components }): Promise<StatusPage> {
+      const path = `/v1/status-pages/${pageId}`;
+      await answer(path, undefined);
+      const index = pages.findIndex((item) => item.page_id === pageId);
+      const current = pages[index];
+      if (current === undefined) {
+        throw fixtureError({
+          status: 404,
+          code: 'NOT_FOUND',
+          message: 'Status page not found.',
+          path,
+          method: 'PATCH',
+        });
+      }
+      if (current.version !== version) {
+        throw fixtureError({
+          status: 409,
+          code: 'VERSION_CONFLICT',
+          message: 'The status page changed since it was read.',
+          path,
+          method: 'PATCH',
+        });
+      }
+      const updated = statusPageSchema.parse({
+        ...current,
+        components,
+        version: version + 1,
+        updated_at: new Date().toISOString(),
+      });
+      pages[index] = updated;
+      return updated;
     },
   };
 }

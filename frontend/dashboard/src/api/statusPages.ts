@@ -8,6 +8,7 @@ import type { ApiRoute, ListOptions, ReadOptions } from './client';
 import {
   statusPageListSchema,
   statusPageSchema,
+  type PageComponent,
   type StatusPage,
   type StatusPageList,
 } from './schemas';
@@ -19,14 +20,25 @@ export const STATUS_PAGE_LIST_SIZE = 25;
 export const STATUS_PAGE_ROUTES = {
   listStatusPages: { method: 'get', path: '/v1/status-pages' },
   getStatusPage: { method: 'get', path: '/v1/status-pages/{page_id}' },
+  updateStatusPage: { method: 'patch', path: '/v1/status-pages/{page_id}' },
 } as const satisfies Record<string, ApiRoute>;
 
-/** What the dashboard reads about status pages. */
+/** A change to a status page, made against the version it was read at. */
+export interface StatusPageChange {
+  /** The version the change is based on; the API refuses a stale one. */
+  readonly version: number;
+  /** The whole new component list, in page order. */
+  readonly components: readonly PageComponent[];
+}
+
+/** What the dashboard reads and changes about status pages. */
 export interface StatusPagesApi {
   /** Lists one page of the org's status pages. */
   list(options?: ListOptions): Promise<StatusPageList>;
   /** Reads one status page. */
   get(pageId: string, options?: ReadOptions): Promise<StatusPage>;
+  /** Changes one status page and answers with it as stored. */
+  update(pageId: string, change: StatusPageChange): Promise<StatusPage>;
 }
 
 /**
@@ -50,6 +62,14 @@ export function createStatusPagesApi(http: ApiClient): StatusPagesApi {
         parse: statusPageSchema,
         ...(signal === undefined ? {} : { signal }),
       });
+      return response.data;
+    },
+    async update(pageId, { version, components }): Promise<StatusPage> {
+      const response = await http.patch(
+        statusPagePath(pageId),
+        { version, components },
+        { parse: statusPageSchema }
+      );
       return response.data;
     },
   };

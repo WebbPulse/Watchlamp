@@ -68,6 +68,7 @@ export function unreadStatusPages(): StatusPagesApi {
   return {
     list: () => Promise.reject(new Error('not used')),
     get: () => Promise.reject(new Error('not used')),
+    update: () => Promise.reject(new Error('not used')),
   };
 }
 
