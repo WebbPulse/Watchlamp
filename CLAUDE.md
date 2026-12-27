@@ -158,10 +158,13 @@ Follows the global delivery pipeline. Repo-specific facts:
   the CreateFunction call, so nothing is uploaded to S3 first. CI publishes
   the real code; the placeholders refuse every invocation until the first
   deploy.
-- `deploy-backend.yml` builds the zip (WebbPulse-Artifacts
-  `python-lambda-zip.yml`) when the Environment sets `LAMBDA_ARTIFACT_BUCKET`,
-  then runs `update-function-code --publish`, moves `live` and smokes
-  `GET /health`. Rollback is `update-alias live` to the previous version.
+- `deploy-backend.yml` builds the zip through `python-lambda-zip.yml@v3` when
+  the Environment sets `LAMBDA_ARTIFACT_BUCKET`, waits for the workspace apply
+  through `plane-apply-wait.yml@v3`, then deploys the four us-west-2 functions
+  and the us-east-1 `check-confirmer` through `lambda-api-deploy.yml@v3`, which
+  publishes, moves `live` and smokes `GET /health` on the api. A last job
+  smokes the check worker and the confirmer. Rollback is `update-alias live`
+  to the previous version.
 - `deploy-frontend.yml` deploys both SPAs through `spa-deploy.yml@v3`.
 - Until `CI_AWS_ROLE_ARN` is set, `ci.yml` skips every job that needs AWS
   or CodeArtifact (backend, both frontends, e2e local) and `all-checks-passed`
