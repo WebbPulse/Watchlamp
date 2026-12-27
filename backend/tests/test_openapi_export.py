@@ -11,6 +11,8 @@ from scripts.export_openapi import BACKEND_DIR, SERVERS, TARGET, document, rende
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from fastapi.testclient import TestClient
+
 GATEWAY_ROUTES_FILE: Final = BACKEND_DIR.parent / "infra" / "apigateway.tf"
 TENANT_PREFIX: Final = "/v1/"
 ROUTE_KEY: Final = re.compile(r'^\s*"(GET|POST|PUT|PATCH|DELETE) (/[^"]*)"\s*=', re.MULTILINE)
@@ -21,6 +23,8 @@ TENANT_OPERATIONS: Final = {
     ("PATCH", "/v1/monitors/{monitor_id}"),
     ("DELETE", "/v1/monitors/{monitor_id}"),
 }
+PROBE_OPERATIONS: Final = {("GET", "/health"), ("GET", "/")}
+"""Gateway routes the shared health router serves outside the OpenAPI document."""
 
 
 def _committed_operations() -> set[tuple[str, str]]:
@@ -75,14 +79,24 @@ def test_every_tenant_operation_has_a_gateway_route() -> None:
 
 
 def test_every_gateway_route_is_an_operation_the_app_serves() -> None:
-    """Each explicit API Gateway route key names an operation in the committed document.
+    """Each explicit API Gateway route key names a documented operation or a shared probe.
 
     A route renamed in the app without the gateway following would otherwise be refused
     with a gateway 404 only once deployed.
     """
     routes = _gateway_route_keys(GATEWAY_ROUTES_FILE)
     assert routes >= TENANT_OPERATIONS
-    assert routes - _committed_operations() == set()
+    assert routes - _committed_operations() <= PROBE_OPERATIONS
+
+
+def test_the_undocumented_gateway_probes_are_served(client: TestClient) -> None:
+    """Each gateway probe left out of the document answers 200 from the app.
+
+    Args:
+        client: A test client over the whole surface.
+    """
+    for method, path in PROBE_OPERATIONS:
+        assert client.request(method, path).status_code == 200, path
 
 
 def test_the_route_key_reader_ignores_other_strings(tmp_path: Path) -> None:

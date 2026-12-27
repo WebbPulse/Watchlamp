@@ -38,14 +38,20 @@ if TYPE_CHECKING:
 DOCS_RANK: Final = 0
 """Sort rank of the OpenAPI and docs routes, which come first in the full application."""
 
-PREFIXED_RANK: Final = 1
+PROBE_RANK: Final = 1
+"""Sort rank of the shared health router's routes, which `create_app` adds before any domain."""
+
+PREFIXED_RANK: Final = 2
 """Sort rank of every domain's prefixed routers, included before any unprefixed one."""
 
-UNPREFIXED_RANK: Final = 2
+UNPREFIXED_RANK: Final = 3
 """Sort rank of the unprefixed routers, the identity issuer's, after every prefixed one."""
 
-SHELL_RANK: Final = 3
-"""Sort rank of the shell's own routes, which no domain owns."""
+SHELL_RANK: Final = 4
+"""Sort rank of the shell's own routes added after the domains, which no domain owns."""
+
+PROBE_PATHS: Final = frozenset({"/", "/health", "/ready"})
+"""The paths of the shared health router, served by the shell ahead of every domain."""
 
 type Rank = tuple[int, int, int]
 """A route's sort key: its rank, its domain's registration position, its router's position."""
@@ -74,6 +80,24 @@ def _unpack(spec: composition.RouterSpec, domain: composition.Domain) -> tuple[A
         router, suffix, tags = spec
         return router, f"{domain.router_prefix}{suffix}", tuple(tags) or domain.router_tags
     return spec, domain.router_prefix, domain.router_tags
+
+
+def served_paths(route: BaseRoute, prefix: str = "") -> frozenset[str]:
+    """Return every path template a route serves, through the routers FastAPI includes lazily.
+
+    Args:
+        route: A route of an application, which may be an included router.
+        prefix: The prefix the route is mounted under.
+
+    Returns:
+        The full path template of each route it serves.
+    """
+    included: APIRouter | None = getattr(route, "original_router", None)
+    if included is not None:
+        inner: str = getattr(getattr(route, "include_context", None), "prefix", "")
+        return frozenset(path for child in included.routes for path in served_paths(child, f"{prefix}{inner}"))
+    path = getattr(route, "path", None)
+    return frozenset({f"{prefix}{path}"}) if isinstance(path, str) else frozenset()
 
 
 def route_path(scope: Scope) -> str:
@@ -145,12 +169,28 @@ class DomainLoader:
             path for path in (app.openapi_url, app.docs_url, app.redoc_url, app.swagger_ui_oauth2_redirect_url) if path
         )
         self._shell_paths: frozenset[str] = frozenset(
-            path for route in app.router.routes if isinstance(path := getattr(route, "path", None), str)
+            path for route in app.router.routes for path in served_paths(route)
         )
         self._rank: dict[int, Rank] = {
-            id(route): (DOCS_RANK if getattr(route, "path", None) in self._load_all_paths else SHELL_RANK, 0, index)
+            id(route): (self._shell_rank(served_paths(route)), 0, index)
             for index, route in enumerate(app.router.routes)
         }
+
+    def _shell_rank(self, paths: frozenset[str]) -> int:
+        """Return the rank of a route the shell was built with, by the paths it serves.
+
+        Args:
+            paths: Every path the route serves, through any router it includes.
+
+        Returns:
+            The docs rank for the schema and its viewers, the probe rank for the shared health
+            router, and the shell rank for anything else.
+        """
+        if paths & self._load_all_paths:
+            return DOCS_RANK
+        if paths and paths <= PROBE_PATHS:
+            return PROBE_RANK
+        return SHELL_RANK
 
     @property
     def pending(self) -> frozenset[str]:

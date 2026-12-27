@@ -20,7 +20,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import lambda_api
-from app.lazy_domains import DomainLoader, build_lazy_app
+from app.lazy_domains import PROBE_PATHS, DomainLoader, build_lazy_app
 from app.route_manifest import ROUTE_TEMPLATES
 from app.settings import get_settings
 from app.wiring import DOMAINS, READINESS_PATH, build_app
@@ -164,6 +164,14 @@ def test_shell_routes_need_no_domain_and_unknown_paths_need_all() -> None:
     assert loader.domains_for(READINESS_PATH) == ()
     assert loader.domains_for("/nowhere") == DOMAIN_NAMES
     assert loader.domains_for(app.openapi_url or "") == DOMAIN_NAMES
+
+
+def test_the_shared_probes_need_no_domain() -> None:
+    """`/`, `/health` and `/ready` are served by the shell, so none of them builds a domain."""
+    _, loader = _lazy()
+
+    for path in PROBE_PATHS:
+        assert loader.domains_for(path) == (), path
 
 
 def test_the_readiness_probe_answers_without_a_domain() -> None:
