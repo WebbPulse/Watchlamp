@@ -4,7 +4,7 @@ The check engine keeps each monitor's health on its own item, `MST#<monitor>`, v
 written in the transaction that opens or resolves its incident. The list reads that record
 rather than a copy of it, so the order can never disagree with the incidents: every page
 reads the org's monitors and their health, both strongly consistent, sorts them and cuts the
-page out. A plan caps an org at a few hundred monitors, which keeps that to a few queries.
+page out. A plan caps an org at a few hundred monitors, which keeps that to a few reads.
 
 A cursor holds the position of the last monitor returned, not an offset, so a monitor that is
 added, deleted or changes state between two pages never shifts the others: each one that kept
@@ -172,7 +172,7 @@ class MonitorListing:
             None when there are no more.
         """
         monitors = self._monitors.all_for(org_id)
-        health = self._incidents.monitor_states(org_id)
+        health = self._incidents.monitor_states(org_id, [monitor.monitor_id for monitor in monitors])
         current = [
             monitor.model_copy(update={"state": current_status(monitor, health.get(monitor.monitor_id))})
             for monitor in monitors

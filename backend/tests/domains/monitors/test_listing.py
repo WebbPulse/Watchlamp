@@ -6,17 +6,17 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from webbpulse.dynamodb import encode_start_key
+from webbpulse.dynamodb import BATCH_GET_LIMIT, encode_start_key
 
 from app.domains.checks.models import CheckConfig, CheckResult, Outcome, Timings
 from app.domains.incidents.engine import MonitoredCheck, incident_engine
 from app.domains.incidents.models import MonitorState
-from app.domains.incidents.repository import IncidentRepository, incident_repository
+from app.domains.incidents.repository import IncidentRepository, incident_repository, monitor_state_key
 from app.settings import get_settings
 from tests.domains.monitors.conftest import ORG_A, ORG_B, auth_headers
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from fastapi.testclient import TestClient
 
@@ -291,6 +291,93 @@ def test_another_orgs_health_never_reaches_this_orgs_list(
     incidents.commit([incidents.state_action(foreign, expected_version=0)])
 
     assert labels(read(client)["items"]) == [("a", "pending")]
+
+
+def test_deleting_a_monitor_deletes_its_health(
+    client: TestClient, create: Create, incidents: IncidentRepository
+) -> None:
+    """The delete takes the health item with it, and leaves another monitor's alone."""
+    dropped, kept = create(name="a")["monitor_id"], create(name="b")["monitor_id"]
+    for monitor_id in (dropped, kept):
+        record_health(incidents, monitor_id, "down")
+
+    assert client.delete(f"/v1/monitors/{dropped}", headers=A).status_code == 204
+
+    assert incidents.get(monitor_state_key(ORG_A, dropped)) is None
+    assert labels(read(client)["items"]) == [("b", "down")]
+
+
+def test_health_left_by_a_deleted_monitor_is_never_read(
+    client: TestClient, create: Create, incidents: IncidentRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The list asks for the health of the org's existing monitors only, by key, never by query."""
+    deleted, kept = create(name="a")["monitor_id"], create(name="b")["monitor_id"]
+    assert client.delete(f"/v1/monitors/{deleted}", headers=A).status_code == 204
+    for monitor_id in (deleted, kept):
+        record_health(incidents, monitor_id, "down")
+    requested: list[Mapping[str, Any]] = []
+    returned: list[dict[str, Any]] = []
+    real_batch_get = IncidentRepository.batch_get
+
+    def recorded_batch_get(
+        self: IncidentRepository, keys: Sequence[Mapping[str, Any]], **kwargs: Any
+    ) -> list[dict[str, Any]]:
+        """Record a batch's keys and items around the real read.
+
+        Args:
+            self: The repository.
+            keys: The keys read.
+            kwargs: The read's other arguments.
+
+        Returns:
+            The items.
+        """
+        requested.extend(keys)
+        assert kwargs["consistent"] is True
+        items = real_batch_get(self, keys, **kwargs)
+        returned.extend(items)
+        return items
+
+    def refused_query(self: IncidentRepository, key_condition: object, **kwargs: object) -> None:
+        """Fail on any query for health.
+
+        Args:
+            self: The repository.
+            key_condition: The query's key condition.
+            kwargs: The query's other arguments.
+        """
+        _ = (self, key_condition, kwargs)
+        pytest.fail("the list queried for health instead of reading it by key")
+
+    monkeypatch.setattr(IncidentRepository, "batch_get", recorded_batch_get)
+    monkeypatch.setattr(IncidentRepository, "query", refused_query)
+
+    assert labels(read(client)["items"]) == [("b", "down")]
+    assert requested == [monitor_state_key(ORG_A, kept)]
+    assert [item["SK"] for item in returned] == [monitor_state_key(ORG_A, kept)["SK"]]
+
+
+def test_health_is_read_past_one_batch(incidents: IncidentRepository) -> None:
+    """An org with more monitors than one `BatchGetItem` takes still gets every state."""
+    monitor_ids = [f"mon-{index}" for index in range(BATCH_GET_LIMIT + 1)]
+    for monitor_id in monitor_ids:
+        record_health(incidents, monitor_id, "down")
+
+    assert set(incidents.monitor_states(ORG_A, monitor_ids)) == set(monitor_ids)
+
+
+def test_a_cursor_minted_under_another_org_is_refused(client: TestClient, create: Create) -> None:
+    """A well-formed position issued to one org answers 400 for another, never a page."""
+    for name in ("a", "b"):
+        create(ORG_B, name=name)
+        create(name=name)
+    issued = client.get("/v1/monitors", params={"limit": 1}, headers=auth_headers(ORG_B)).json()["next_cursor"]
+    assert issued is not None
+
+    response = client.get("/v1/monitors", params={"cursor": issued}, headers=A)
+
+    assert response.status_code == 400
+    assert response.json()["error_code"] == "INVALID_CURSOR"
 
 
 def test_the_longest_name_still_fits_a_cursor(client: TestClient, create: Create) -> None:

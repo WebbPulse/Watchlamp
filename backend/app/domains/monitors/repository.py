@@ -21,6 +21,7 @@ from webbpulse.listing import ListTotal
 
 from app.db import TABLE
 from app.domains.checks.models import CheckConfig, CheckResult
+from app.domains.incidents.repository import monitor_state_key
 from app.domains.monitors.models import Monitor, StoredMonitor
 from app.domains.monitors.plans import Plan, parse_plan
 
@@ -330,7 +331,10 @@ class MonitorRepository(Repository):
             raise MonitorConflictError from error
 
     def remove(self, org_id: str, monitor_id: str) -> bool:
-        """Delete one of the org's monitors and uncount it.
+        """Delete one of the org's monitors with its recorded health, and uncount it.
+
+        One transaction, so a deleted monitor leaves no health item behind. A check already in
+        flight may still store one, which nothing reads once the monitor is gone.
 
         Args:
             org_id: The org.
@@ -347,6 +351,7 @@ class MonitorRepository(Repository):
                 expression_names={"#count": COUNT_ATTRIBUTE},
                 expression_values={":minus": -1},
             ),
+            self.delete_action(monitor_state_key(org_id, monitor_id)),
         ]
         try:
             self.transact_write(actions)

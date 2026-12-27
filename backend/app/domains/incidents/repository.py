@@ -24,7 +24,7 @@ from app.domains.incidents.models import MonitorState
 from app.domains.incidents.records import Incident, IncidentUpdate
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from webbpulse.listing import ListTotal
 
@@ -291,21 +291,24 @@ class IncidentRepository(Repository):
             version=int(item["version"]),
         )
 
-    def monitor_states(self, org_id: str) -> dict[str, MonitorState]:
-        """Read the incident state of every monitor in the org that has one stored.
+    def monitor_states(self, org_id: str, monitor_ids: Iterable[str]) -> dict[str, MonitorState]:
+        """Read the incident state of the given monitors, for each that has one stored.
+
+        A consistent `BatchGetItem` over exactly those monitors' keys, so its cost is bounded
+        by the monitors asked for and never by states other monitors left behind. The shared
+        repository splits it into batches of 100 and retries unprocessed keys.
 
         Args:
             org_id: The org.
+            monitor_ids: The monitors.
 
         Returns:
             Each stored state by monitor id.
         """
-        pages = self.query_pages(
-            Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(STATE_PREFIX), page_size=None, consistent=True
-        )
+        keys = [monitor_state_key(org_id, monitor_id) for monitor_id in monitor_ids]
         states = (
             MonitorState.model_validate_json(str(item[STATE_ATTRIBUTE]))
-            for item in self.iter_all(pages, reason="completeness-check")
+            for item in self.batch_get(keys, consistent=True)
         )
         return {state.monitor_id: state for state in states}
 
