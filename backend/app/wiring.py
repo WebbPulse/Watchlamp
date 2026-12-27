@@ -13,6 +13,7 @@ from webbpulse import composition
 from webbpulse.http import TrailingSlashMiddleware
 
 from app.settings import Settings, get_settings
+from app.unsubscribe_redaction import redact_unsubscribe_queries
 from app.version import VERSION
 
 if TYPE_CHECKING:
@@ -101,12 +102,13 @@ def _alerts_routers() -> Sequence[APIRouter]:
     """Import and return the alert sinks domain's routers.
 
     Returns:
-        The alert sink, delivery record, email confirmation and Linear install routers.
+        The alert sink, delivery record, email confirmation, unsubscribe and Linear install routers.
     """
     from app.domains.alerts.linear_router import router as linear_router  # noqa: PLC0415
     from app.domains.alerts.router import confirmations_router, deliveries_router, router  # noqa: PLC0415
+    from app.domains.alerts.unsubscribe_router import router as unsubscribe_router  # noqa: PLC0415
 
-    return [router, deliveries_router, confirmations_router, linear_router]
+    return [router, deliveries_router, confirmations_router, unsubscribe_router, linear_router]
 
 
 DOMAINS: Final = composition.DomainRegistry(
@@ -201,7 +203,7 @@ def build_app(
         The built FastAPI application.
     """
     resolved = settings if settings is not None else get_settings()
-    return composition.build_domain_app(
+    app = composition.build_domain_app(
         list(domains) if domains is not None else list(DOMAINS.values()),
         registry=DOMAINS,
         settings=resolved,
@@ -215,3 +217,5 @@ def build_app(
         readiness=partial(table_ready, resolved),
         include_root=True,
     )
+    redact_unsubscribe_queries(app)
+    return app

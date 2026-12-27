@@ -21,6 +21,7 @@ DeliveryStatus = Literal[
     "delivered", "skipped", "dropped_for_cap", "retrying", "rate_limited", "rejected", "sink_disabled"
 ]
 RecipientStatus = Literal["pending", "confirmed"]
+RecipientSinkStatus = Literal["pending", "confirmed", "unsubscribed"]
 UnconfirmedReason = Literal["bounce", "complaint"]
 RecipientAddress = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=254)]
 SinkName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -107,7 +108,8 @@ class RecipientState(BaseModel):
 
     Attributes:
         address: The recipient, as the sink's configuration names it.
-        status: `confirmed` once the recipient followed a confirmation link, else `pending`.
+        status: `unsubscribed` once the recipient left this sink, else `confirmed` once they
+            followed a confirmation link, else `pending`.
         last_sent_at: When the latest confirmation email went out, None when none has.
         unconfirmed_reason: Why a pending recipient was taken off alert email: its server
             refused an email for good (`bounce`) or it reported one as spam (`complaint`).
@@ -118,7 +120,7 @@ class RecipientState(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     address: str
-    status: RecipientStatus
+    status: RecipientSinkStatus
     last_sent_at: str | None = None
     unconfirmed_reason: UnconfirmedReason | None = None
     unconfirmed_at: str | None = None

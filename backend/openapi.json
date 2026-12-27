@@ -1822,7 +1822,7 @@
       },
       "RecipientState": {
         "additionalProperties": false,
-        "description": "Whether one recipient of an email sink receives its alerts yet.\n\nAttributes:\n    address: The recipient, as the sink's configuration names it.\n    status: `confirmed` once the recipient followed a confirmation link, else `pending`.\n    last_sent_at: When the latest confirmation email went out, None when none has.\n    unconfirmed_reason: Why a pending recipient was taken off alert email: its server\n        refused an email for good (`bounce`) or it reported one as spam (`complaint`).\n        None when neither happened since it last confirmed.\n    unconfirmed_at: When that was reported.",
+        "description": "Whether one recipient of an email sink receives its alerts yet.\n\nAttributes:\n    address: The recipient, as the sink's configuration names it.\n    status: `unsubscribed` once the recipient left this sink, else `confirmed` once they\n        followed a confirmation link, else `pending`.\n    last_sent_at: When the latest confirmation email went out, None when none has.\n    unconfirmed_reason: Why a pending recipient was taken off alert email: its server\n        refused an email for good (`bounce`) or it reported one as spam (`complaint`).\n        None when neither happened since it last confirmed.\n    unconfirmed_at: When that was reported.",
         "properties": {
           "address": {
             "title": "Address",
@@ -1842,7 +1842,8 @@
           "status": {
             "enum": [
               "pending",
-              "confirmed"
+              "confirmed",
+              "unsubscribed"
             ],
             "title": "Status",
             "type": "string"
@@ -2405,6 +2406,35 @@
         "title": "Timings",
         "type": "object"
       },
+      "UnsubscribeRequest": {
+        "additionalProperties": false,
+        "description": "The body the unsubscribe page posts.\n\nAttributes:\n    token: The token from the link.",
+        "properties": {
+          "token": {
+            "format": "password",
+            "title": "Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "UnsubscribeRequest",
+        "type": "object"
+      },
+      "Unsubscribed": {
+        "description": "The answer to an unsubscribe that took effect, now or earlier.\n\nAttributes:\n    unsubscribed: Always true.",
+        "properties": {
+          "unsubscribed": {
+            "default": true,
+            "title": "Unsubscribed",
+            "type": "boolean"
+          }
+        },
+        "title": "Unsubscribed",
+        "type": "object"
+      },
       "ValidationErrorDetail": {
         "description": "One offending field in a 422, carrying its location and reason but never its input.",
         "properties": {
@@ -2942,7 +2972,7 @@
     },
     "/v1/alert-sinks": {
       "get": {
-        "description": "List the caller's alert sinks, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The sink repository.\n    recipients: The confirmation repository.\n\nReturns:\n    The sinks, without their secrets.",
+        "description": "List the caller's alert sinks, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The sink repository.\n    recipients: The confirmation repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The sinks, without their secrets.",
         "operationId": "list_sinks_v1_alert_sinks_get",
         "responses": {
           "200": {
@@ -2977,7 +3007,7 @@
         ]
       },
       "post": {
-        "description": "Add an alert sink to the caller's org, mailing an email sink's confirmation links.\n\nArgs:\n    body: The sink to add, secrets included.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n    recipients: The confirmation repository.\n\nReturns:\n    The sink, without its secrets.\n\nRaises:\n    HTTPException: 422 for an unavailable type, an invalid configuration or a refused\n        target, 409 past the per-org limit, 503 when secrets cannot be sealed.",
+        "description": "Add an alert sink to the caller's org, mailing an email sink's confirmation links.\n\nArgs:\n    body: The sink to add, secrets included.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n    recipients: The confirmation repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The sink, without its secrets.\n\nRaises:\n    HTTPException: 422 for an unavailable type, an invalid configuration or a refused\n        target, 409 past the per-org limit, 503 when secrets cannot be sealed.",
         "operationId": "create_sink_v1_alert_sinks_post",
         "requestBody": {
           "content": {
@@ -3071,7 +3101,7 @@
         ]
       },
       "get": {
-        "description": "Read one of the caller's alert sinks.\n\nArgs:\n    sink_id: The sink.\n    org_id: The caller's org.\n    repository: The sink repository.\n    recipients: The confirmation repository.\n\nReturns:\n    The sink, without its secrets.",
+        "description": "Read one of the caller's alert sinks.\n\nArgs:\n    sink_id: The sink.\n    org_id: The caller's org.\n    repository: The sink repository.\n    recipients: The confirmation repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The sink, without its secrets.",
         "operationId": "get_sink_v1_alert_sinks__sink_id__get",
         "parameters": [
           {
@@ -3125,7 +3155,7 @@
         ]
       },
       "patch": {
-        "description": "Change one of the caller's alert sinks, mailing an email sink's confirmation links.\n\nArgs:\n    sink_id: The sink.\n    body: The change; a secret the new configuration leaves out keeps its value.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals and opens the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n    recipients: The confirmation repository.\n\nReturns:\n    The sink as changed, without its secrets.\n\nRaises:\n    HTTPException: 404 for an unknown sink, 409 when it changed since `version`, 422 for\n        an invalid configuration or a refused target, 503 when secrets are unavailable.",
+        "description": "Change one of the caller's alert sinks, mailing an email sink's confirmation links.\n\nArgs:\n    sink_id: The sink.\n    body: The change; a secret the new configuration leaves out keeps its value.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals and opens the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n    recipients: The confirmation repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The sink as changed, without its secrets.\n\nRaises:\n    HTTPException: 404 for an unknown sink, 409 when it changed since `version`, 422 for\n        an invalid configuration or a refused target, 503 when secrets are unavailable.",
         "operationId": "update_sink_v1_alert_sinks__sink_id__patch",
         "parameters": [
           {
@@ -3191,7 +3221,7 @@
     },
     "/v1/alert-sinks/{sink_id}/recipients/resend": {
       "post": {
-        "description": "Mail one recipient of the caller's email sink its confirmation link again.\n\nLimited to one email per recipient and cooldown across the org, and by the org's daily\nemail allowance.\n\nArgs:\n    sink_id: The sink.\n    body: The recipient.\n    org_id: The caller's org.\n    repository: The sink repository.\n    mailer: Mails the link.\n    recipients: The confirmation repository.\n\nReturns:\n    The recipient's confirmation state after the send.\n\nRaises:\n    HTTPException: 404 for an unknown sink or recipient, 409 when the recipient already\n        confirmed or reported the email as spam, 429 within the cooldown or past the daily\n        allowance, 502 when the provider refuses the email, 503 when email is not configured.",
+        "description": "Mail one recipient of the caller's email sink its confirmation link again.\n\nLimited to one email per recipient and cooldown across the org, and by the org's daily\nemail allowance.\n\nArgs:\n    sink_id: The sink.\n    body: The recipient.\n    org_id: The caller's org.\n    repository: The sink repository.\n    mailer: Mails the link.\n    recipients: The confirmation repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The recipient's confirmation state after the send.\n\nRaises:\n    HTTPException: 404 for an unknown sink or recipient, 409 when the recipient already\n        confirmed, reported the email as spam or unsubscribed from the sink, 429 within the\n        cooldown or past the daily allowance, 502 when the provider refuses the email, 503\n        when email is not configured.",
         "operationId": "resend_confirmation_v1_alert_sinks__sink_id__recipients_resend_post",
         "parameters": [
           {
@@ -3317,6 +3347,163 @@
           }
         },
         "summary": "Confirm Recipient",
+        "tags": [
+          "alert-sinks"
+        ]
+      }
+    },
+    "/v1/email-unsubscribes": {
+      "get": {
+        "description": "Serve the page an email's unsubscribe link opens, which changes nothing by itself.\n\nReturns:\n    The page.",
+        "operationId": "unsubscribe_page_v1_email_unsubscribes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Unsubscribe Page",
+        "tags": [
+          "alert-sinks"
+        ]
+      },
+      "post": {
+        "description": "Unsubscribe a recipient who confirmed on the page.\n\nArgs:\n    body: The token from the link.\n    key: The signing key.\n    sinks: The sink repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The answer.",
+        "operationId": "unsubscribe_v1_email_unsubscribes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnsubscribeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unsubscribed"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The link is malformed, forged or no longer names a recipient."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "503": {
+            "description": "Links cannot be checked right now."
+          }
+        },
+        "summary": "Unsubscribe",
+        "tags": [
+          "alert-sinks"
+        ]
+      }
+    },
+    "/v1/email-unsubscribes/one-click": {
+      "get": {
+        "description": "Serve the same page to a reader or scanner that opens the one-click URL.\n\nReturns:\n    The page.",
+        "operationId": "one_click_page_v1_email_unsubscribes_one_click_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "One Click Page",
+        "tags": [
+          "alert-sinks"
+        ]
+      },
+      "post": {
+        "description": "Unsubscribe a recipient whose mail client posted to the RFC 8058 header link.\n\nThe token is read from the redacted query string, never declared as a parameter, so a\nvalidation error cannot repeat it. The body is ignored.\n\nArgs:\n    request: The request.\n    key: The signing key.\n    sinks: The sink repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The answer.",
+        "operationId": "one_click_unsubscribe_v1_email_unsubscribes_one_click_post",
+        "parameters": [
+          {
+            "description": "The token from the email's List-Unsubscribe header.",
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unsubscribed"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The link is malformed, forged or no longer names a recipient."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "503": {
+            "description": "Links cannot be checked right now."
+          }
+        },
+        "summary": "One Click Unsubscribe",
         "tags": [
           "alert-sinks"
         ]

@@ -26,6 +26,8 @@ ROUTE_TEMPLATES: Final[Mapping[str, tuple[str, ...]]] = {
         "/v1/alert-sinks/{sink_id}",
         "/v1/alert-sinks/{sink_id}/recipients/resend",
         "/v1/email-confirmations",
+        "/v1/email-unsubscribes",
+        "/v1/email-unsubscribes/one-click",
         "/v1/incidents/{incident_id}/deliveries",
         "/v1/integrations/linear/callback",
         "/v1/integrations/linear/complete",
