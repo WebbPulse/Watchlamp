@@ -56,7 +56,6 @@ jobs:
       codeartifact-domain: webbpulse
       read-only-environments: "production,staging"
       pre-suite-command: >-
-        echo "E2E_BROWSER_ARTIFACTS_DIR=$RUNNER_TEMP/e2e-browser-private" >> "$GITHUB_ENV";
         if [ "$E2E_ENVIRONMENT" = staging ] || [ "$E2E_ENVIRONMENT" = production ]; then
         export E2E_ISOLATION_SSM_PREFIX="/watchlamp-$E2E_ENVIRONMENT/e2e/isolation";
         E2E_ISOLATION_CREDENTIALS_TABLE="watchlamp-$E2E_ENVIRONMENT-credentials" E2E_ISOLATION_USERS_TABLE="watchlamp-$E2E_ENVIRONMENT-users" E2E_ISOLATION_MAIN_TABLE="watchlamp-$E2E_ENVIRONMENT-main" python -m e2e.seed_isolation;
