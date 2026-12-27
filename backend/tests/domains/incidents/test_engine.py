@@ -14,7 +14,7 @@ from app.domains.alerts.repository import alert_sink_repository
 from app.domains.checks.events import CheckEvents
 from app.domains.checks.models import CheckConfig, CheckResult, Outcome, Timings
 from app.domains.checks.probe import Prober
-from app.domains.checks.results import ResultRepository
+from app.domains.checks.results import ResultQuery, ResultRepository
 from app.domains.incidents.dispatch import InMemoryDispatcher
 from app.domains.incidents.engine import (
     EngineConflictError,
@@ -974,7 +974,7 @@ async def test_every_result_is_stored_and_published_newest_first(
 
     await feed(checked(repository, results, bus), ["up", "down"])
 
-    page, _ = results.recent_page(ORG, MONITOR, limit=10, start_key=None)
+    page, _ = results.page(ORG, MONITOR, ResultQuery(), limit=10, start_key=None)
     assert [(entry.result.checked_at, entry.is_confirmation) for entry in page] == [
         (at(1) + timedelta(seconds=5), True),
         (at(1), False),

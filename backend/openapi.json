@@ -226,6 +226,51 @@
         "title": "CheckConfig",
         "type": "object"
       },
+      "CheckResultPage": {
+        "description": "One page of check results, the cursor for the next and, on the first page, the total.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ResultEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "total_is_lower_bound": {
+            "default": false,
+            "title": "Total Is Lower Bound",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CheckResultPage",
+        "type": "object"
+      },
       "DeliveryRecord": {
         "additionalProperties": false,
         "description": "The latest outcome of delivering one kind of incident change to one sink.\n\nAttributes:\n    incident_id: The incident.\n    sink_id: The sink.\n    sink_type: Where the sink delivers.\n    kind: The change this record tracks.\n    status: How the latest attempt at that change ended.\n    external_id: The id the sink's far end gave the first delivery of this change,\n        such as an email message id, kept so later changes can refer to it.\n    detail: Why an attempt did not deliver, without any secret.\n    attempts: How many attempts have been made at this change.\n    updated_at: When the latest attempt ended.",
@@ -1537,6 +1582,94 @@
         "title": "PostedUpdate",
         "type": "object"
       },
+      "ResultEntry": {
+        "additionalProperties": false,
+        "description": "One stored check result as the API serves it.\n\nIt carries no response body, header value, error message or final URL, only what the\ncheck found.\n\nAttributes:\n    checked_at: When the check ran.\n    region: The region it ran from.\n    role: `primary` for the monitor's scheduled check, `confirmation` for a second\n        region's confirming check.\n    outcome: What the check found.\n    status_code: The final response's status, None when no response came back.\n    latency_ms: The total response time in milliseconds.\n    timings: Phase timings of the final request.\n    error_kind: Why the check failed, None when it did not.\n    in_maintenance: True when a maintenance window covered the monitor.",
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "timeout",
+                  "dns",
+                  "connect",
+                  "tls",
+                  "ssrf_blocked",
+                  "assertion_failed",
+                  "status_mismatch",
+                  "too_large"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Kind"
+          },
+          "in_maintenance": {
+            "title": "In Maintenance",
+            "type": "boolean"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "number"
+          },
+          "outcome": {
+            "enum": [
+              "up",
+              "down",
+              "degraded"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "primary",
+              "confirmation"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Code"
+          },
+          "timings": {
+            "$ref": "#/components/schemas/Timings"
+          }
+        },
+        "required": [
+          "checked_at",
+          "region",
+          "role",
+          "outcome",
+          "status_code",
+          "latency_ms",
+          "timings",
+          "error_kind",
+          "in_maintenance"
+        ],
+        "title": "ResultEntry",
+        "type": "object"
+      },
       "SinkCreate": {
         "additionalProperties": false,
         "description": "The body that adds an alert sink to the caller's org.\n\nAttributes:\n    name: A label for the sink.\n    type: Where it delivers.\n    enabled: Whether incidents are delivered to it.\n    config: The type's configuration, secrets included; validated by the type's plugin.",
@@ -1920,6 +2053,57 @@
           }
         },
         "title": "Theme",
+        "type": "object"
+      },
+      "Timings": {
+        "description": "Phase timings in milliseconds for the final request; `None` where not observed.",
+        "properties": {
+          "connect_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connect Ms"
+          },
+          "dns_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dns Ms"
+          },
+          "tls_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tls Ms"
+          },
+          "ttfb_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttfb Ms"
+          }
+        },
+        "title": "Timings",
         "type": "object"
       },
       "ValidationErrorDetail": {
@@ -3877,6 +4061,165 @@
           }
         ],
         "summary": "Update Monitor",
+        "tags": [
+          "monitors"
+        ]
+      }
+    },
+    "/v1/monitors/{monitor_id}/results": {
+      "get": {
+        "description": "List one monitor's stored check results one page at a time, newest first.\n\nResults are kept for 30 days. An outcome or region filter can answer a page shorter than\n`limit`, even an empty one, that still carries a `next_cursor`: keep following it until\nit is null.\n\nArgs:\n    monitor_id: The monitor.\n    params: The filters, the time window and the page to read.\n    org_id: The caller's org.\n    repository: The monitor repository.\n    results: The check result repository.\n\nReturns:\n    One page of results, the next cursor and, on the first page, the total, a lower\n    bound when there are too many to count.\n\nRaises:\n    HTTPException: 404 when the org holds no monitor by that id, 400 when the cursor is\n        malformed or was issued for another org, monitor, window or filter.",
+        "operationId": "list_monitor_results_v1_monitors__monitor_id__results_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "monitor_id",
+            "required": true,
+            "schema": {
+              "title": "Monitor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "up",
+                    "down",
+                    "degraded"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "region",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z0-9-]{1,32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Region"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_total",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Total",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResultPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "List Monitor Results",
         "tags": [
           "monitors"
         ]

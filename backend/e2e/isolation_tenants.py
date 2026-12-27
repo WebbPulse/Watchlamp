@@ -65,7 +65,7 @@ class ResourceKind:
 
 
 RESOURCE_KINDS: Final = (
-    ResourceKind("/v1/monitors", "monitor_id", ("/v1/monitors/{monitor_id}",)),
+    ResourceKind("/v1/monitors", "monitor_id", ("/v1/monitors/{monitor_id}", "/v1/monitors/{monitor_id}/results")),
     ResourceKind("/v1/status-pages", "page_id", ("/v1/status-pages/{page_id}",)),
     ResourceKind(
         "/v1/incidents",
