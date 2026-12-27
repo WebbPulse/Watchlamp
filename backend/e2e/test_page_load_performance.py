@@ -6,9 +6,9 @@ for the page's usable-content marker and appends one JSON line per load to
 `PERF_RESULTS_PATH`. The shared e2e workflow holds the medians to `page-budget.json`, which
 has no CI baseline yet, so every page is report-only until it is calibrated.
 
-Only the anonymous dashboard landing page is measured. Signed-in pages wait on sign-in, and
-the public status page needs a published page on a routed host, which staging does not have.
-No case seeds or writes anything.
+Only what an anonymous visitor to the dashboard gets is measured: the redirect to the sign-in
+page. Signed-in pages wait on an e2e user, and the public status page needs a published page
+on a routed host, which staging does not have. No case seeds or writes anything.
 """
 
 from __future__ import annotations
@@ -16,6 +16,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 import pytest
+
+from e2e.sign_in_page import SIGN_IN_MARKER
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
@@ -26,11 +28,8 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.xdist_group("page_budget")]
 
-DASHBOARD_MARKER: Final = "[data-testid=page-dashboard]"
-"""The element the dashboard shell renders once it is usable."""
-
 READY_TIMEOUT_MS: Final = 60_000.0
-"""How long the dashboard may take to show its marker under throttling."""
+"""How long the sign-in page may take to show its marker under throttling."""
 
 VIEWPORT: Final = {"width": 1440, "height": 900}
 """The desktop viewport every measured load uses."""
@@ -120,20 +119,20 @@ def anonymous_context(
         context.close()
 
 
-def dashboard_is_ready(page: MeasuredPage) -> None:
-    """Wait until the dashboard shell shows its marker.
+def sign_in_is_ready(page: MeasuredPage) -> None:
+    """Wait until the sign-in page shows its marker.
 
     Args:
         page: The page being measured.
     """
-    page.locator(DASHBOARD_MARKER).wait_for(state="visible", timeout=READY_TIMEOUT_MS)
+    page.locator(SIGN_IN_MARKER).wait_for(state="visible", timeout=READY_TIMEOUT_MS)
 
 
 def test_dashboard_load_is_measured(anonymous_context: MeasuredContext, page_budget: PageBudgetHarness) -> None:
-    """The dashboard landing page reaches its shell, and each load is recorded for the gate.
+    """An anonymous visit to the dashboard reaches the sign-in page, and each load is recorded for the gate.
 
     Args:
         anonymous_context: The anonymous browser context.
         page_budget: The shared page-load harness.
     """
-    page_budget.record(anonymous_context, "/", dashboard_is_ready, name="dashboard")
+    page_budget.record(anonymous_context, "/", sign_in_is_ready, name="dashboard")

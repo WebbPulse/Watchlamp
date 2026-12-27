@@ -1,8 +1,9 @@
 """Fixtures the `webbpulse.e2e` plugin cannot know about Watchlamp.
 
 The OpenAPI document is built from the same factory the deployed function uses, so it
-describes exactly the commit under test. Watchlamp has no sign-in yet, so every case that
-signs in, mints a token or writes is skipped in every environment.
+describes exactly the commit under test. The dashboard sits behind sign-in, but no environment
+has an e2e user, so every case that signs in, mints a token or writes is skipped and the
+browser cases prove what an anonymous visitor gets.
 """
 
 from __future__ import annotations
@@ -10,9 +11,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from webbpulse.e2e import LOCAL_ENVIRONMENT, ExpectVisible, Goto, Journey, RouteSpec, build_openapi_document
+from webbpulse.e2e import (
+    LOCAL_ENVIRONMENT,
+    ExpectUrl,
+    ExpectVisible,
+    Goto,
+    Journey,
+    LoginForm,
+    RouteSpec,
+    build_openapi_document,
+)
 
 from e2e.page_load import page_load_filter
+from e2e.sign_in_page import SIGN_IN_MARKER, SIGN_IN_PATH
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -29,15 +40,15 @@ DOCUMENT_SETTINGS: Final = {
 }
 """Watchlamp's own settings that let the app factory build without AWS."""
 
-NO_SIGN_IN_REASON: Final = "Watchlamp has no sign-in yet, so there is no user to sign in as and nothing to write."
+NO_E2E_USER_REASON: Final = "Watchlamp has no e2e user, so there is nobody to sign in as and nothing to write."
 
 SIGN_IN_FIXTURES: Final = frozenset(
     {"api", "user_session", "stepped_up_session", "credentials", "ephemeral_user", "admin_mint_token", "minted_subject"}
 )
 """Plugin fixtures that sign in or mint."""
 
-NO_SIGN_IN_GROUPS: Final = frozenset({"TestIdentity"})
-"""Plugin groups that exercise an identity service Watchlamp does not run."""
+E2E_USER_GROUPS: Final = frozenset({"TestIdentity"})
+"""Plugin groups skipped whole, because they exercise identity as the e2e user."""
 
 SCHEMA_ONLY_PATHS: Final = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
 """Paths FastAPI adds for its own documentation, which the gateway does not route."""
@@ -102,11 +113,11 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         items: The collected cases.
     """
     _ = config
-    skip = pytest.mark.skip(reason=NO_SIGN_IN_REASON)
+    skip = pytest.mark.skip(reason=NO_E2E_USER_REASON)
     for item in items:
         group = getattr(getattr(item, "cls", None), "__name__", "")
         fixtures = set(getattr(item, "fixturenames", ()))
-        if group in NO_SIGN_IN_GROUPS or fixtures & SIGN_IN_FIXTURES or item.get_closest_marker("e2e_writes"):
+        if group in E2E_USER_GROUPS or fixtures & SIGN_IN_FIXTURES or item.get_closest_marker("e2e_writes"):
             item.add_marker(skip)
 
 
@@ -121,8 +132,34 @@ def pytest_e2e_cleanup(env: E2EEnvironment, phase: str, created: Sequence[object
     _ = (env, phase, created)
 
 
+def pytest_e2e_login_form(env: E2EEnvironment) -> LoginForm:
+    """Describe the sign-in form, whose path is where the guard sends an anonymous visitor.
+
+    Args:
+        env: The environment under test, unused.
+
+    Returns:
+        The sign-in form.
+    """
+    _ = env
+    return LoginForm(
+        path=SIGN_IN_PATH,
+        email=f"{SIGN_IN_MARKER} input[name=email]",
+        password=f"{SIGN_IN_MARKER} input[name=password]",
+        submit=f"{SIGN_IN_MARKER} button[type=submit]",
+        signed_in_marker="[data-testid=page-dashboard] .wl-sign-out",
+        sign_out="[data-testid=page-dashboard] .wl-sign-out",
+        signed_out_marker=SIGN_IN_MARKER,
+        guest_redirect="/monitors",
+    )
+
+
 def pytest_e2e_routes(env: E2EEnvironment) -> list[RouteSpec]:
-    """Declare the dashboard's routes, all public until sign-in lands.
+    """Declare the dashboard behind its guard and the sign-in page in front of it.
+
+    The sign-in route keeps the plugin's default mount point, because the render case reads
+    it before the first session check has necessarily settled. The journey is what waits for
+    the sign-in page itself.
 
     Args:
         env: The environment under test, unused.
@@ -131,11 +168,14 @@ def pytest_e2e_routes(env: E2EEnvironment) -> list[RouteSpec]:
         The dashboard's routes.
     """
     _ = env
-    return [RouteSpec(path="/", access="public", root_locator="[data-testid=page-dashboard]")]
+    return [
+        RouteSpec(path="/", access="protected", root_locator="[data-testid=page-dashboard]"),
+        RouteSpec(path=SIGN_IN_PATH, access="guest-only"),
+    ]
 
 
 def pytest_e2e_journeys(env: E2EEnvironment) -> list[Journey]:
-    """Declare the one flow a visitor takes through the dashboard shell.
+    """Declare the one flow an anonymous visitor takes, from the dashboard to the sign-in page.
 
     Args:
         env: The environment under test, unused.
@@ -146,9 +186,9 @@ def pytest_e2e_journeys(env: E2EEnvironment) -> list[Journey]:
     _ = env
     return [
         Journey(
-            name="a visitor opens the dashboard",
+            name="an anonymous visitor to the dashboard is asked to sign in",
             signed_in=False,
-            steps=[Goto("/"), ExpectVisible("[data-testid=page-dashboard]")],
+            steps=[Goto("/"), ExpectVisible(SIGN_IN_MARKER), ExpectUrl(SIGN_IN_PATH)],
         ),
     ]
 
