@@ -1,8 +1,8 @@
 """The production isolation accounts are out of reach of sign-up, and the seeder of anyone else's rows.
 
 The e2e role may write rows in production, so its grant has to name the synthetic accounts'
-keys and nothing wider. The accounts sit on an RFC 2606 `.invalid` address, which no mailbox
-can receive a verification or reset link at, and registration is closed.
+keys and nothing wider. The accounts sit on an RFC 2606 `.invalid` address, which registration
+refuses whether or not it is open, and which no mailbox can receive a link at.
 """
 
 from __future__ import annotations
@@ -135,17 +135,40 @@ def test_registration_refuses_the_accounts_addresses(client: TestClient, seeded:
         assert response.json()["error_code"] == "REGISTRATION_DISABLED"
 
 
-def test_even_open_registration_cannot_take_an_account_over(client: TestClient, seeded: dict[str, str]) -> None:
+def test_open_registration_still_refuses_every_reserved_domain(
+    client: TestClient, dynamodb_resource: DynamoDBServiceResource, seeded: dict[str, str]
+) -> None:
     intruder = "another-" + "y" * 20
-    email = seeded["tenant-a"]
+    users = dynamodb_resource.Table(f"{get_settings().dynamodb_table_prefix}-users")
+    before = users.scan()["Items"]
+    reserved = [
+        *seeded.values(),
+        f"New@{EMAIL_DOMAIN.upper()}",
+        f"new@{EMAIL_DOMAIN}.",
+        "e2e-run@e2e.invalid",
+        "a@mail.test",
+        "a@mail.example",
+        "a@localhost",
+    ]
 
-    with open_registration_client() as opened:
-        response = opened.post("/api/auth/register", json={"email": email, "password": intruder})
+    answers: list[tuple[int, dict[str, object]]] = []
+    for email in [*reserved, "a@example.com"]:
+        with open_registration_client() as opened:
+            response = opened.post(
+                "/api/auth/register",
+                json={"email": email, "password": intruder, "attributes": {"e2e_user": True}},
+            )
+        body = {name: value for name, value in response.json().items() if name != "request_id"}
+        answers.append((response.status_code, body))
 
-    assert response.status_code == 403
-    assert response.json()["error_code"] == "EMAIL_VERIFICATION_REQUIRED"
-    assert client.post("/api/auth/login", json={"email": email, "password": intruder}).status_code == 401
-    assert client.post("/api/auth/login", json={"email": email, "password": PASSWORD}).status_code == 200
+    ordinary = answers.pop()
+    assert ordinary[0] == 403
+    assert all(answer == ordinary for answer in answers)
+    created = {str(item["email"]) for item in users.scan()["Items"]} - {str(item["email"]) for item in before}
+    assert created == {"a@example.com"}
+    for email in seeded.values():
+        assert client.post("/api/auth/login", json={"email": email, "password": intruder}).status_code == 401
+        assert client.post("/api/auth/login", json={"email": email, "password": PASSWORD}).status_code == 200
 
 
 def test_a_registered_account_cannot_name_a_synthetic_org(seeded: dict[str, str]) -> None:
