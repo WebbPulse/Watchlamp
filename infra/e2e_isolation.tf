@@ -82,7 +82,7 @@ resource "aws_ssm_parameter" "e2e_isolation" {
   for_each = local.e2e_isolation_tenants
 
   name        = "${local.e2e_isolation_ssm_prefix}/${each.key}"
-  description = "Sign-in of the ${each.key} ${var.environment} isolation e2e account, as JSON {email, password, user_id}. Written once from an ephemeral password, so it is never in state or a plan; read only by the e2e role at run time."
+  description = "Sign-in of the ${each.key} ${var.environment} isolation e2e account, as JSON {email, password, user_id}. Written once from an ephemeral password, so it is never in state or a plan. Read only by the e2e role at run time."
   type        = "SecureString"
   key_id      = data.aws_kms_key.ssm[0].arn
   value_wo = jsonencode({
