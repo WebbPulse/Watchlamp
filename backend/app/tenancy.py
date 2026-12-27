@@ -6,20 +6,41 @@ request can reach another org's data.
 
 from typing import Annotated, Final
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Security, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from webbpulse.identity.claims import AuthorizerClaims
 from webbpulse.identity.scopes import claims_or_api_key, claims_tenant
 
 NO_ORGANIZATION: Final = "NO_ORGANIZATION"
 
+IDENTITY_BEARER_SCHEME: Final = "IdentityBearer"
+
+IDENTITY_BEARER: Final = HTTPBearer(
+    auto_error=False,
+    scheme_name=IDENTITY_BEARER_SCHEME,
+    description="An identity access token or an API key, presented as a Bearer credential.",
+)
+"""The security scheme every tenant operation declares through `current_org`.
+
+It reads nothing and refuses nothing: `_claims` stays the only place a credential is judged.
+It exists so the OpenAPI document marks each tenant operation with a security requirement,
+which is what clients and the e2e authorizer coverage group read to tell a protected
+operation from a public one.
+"""
+
 _claims = claims_or_api_key()
 
 
-async def current_org(claims: Annotated[AuthorizerClaims, Depends(_claims)]) -> str:
+async def current_org(
+    claims: Annotated[AuthorizerClaims, Depends(_claims)],
+    _credentials: Annotated[HTTPAuthorizationCredentials | None, Security(IDENTITY_BEARER)],
+) -> str:
     """Return the org the verified credential is bound to.
 
     Args:
         claims: The verified claims for this request.
+        _credentials: The bearer credential as the declared security scheme reads it, unused
+            because `claims` already verified it.
 
     Returns:
         The org id.

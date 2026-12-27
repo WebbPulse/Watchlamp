@@ -7,15 +7,32 @@ secret and read from Secrets Manager only when a value is first sealed or opened
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import TYPE_CHECKING, ClassVar, Final
 
 from pydantic import Field, SecretStr
 from webbpulse.config import BaseServiceSettings
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+LOCAL_DEV_ORIGINS: Final[tuple[str, ...]] = (
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:5174",
+    "http://localhost:5173",
+    "http://localhost:5174",
+)
+"""The dashboard and status page dev and preview origins, allowed by CORS only when local.
+
+Deployed stacks leave CORS to API Gateway, but a local stack has no gateway in front of it,
+so the app answers the browser's preflight itself.
+"""
 
 
 class Settings(BaseServiceSettings):
     """Watchlamp's settings, read from the environment case-insensitively.
 
     Attributes:
+        localhost_origins: The origins CORS also allows when the environment is local.
         dynamodb_table_prefix: The prefix every physical table name starts with.
         dynamodb_endpoint_url: A DynamoDB Local endpoint, or None to reach AWS.
         event_bus_name: The product's EventBridge bus, empty where none exists.
@@ -59,6 +76,8 @@ class Settings(BaseServiceSettings):
         linear_redirect_uri: The OAuth callback URL registered on the Linear app, empty where
             none is configured.
     """
+
+    localhost_origins: ClassVar[Sequence[str]] = LOCAL_DEV_ORIGINS
 
     dynamodb_table_prefix: str = "watchlamp-local"
     dynamodb_endpoint_url: str | None = None
