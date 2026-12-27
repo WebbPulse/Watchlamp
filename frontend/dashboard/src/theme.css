@@ -15,7 +15,7 @@
     --wl-surface-sunken: hsl(40 18% 94%);
     --wl-text: hsl(221 39% 14%);
     --wl-text-muted: hsl(220 11% 41%);
-    --wl-text-faint: hsl(220 9% 56%);
+    --wl-text-faint: hsl(220 9% 44%);
     --wl-line: hsl(38 14% 87%);
     --wl-line-strong: hsl(38 10% 78%);
 
@@ -31,15 +31,15 @@
     --wl-signal-soft: hsl(43 100% 92%);
     --wl-signal-line: hsl(41 85% 70%);
 
-    --wl-state-up: hsl(152 62% 34%);
+    --wl-state-up: hsl(152 66% 26%);
     --wl-state-up-soft: hsl(146 52% 93%);
-    --wl-state-down: hsl(356 72% 48%);
+    --wl-state-down: hsl(356 74% 43%);
     --wl-state-down-soft: hsl(356 90% 96%);
-    --wl-state-degraded: hsl(27 92% 45%);
+    --wl-state-degraded: hsl(24 94% 33%);
     --wl-state-degraded-soft: hsl(33 100% 93%);
-    --wl-state-paused: hsl(220 10% 50%);
+    --wl-state-paused: hsl(220 12% 38%);
     --wl-state-paused-soft: hsl(220 14% 93%);
-    --wl-state-unknown: hsl(220 9% 62%);
+    --wl-state-unknown: hsl(220 10% 38%);
     --wl-state-unknown-soft: hsl(40 14% 94%);
 
     --wl-radius-hairline: 2px;
@@ -91,7 +91,7 @@
     --wl-surface-sunken: hsl(222 30% 13%);
     --wl-text: hsl(40 24% 92%);
     --wl-text-muted: hsl(220 14% 66%);
-    --wl-text-faint: hsl(220 10% 50%);
+    --wl-text-faint: hsl(220 10% 60%);
     --wl-line: hsl(222 24% 18%);
     --wl-line-strong: hsl(222 20% 26%);
 
@@ -115,7 +115,7 @@
     --wl-state-degraded-soft: hsl(30 50% 14%);
     --wl-state-paused: hsl(220 12% 60%);
     --wl-state-paused-soft: hsl(222 20% 16%);
-    --wl-state-unknown: hsl(220 10% 52%);
+    --wl-state-unknown: hsl(220 14% 70%);
     --wl-state-unknown-soft: hsl(222 24% 14%);
 
     --wl-shadow-card: 0 0 0 1px hsl(222 24% 16%);
