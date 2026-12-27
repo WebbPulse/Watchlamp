@@ -4,7 +4,7 @@ An address receives Watchlamp alert email only after it confirms, through a link
 when a sink naming it is saved. Confirmation is per org and address, so one confirmation
 covers every sink in the org that names the address. The link carries a random secret
 whose SHA-256 alone is stored; it stays valid for `TOKEN_TTL` and a fresh one is mailed at
-most once per `RESEND_COOLDOWN`.
+most once per `RESEND_COOLDOWN`, which a send the provider refused does not start.
 
 Every email Watchlamp sends for an org, confirmations included, counts each recipient
 against the org's daily cap. The counter is one item per org and UTC day, incremented under
@@ -22,12 +22,14 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from html import escape
+from math import ceil
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 from webbpulse.dynamodb import ConditionFailed, Repository, ttl_at
 
 from app.db import TABLE
+from app.domains.alerts.records import RecipientStatus  # noqa: TC001
 from app.domains.alerts.registry import DeliveryError
 from app.domains.alerts.ses import EmailMessage
 from app.domains.incidents.repository import org_pk
@@ -49,7 +51,7 @@ CAP_RETENTION: Final = timedelta(days=2)
 SECRET_BYTES: Final = 32
 CONFIRMATION_SUBJECT: Final = "[Watchlamp] Confirm you want alert email"
 
-RecipientStatus = Literal["pending", "confirmed"]
+ResendStatus = Literal["sent", "confirmed", "cooldown", "capped", "failed", "unconfigured"]
 
 
 def _utc_now() -> datetime:
@@ -93,6 +95,21 @@ class RecipientRecord(BaseModel):
     token_expires_at: str | None = None
     last_sent_at: str | None = None
     confirmed_at: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ResendOutcome:
+    """How a request to mail one address its confirmation again ended.
+
+    Attributes:
+        status: `sent`, or why nothing was: the address already `confirmed`, the `cooldown`
+            is running, the org's daily allowance is spent (`capped`), the provider
+            refused it (`failed`), or email is `unconfigured`.
+        retry_after: Whole seconds until the cooldown ends, when it is running.
+    """
+
+    status: ResendStatus
+    retry_after: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,6 +277,20 @@ class EmailRecipientRepository(Repository):
         item = self.get(recipient_key(org_id, address), consistent=True)
         return _record_from_item(item) if item is not None else None
 
+    def records_for(self, org_id: str, addresses: Iterable[str]) -> dict[str, RecipientRecord]:
+        """Read the org's confirmation records for many addresses in batches.
+
+        Args:
+            org_id: The org.
+            addresses: The addresses, repeats allowed.
+
+        Returns:
+            Each record by address; an address never mailed is absent.
+        """
+        keys = [recipient_key(org_id, address) for address in dict.fromkeys(addresses)]
+        records = [_record_from_item(item) for item in self.batch_get(keys, consistent=True)]
+        return {record.address: record for record in records}
+
     def confirmed(self, org_id: str, addresses: Iterable[str]) -> frozenset[str]:
         """Pick the addresses that have confirmed, one read each.
 
@@ -278,7 +309,9 @@ class EmailRecipientRepository(Repository):
         return frozenset(found)
 
     def mark_sent(self, org_id: str, address: str, *, token_hash: str, sent_at: datetime) -> bool:
-        """Store a fresh link for a pending address, never touching a confirmed one.
+        """Store a fresh link for a pending address outside its cooldown, never touching a confirmed one.
+
+        The cooldown is part of the write's condition, so concurrent requests mail once.
 
         Args:
             org_id: The org.
@@ -287,7 +320,7 @@ class EmailRecipientRepository(Repository):
             sent_at: When the link is sent.
 
         Returns:
-            True when stored, False when the address confirmed in the meantime.
+            True when stored, False when the address confirmed or was mailed within the cooldown.
         """
         try:
             self.update(
@@ -309,12 +342,42 @@ class EmailRecipientRepository(Repository):
                     ":expires": _iso(sent_at + TOKEN_TTL),
                     ":sent": _iso(sent_at),
                     ":confirmed": "confirmed",
+                    ":cooled": _iso(sent_at - RESEND_COOLDOWN),
                 },
-                condition="attribute_not_exists(PK) OR #status <> :confirmed",
+                condition=(
+                    "attribute_not_exists(PK) OR "
+                    "(#status <> :confirmed AND (attribute_not_exists(#sent) OR #sent <= :cooled))"
+                ),
             )
         except ConditionFailed:
             return False
         return True
+
+    def mark_unsent(self, org_id: str, address: str, *, token_hash: str, previous: str | None) -> None:
+        """Put back when an address was last mailed after its latest send failed.
+
+        A newer link, or a confirmation since, is left alone.
+
+        Args:
+            org_id: The org.
+            address: The address.
+            token_hash: The failed link's secret hash.
+            previous: When the last email before it was sent, None when there was none.
+        """
+        names = {"#sent": "last_sent_at", "#hash": "token_hash", "#status": "status"}
+        values = {":hash": token_hash, ":pending": "pending"}
+        if previous is not None:
+            values[":previous"] = previous
+        try:
+            self.update(
+                recipient_key(org_id, address),
+                update_expression="REMOVE #sent" if previous is None else "SET #sent = :previous",
+                expression_names=names,
+                expression_values=values,
+                condition="#hash = :hash AND #status = :pending",
+            )
+        except ConditionFailed:
+            return
 
     def confirm(self, org_id: str, address: str, *, token_hash: str, now: datetime) -> bool:
         """Confirm an address if the link's secret matches and has not expired.
@@ -472,26 +535,71 @@ class ConfirmationMailer:
     cap: EmailSendCap
     clock: Callable[[], datetime] = field(default=_utc_now)
 
-    def _due(self, record: RecipientRecord | None, now: datetime) -> bool:
-        """Decide whether an address needs a confirmation email now.
+    def _refusal(self, record: RecipientRecord | None, now: datetime) -> ResendOutcome | None:
+        """Decide whether an address may not be mailed a confirmation now.
 
         Args:
             record: The address's confirmation record, if any.
             now: The current time.
 
         Returns:
-            True when it has not confirmed and was not mailed within the cooldown.
+            Why not, or None when it has not confirmed and is outside the cooldown.
         """
-        if record is None or record.last_sent_at is None:
-            return True
+        if record is None:
+            return None
         if record.status == "confirmed":
-            return False
-        return record.last_sent_at <= _iso(now - RESEND_COOLDOWN)
+            return ResendOutcome("confirmed")
+        if record.last_sent_at is None:
+            return None
+        remaining = datetime.fromisoformat(record.last_sent_at) + RESEND_COOLDOWN - now
+        if remaining <= timedelta():
+            return None
+        return ResendOutcome("cooldown", retry_after=ceil(remaining.total_seconds()))
+
+    def resend(self, org_id: str, address: str) -> ResendOutcome:
+        """Mail one address a fresh confirmation link unless it confirmed or was mailed recently.
+
+        A send the provider refuses is logged without the address and does not start the
+        cooldown; it still spends the org's daily allowance, which bounds retries.
+
+        Args:
+            org_id: The org whose sink names the address.
+            address: The recipient.
+
+        Returns:
+            How it ended.
+        """
+        if not self.from_address or not self.api_url:
+            _log.info("email confirmation not configured", extra={"org_id": org_id})
+            return ResendOutcome("unconfigured")
+        now = self.clock()
+        record = self.repository.find(org_id, address)
+        refusal = self._refusal(record, now)
+        if refusal is not None:
+            return refusal
+        if not self.cap.take(org_id, 1):
+            _log.warning("email confirmation dropped for cap", extra={"org_id": org_id})
+            return ResendOutcome("capped")
+        token, token_hash = issue_token(org_id, address)
+        if not self.repository.mark_sent(org_id, address, token_hash=token_hash, sent_at=now):
+            return self._refusal(self.repository.find(org_id, address), now) or ResendOutcome("failed")
+        text, html = render_confirmation_email(address, f"{self.api_url.rstrip('/')}{CONFIRMATION_PATH}/{token}")
+        message = EmailMessage(
+            sender=self.from_address, recipients=(address,), subject=CONFIRMATION_SUBJECT, text=text, html=html
+        )
+        try:
+            self.sender.send(message)
+        except DeliveryError as error:
+            _log.warning("email confirmation failed", extra={"org_id": org_id, "error": error.detail})
+            previous = record.last_sent_at if record is not None else None
+            self.repository.mark_unsent(org_id, address, token_hash=token_hash, previous=previous)
+            return ResendOutcome("failed")
+        return ResendOutcome("sent")
 
     def request(self, org_id: str, addresses: Iterable[str]) -> list[str]:
-        """Mail a confirmation link to each address that needs one.
+        """Mail a confirmation link to each address that needs one, stopping at the daily cap.
 
-        A send that fails is logged and left for the next save after the cooldown.
+        A send that fails is logged and left for the next save or resend.
 
         Args:
             org_id: The org whose sink names the addresses.
@@ -500,30 +608,13 @@ class ConfirmationMailer:
         Returns:
             The addresses mailed.
         """
-        if not self.from_address or not self.api_url:
-            _log.info("email confirmation not configured", extra={"org_id": org_id})
-            return []
         mailed: list[str] = []
         for address in addresses:
-            now = self.clock()
-            if not self._due(self.repository.find(org_id, address), now):
-                continue
-            if not self.cap.take(org_id, 1):
-                _log.warning("email confirmation dropped for cap", extra={"org_id": org_id})
+            outcome = self.resend(org_id, address)
+            if outcome.status in {"capped", "unconfigured"}:
                 break
-            token, token_hash = issue_token(org_id, address)
-            if not self.repository.mark_sent(org_id, address, token_hash=token_hash, sent_at=now):
-                continue
-            text, html = render_confirmation_email(address, f"{self.api_url.rstrip('/')}{CONFIRMATION_PATH}/{token}")
-            message = EmailMessage(
-                sender=self.from_address, recipients=(address,), subject=CONFIRMATION_SUBJECT, text=text, html=html
-            )
-            try:
-                self.sender.send(message)
-            except DeliveryError as error:
-                _log.warning("email confirmation failed", extra={"org_id": org_id, "error": error.detail})
-                continue
-            mailed.append(address)
+            if outcome.status == "sent":
+                mailed.append(address)
         return mailed
 
 
