@@ -8,6 +8,7 @@ Custom header values are sealed on create and PATCH, bound to the org and monito
 request, and no response ever carries one: every read shows them redacted.
 """
 
+from datetime import UTC, date, datetime
 from functools import partial
 from typing import Annotated, Final, Self
 
@@ -33,6 +34,9 @@ from app.domains.monitors.repository import (
 )
 from app.domains.monitors.secrets import MissingHeaderValueError, monitor_header_envelope, seal_headers
 from app.domains.monitors.shards import ShardMembership, shard_membership
+from app.domains.monitors.uptime import MonitorUptime
+from app.domains.statuspages.rollups import RollupRepository, rollup_repository
+from app.domains.statuspages.uptime import HISTORY_DAYS
 from app.settings import get_settings
 from app.tenancy import current_org
 
@@ -146,6 +150,24 @@ def get_result_repository() -> ResultRepository:
     return result_repository(get_settings())
 
 
+def get_rollup_repository() -> RollupRepository:
+    """Return the daily rollup repository for the process settings.
+
+    Returns:
+        The repository.
+    """
+    return rollup_repository(get_settings())
+
+
+def get_today() -> date:
+    """Return the current UTC day, a seam tests override.
+
+    Returns:
+        Today.
+    """
+    return datetime.now(UTC).date()
+
+
 def get_shard_membership() -> ShardMembership:
     """Return the shard membership the write path notifies.
 
@@ -168,6 +190,8 @@ OrgId = Annotated[str, Depends(current_org)]
 Repo = Annotated[MonitorRepository, Depends(get_repository)]
 Listing = Annotated[MonitorListing, Depends(get_listing)]
 Results = Annotated[ResultRepository, Depends(get_result_repository)]
+Rollups = Annotated[RollupRepository, Depends(get_rollup_repository)]
+Today = Annotated[date, Depends(get_today)]
 Shards = Annotated[ShardMembership, Depends(get_shard_membership)]
 Envelope = Annotated[SecretEnvelope, Depends(get_header_envelope)]
 IncludeTotal = Annotated[bool, Depends(include_total_query)]
@@ -398,6 +422,40 @@ def list_monitor_results(
         total=partial(results.total, org_id, monitor_id, query),
         include_total=params.include_total,
     )
+
+
+@router.get("/{monitor_id}/uptime")
+def get_monitor_uptime(  # noqa: PLR0913
+    monitor_id: str,
+    days: Annotated[int, Query(ge=1, le=HISTORY_DAYS)] = HISTORY_DAYS,
+    *,
+    org_id: OrgId,
+    repository: Repo,
+    rollups: Rollups,
+    today: Today,
+) -> MonitorUptime:
+    """Return one monitor's uptime and response times for each of the last UTC days.
+
+    Every day asked for is listed, oldest first, ending with today, which is `partial`. A day
+    with no checks has a null `uptime`. Checks inside a maintenance window are not counted.
+    Percentiles are estimates, and null on a day with no response times.
+
+    Args:
+        monitor_id: The monitor.
+        days: How many days, counting today.
+        org_id: The caller's org.
+        repository: The monitor repository.
+        rollups: The daily rollup repository.
+        today: The current UTC day.
+
+    Returns:
+        The days.
+
+    Raises:
+        HTTPException: 404 when the org holds no monitor by that id.
+    """
+    _found(repository, org_id, monitor_id)
+    return MonitorUptime.from_history(rollups.performance(org_id, monitor_id, today, days), today=today, days=days)
 
 
 @router.patch("/{monitor_id}")

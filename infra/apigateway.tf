@@ -28,6 +28,7 @@ module "api" {
     "PATCH /v1/monitors/{monitor_id}"       = local.tenant_route
     "DELETE /v1/monitors/{monitor_id}"      = local.tenant_route
     "GET /v1/monitors/{monitor_id}/results" = local.tenant_route
+    "GET /v1/monitors/{monitor_id}/uptime"  = local.tenant_route
 
     "GET /v1/incidents"                          = local.tenant_route
     "POST /v1/incidents"                         = local.tenant_route

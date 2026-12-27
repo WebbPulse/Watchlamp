@@ -131,7 +131,15 @@ class MaintenanceWindows(Protocol):
 class RollupRecorder(Protocol):
     """Counts each check on its monitor's daily rollup."""
 
-    def record(self, org_id: str, monitor_id: str, checked_at: datetime, *, failed: bool) -> None:
+    def record(
+        self,
+        org_id: str,
+        monitor_id: str,
+        checked_at: datetime,
+        *,
+        failed: bool,
+        latency_ms: float | None = None,
+    ) -> None:
         """Count one check.
 
         Args:
@@ -139,6 +147,7 @@ class RollupRecorder(Protocol):
             monitor_id: The monitor.
             checked_at: When the check ran.
             failed: Whether it counts as a failure.
+            latency_ms: Its response time, or None when no response came back.
         """
         ...
 
@@ -534,6 +543,7 @@ class IncidentEngine:
         """Count a primary check on its monitor's rollup, logging rather than raising a failure.
 
         A lost count only dents one day's uptime, so it never stops the rest of the shard.
+        A check that got no response has no response time to count.
 
         Args:
             target: The monitor.
@@ -543,7 +553,13 @@ class IncidentEngine:
         if self._rollups is None:
             return
         try:
-            self._rollups.record(target.org_id, target.monitor_id, result.checked_at, failed=failed)
+            self._rollups.record(
+                target.org_id,
+                target.monitor_id,
+                result.checked_at,
+                failed=failed,
+                latency_ms=result.latency_ms if result.status_code is not None else None,
+            )
         except Exception:
             logger.exception("cannot count a check on the rollup of monitor %s", target.monitor_id)
 
