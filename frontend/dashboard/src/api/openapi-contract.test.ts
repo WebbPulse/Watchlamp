@@ -27,9 +27,7 @@ const documentShape = z.object({
 const document = documentShape.parse(openapi);
 
 /** Fields the dashboard reads ahead of the API, with the ticket adding them. */
-const AHEAD_OF_API: Readonly<Record<string, readonly string[]>> = {
-  Monitor: ['last_checked_at'],
-};
+const AHEAD_OF_API: Readonly<Record<string, readonly string[]>> = {};
 
 /**
  * Reads one component's property names and required names.

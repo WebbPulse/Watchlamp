@@ -84,6 +84,8 @@ export const monitorSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   last_checked_at: z.string().nullable().optional(),
+  last_outcome: z.enum(['up', 'down', 'degraded']).nullable().optional(),
+  last_response_ms: z.number().int().nonnegative().nullable().optional(),
 });
 
 /**
