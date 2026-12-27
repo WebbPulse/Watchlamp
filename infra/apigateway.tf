@@ -69,6 +69,8 @@ module "api" {
     audience = local.identity_audience
   }
 
+  identity_jwt_depends_on = [module.api_lambda.alias_arn, module.api_lambda.version]
+
   throttling_burst_limit = 200
   throttling_rate_limit  = 100
 
