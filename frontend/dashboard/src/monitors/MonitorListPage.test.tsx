@@ -1,5 +1,12 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { ApiError } from '@webbpulse/api-client';
+import { invalidateQueries } from '@webbpulse/api-client/react';
 import {
   createPendingGate,
   expectNoPlaceholderWhilePending,
@@ -415,6 +422,48 @@ describe('MonitorListPage', () => {
     expect(await screen.findByTestId('monitor-count')).toHaveTextContent(
       '41 monitors'
     );
+  });
+
+  it('keeps the total when the list is reopened from cache', async () => {
+    const { api, cursors } = apiAnswering([
+      {
+        items: [fixture('Payments webhook receiver')],
+        next_cursor: 'next',
+        total: 41,
+      },
+    ]);
+    const { unmount } = renderDashboard(api, '/monitors');
+    expect(await screen.findByTestId('monitor-count')).toHaveTextContent(
+      '41 monitors'
+    );
+    unmount();
+    renderDashboard(api, '/monitors');
+
+    expect(await screen.findByTestId('monitor-count')).toHaveTextContent(
+      '41 monitors'
+    );
+    expect(cursors).toEqual([undefined]);
+  });
+
+  it('forgets the total once the API stops reporting one', async () => {
+    const down = fixture('Payments webhook receiver');
+    const { api, cursors } = apiAnswering([
+      { items: [down], next_cursor: 'next', total: 41 },
+      { items: [down], next_cursor: 'next' },
+    ]);
+    const { unmount } = renderDashboard(api, '/monitors');
+    await screen.findByText('41 monitors');
+    act(() => {
+      invalidateQueries(['monitors', 'live']);
+    });
+    await screen.findByText('1 shown, more to load');
+    unmount();
+    renderDashboard(api, '/monitors');
+
+    expect(await screen.findByTestId('monitor-count')).toHaveTextContent(
+      '1 shown, more to load'
+    );
+    expect(cursors).toEqual([undefined, undefined]);
   });
 
   it('shows the empty state when there are no monitors', async () => {
