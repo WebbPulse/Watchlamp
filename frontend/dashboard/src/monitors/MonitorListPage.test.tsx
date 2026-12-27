@@ -48,18 +48,18 @@ function fixture(name: string): Monitor {
 }
 
 /**
- * Finds the table row holding the named monitor.
+ * Finds the card holding the named monitor.
  *
  * @param name - The monitor's name.
- * @returns The row.
+ * @returns The card.
  */
-async function rowFor(name: string): Promise<HTMLElement> {
+async function cardFor(name: string): Promise<HTMLElement> {
   const link = await screen.findByRole('link', { name });
-  const row = link.closest('tr');
-  if (row === null) {
-    throw new Error(`${name} is not in a row`);
+  const card = link.closest('li');
+  if (card === null) {
+    throw new Error(`${name} is not in a card`);
   }
-  return row;
+  return card;
 }
 
 describe('MonitorListPage', () => {
@@ -68,45 +68,45 @@ describe('MonitorListPage', () => {
     const { api } = apiAnswering([{ items: [checkout], next_cursor: null }]);
     renderDashboard(api, '/monitors');
 
-    const row = within(await rowFor('Checkout API'));
-    expect(row.getByText('Up')).toBeInTheDocument();
-    expect(
-      row.getByText(checkout.check.url, { exact: false })
-    ).toBeInTheDocument();
-    expect(row.getByText('30s')).toBeInTheDocument();
+    const card = within(await cardFor('Checkout API'));
+    expect(card.getByText('Up')).toBeInTheDocument();
+    expect(card.getByTitle(checkout.check.url)).toBeInTheDocument();
+    expect(card.getByText('every 30s')).toBeInTheDocument();
   });
 
-  it('leaves out the last-check column while the API reports no check times', async () => {
+  it('leaves out last checks while the API reports no check times', async () => {
     const { api } = apiAnswering([
       { items: [fixture('Checkout API')], next_cursor: null },
     ]);
     renderDashboard(api, '/monitors');
 
-    await rowFor('Checkout API');
+    await cardFor('Checkout API');
     expect(
-      screen.queryByRole('columnheader', { name: 'Last check' })
+      screen.queryByText('Last check not reported')
     ).not.toBeInTheDocument();
-    expect(screen.queryByText('Not reported')).not.toBeInTheDocument();
   });
 
-  it('shows the last-check column once the API reports a check time', async () => {
+  it('shows last checks once the API reports a check time', async () => {
     const checked = {
       ...fixture('Checkout API'),
       last_checked_at: new Date(Date.now() - 5 * 60_000).toISOString(),
     };
     const { api } = apiAnswering([
-      { items: [checked, fixture('EU edge (new)')], next_cursor: null },
+      {
+        items: [checked, fixture('Docs'), fixture('EU edge (new)')],
+        next_cursor: null,
+      },
     ]);
     renderDashboard(api, '/monitors');
 
-    const row = within(await rowFor('Checkout API'));
+    const card = within(await cardFor('Checkout API'));
+    expect(card.getByText('5 minutes ago')).toBeInTheDocument();
     expect(
-      screen.getByRole('columnheader', { name: 'Last check' })
+      within(await cardFor('Docs')).getByText('Last check not reported')
     ).toBeInTheDocument();
-    expect(row.getByText('5 minutes ago')).toBeInTheDocument();
     expect(
-      within(await rowFor('EU edge (new)')).getAllByText('No checks yet')
-    ).not.toHaveLength(0);
+      within(await cardFor('EU edge (new)')).getByText('No checks yet')
+    ).toBeInTheDocument();
   });
 
   it('says a monitor with no check has none, and invents no state', async () => {
@@ -115,10 +115,10 @@ describe('MonitorListPage', () => {
     ]);
     renderDashboard(api, '/monitors');
 
-    const row = within(await rowFor('EU edge (new)'));
-    expect(row.getByText('No checks yet')).toBeInTheDocument();
-    expect(row.queryByText('Unknown')).not.toBeInTheDocument();
-    expect(row.queryByText('Up')).not.toBeInTheDocument();
+    const card = within(await cardFor('EU edge (new)'));
+    expect(card.getByText('No checks yet')).toBeInTheDocument();
+    expect(card.queryByText('Unknown')).not.toBeInTheDocument();
+    expect(card.queryByText('Up')).not.toBeInTheDocument();
   });
 
   it('reads a paused monitor as paused', async () => {
@@ -128,8 +128,78 @@ describe('MonitorListPage', () => {
     renderDashboard(api, '/monitors');
 
     expect(
-      within(await rowFor('Legacy admin')).getByText('Paused')
+      within(await cardFor('Legacy admin')).getByText('Paused')
     ).toBeInTheDocument();
+  });
+
+  it('lists what needs a look first, down before degraded', async () => {
+    const { api } = apiAnswering([
+      {
+        items: [
+          fixture('Checkout API'),
+          fixture('Legacy admin'),
+          fixture('Search'),
+          fixture('EU edge (new)'),
+          fixture('Payments webhook receiver'),
+        ],
+        next_cursor: null,
+      },
+    ]);
+    renderDashboard(api, '/monitors');
+
+    const down = await cardFor('Payments webhook receiver');
+    expect(down).toHaveAttribute('data-state', 'down');
+    expect(
+      screen
+        .getAllByRole('listitem')
+        .filter((item) => item.dataset['state'] !== undefined)
+        .map((item) => within(item).getByRole('link').textContent)
+    ).toEqual([
+      'Payments webhook receiver',
+      'Search',
+      'EU edge (new)',
+      'Checkout API',
+      'Legacy admin',
+    ]);
+    expect(
+      within(screen.getByRole('region', { name: 'Needs a look' })).getByText(
+        '2'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('quiet-night')).not.toBeInTheDocument();
+  });
+
+  it('shows the quiet street when nothing is down or degraded', async () => {
+    renderDashboard(
+      createFixtureApi({ scenario: 'quiet', delayMs: 0 }),
+      '/monitors'
+    );
+
+    expect(await screen.findByTestId('quiet-night')).toHaveTextContent(
+      'All quiet.'
+    );
+    expect(
+      screen.queryByRole('region', { name: 'Needs a look' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('does not call the list all quiet while pages remain, and drops the street when one brings a problem', async () => {
+    const { api } = apiAnswering([
+      { items: [fixture('Checkout API')], next_cursor: 'page-2' },
+      { items: [fixture('Payments webhook receiver')], next_cursor: null },
+    ]);
+    renderDashboard(api, '/monitors');
+
+    const street = await screen.findByTestId('quiet-night');
+    expect(street).toHaveTextContent('Quiet so far.');
+    expect(street).not.toHaveTextContent('All quiet.');
+    expect(
+      within(screen.getByRole('region', { name: 'Quiet' })).getByText('1 shown')
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more monitors' }));
+
+    await cardFor('Payments webhook receiver');
+    expect(screen.queryByTestId('quiet-night')).not.toBeInTheDocument();
   });
 
   it('loads the next page by cursor and shows the count without calling it a total', async () => {
@@ -145,7 +215,7 @@ describe('MonitorListPage', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Load more monitors' }));
 
-    await rowFor(second!.name);
+    await cardFor(second!.name);
     expect(cursors).toEqual([undefined, 'page-2']);
     expect(screen.getByTestId('monitor-count')).toHaveTextContent('2 shown');
     expect(
@@ -197,7 +267,7 @@ describe('MonitorListPage', () => {
     };
     await expectNoPlaceholderWhilePending(dashboardAt(api, '/monitors'), {
       pending: gate,
-      extraText: ['No checks yet', 'Not reported'],
+      extraText: ['No checks yet', 'Last check not reported'],
     });
 
     expect(screen.getByTestId('state-loading')).toBeInTheDocument();

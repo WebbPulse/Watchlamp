@@ -103,6 +103,17 @@ export function describeInterval(seconds: number): string {
   return minutes === 1 ? 'every minute' : `every ${String(minutes)} minutes`;
 }
 
+/**
+ * Shortens a monitor's target for a card by dropping `https://`. Any other
+ * scheme stays, so an unencrypted target still shows as one.
+ *
+ * @param url - The monitor's URL.
+ * @returns The target to show.
+ */
+export function shortTarget(url: string): string {
+  return url.replace(/^https:\/\//, '');
+}
+
 /** What the API said about the size of the whole list. */
 export interface ListTotal {
   readonly total: number;
@@ -133,4 +144,87 @@ export function describeCount(
     return `${count} ${total.total === 1 && !total.isLowerBound ? 'monitor' : 'monitors'}`;
   }
   return hasMore ? `${String(loaded)} shown, more to load` : `${count} shown`;
+}
+
+/** The groups the monitor list is drawn in. */
+export type MonitorGroupKey = 'attention' | 'waiting' | 'quiet' | 'paused';
+
+/** The groups in the order they are read, each with the states it holds in order. */
+const GROUPS: readonly {
+  readonly key: MonitorGroupKey;
+  readonly title: string;
+  readonly states: readonly DisplayState[];
+}[] = [
+  { key: 'attention', title: 'Needs a look', states: ['down', 'degraded'] },
+  { key: 'waiting', title: 'Waiting', states: ['unknown'] },
+  { key: 'quiet', title: 'Quiet', states: ['up'] },
+  { key: 'paused', title: 'Paused', states: ['paused'] },
+];
+
+/** Monitors that share a place in the list. */
+export interface MonitorGroup {
+  readonly key: MonitorGroupKey;
+  readonly title: string;
+  readonly monitors: readonly Monitor[];
+}
+
+/**
+ * Groups monitors by state: down, then degraded, then those waiting on a
+ * first check, up and paused. Within a state the API's order is kept.
+ *
+ * @param monitors - The monitors loaded so far.
+ * @returns The groups that hold at least one monitor, in reading order.
+ */
+export function groupMonitors(
+  monitors: readonly Monitor[]
+): readonly MonitorGroup[] {
+  return GROUPS.map(({ key, title, states }) => ({
+    key,
+    title,
+    monitors: states.flatMap((state) =>
+      monitors.filter((monitor) => displayState(monitor) === state)
+    ),
+  })).filter((group) => group.monitors.length > 0);
+}
+
+/**
+ * Words the size of a group. While pages remain it is only how many are
+ * shown, because the rest may hold more of the same state.
+ *
+ * @param count - How many of the group's monitors are loaded.
+ * @param hasMore - Whether more pages remain.
+ * @returns Such as `3`, or `3 shown` while pages remain.
+ */
+export function describeGroupCount(count: number, hasMore: boolean): string {
+  return hasMore ? `${String(count)} shown` : String(count);
+}
+
+/** The words over the street when nothing needs a look. */
+export interface QuietNotice {
+  readonly title: string;
+  readonly message: string;
+}
+
+/**
+ * Words the quiet night: at least one monitor is up and none is down or
+ * degraded. While pages remain it speaks only for the monitors shown.
+ *
+ * @param monitors - The monitors loaded so far.
+ * @param hasMore - Whether more pages remain.
+ * @returns The notice, or null when the list is not quiet.
+ */
+export function quietNotice(
+  monitors: readonly Pick<Monitor, 'paused' | 'state'>[],
+  hasMore: boolean
+): QuietNotice | null {
+  const states = new Set(monitors.map(displayState));
+  if (!states.has('up') || states.has('down') || states.has('degraded')) {
+    return null;
+  }
+  return hasMore
+    ? {
+        title: 'Quiet so far.',
+        message: 'Nothing shown is down or degraded. There are more to load.',
+      }
+    : { title: 'All quiet.', message: 'Nothing is down or degraded.' };
 }

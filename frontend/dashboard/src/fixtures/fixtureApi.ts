@@ -16,7 +16,7 @@ import {
 import { monitorSchema, type Monitor, type MonitorPage } from '../api/schemas';
 
 /** Which canned situation the fixture source plays. */
-export type FixtureScenario = 'default' | 'empty' | 'error';
+export type FixtureScenario = 'default' | 'quiet' | 'empty' | 'error';
 
 /** The query parameter that picks a scenario, as in `/?fixture=empty`. */
 export const FIXTURE_SCENARIO_PARAM = 'fixture';
@@ -198,6 +198,28 @@ export function fixtureMonitors(): readonly Monitor[] {
   return [...SEEDS, ...filler].map(monitorFromSeed);
 }
 
+/** How many monitors the quiet scenario holds: fewer than one page. */
+const QUIET_COUNT = 16;
+
+/**
+ * Builds the monitors a scenario plays. The quiet one holds a single page
+ * with nothing down or degraded.
+ *
+ * @param scenario - The scenario.
+ * @returns Its monitors in list order.
+ */
+function monitorsFor(scenario: FixtureScenario): readonly Monitor[] {
+  if (scenario === 'default') {
+    return fixtureMonitors();
+  }
+  if (scenario === 'quiet') {
+    return fixtureMonitors()
+      .filter(({ state }) => state !== 'down' && state !== 'degraded')
+      .slice(0, QUIET_COUNT);
+  }
+  return [];
+}
+
 /**
  * Waits before a fixture answers, and rejects if the caller aborts first.
  *
@@ -260,7 +282,7 @@ export function createFixtureApi(
 ): WatchlampApi {
   const scenario = options.scenario ?? 'default';
   const delayMs = options.delayMs ?? 250;
-  const monitors = scenario === 'default' ? fixtureMonitors() : [];
+  const monitors = monitorsFor(scenario);
 
   return {
     source: 'fixture',
@@ -313,5 +335,7 @@ export function createFixtureApi(
  */
 export function fixtureScenarioFrom(search: string): FixtureScenario {
   const value = new URLSearchParams(search).get(FIXTURE_SCENARIO_PARAM);
-  return value === 'empty' || value === 'error' ? value : 'default';
+  return value === 'quiet' || value === 'empty' || value === 'error'
+    ? value
+    : 'default';
 }

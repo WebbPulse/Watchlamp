@@ -8,15 +8,18 @@ test('lists monitors with their state, target and interval', async ({
   const errors = collectPageErrors(page);
   await page.goto('/monitors');
 
-  const table = page.getByRole('table', { name: 'Monitors' });
-  const checkout = table.getByRole('row').filter({ hasText: 'Checkout API' });
+  const checkout = page
+    .getByRole('region', { name: 'Quiet' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Checkout API' });
   await expect(checkout).toContainText('Up');
-  await expect(checkout).toContainText(
-    'https://api.example.com/v2/checkout/health'
-  );
+  await expect(checkout).toContainText('api.example.com/v2/checkout/health');
   await expect(checkout).toContainText('30s');
 
-  const fresh = table.getByRole('row').filter({ hasText: 'EU edge (new)' });
+  const fresh = page
+    .getByRole('region', { name: 'Waiting' })
+    .getByRole('listitem')
+    .filter({ hasText: 'EU edge (new)' });
   await expect(fresh).toContainText('No checks yet');
   await expect(page.getByTestId('monitor-count')).toHaveText(
     '25 shown, more to load'
@@ -32,6 +35,12 @@ test('pages through every monitor', async ({ page }) => {
 
   await expect(more).toBeHidden();
   await expect(page.getByTestId('monitor-count')).toHaveText('42 shown');
+});
+
+test('says all is quiet when nothing is down or degraded', async ({ page }) => {
+  await page.goto('/monitors?fixture=quiet');
+
+  await expect(page.getByTestId('quiet-night')).toContainText('All quiet.');
 });
 
 test('shows the empty state', async ({ page }) => {
