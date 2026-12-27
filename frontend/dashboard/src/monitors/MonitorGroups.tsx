@@ -14,12 +14,12 @@ import {
   groupMonitors,
   hasBeenChecked,
   lastCheckedAt,
-  quietClaim,
   reportsLastCheck,
   shortTarget,
   STATE_LABELS,
   type MonitorGroup,
   type MonitorGroupKey,
+  type QuietClaim,
 } from './display';
 
 /** The groups drawn in the first column; the others go in the second. */
@@ -159,25 +159,24 @@ export interface MonitorGroupsProps {
   readonly monitors: readonly Monitor[];
   /** Whether more pages remain. */
   readonly hasMore: boolean;
-  /** Whether the latest read failed. */
-  readonly hasFailed: boolean;
+  /** What the list may say about nothing being down. */
+  readonly claim: QuietClaim;
 }
 
 /**
- * The monitors grouped by state, what needs a look first. When every
- * monitor is loaded and nothing does, the night street takes that place; while
- * pages remain a plain line speaks for the monitors shown.
+ * The monitors grouped by state, what needs a look first. When the list may
+ * claim all is quiet, the night street takes that place; when it may speak
+ * only for the monitors shown, a plain line does.
  *
- * @param props - The monitors, whether pages remain and whether a read failed.
+ * @param props - The monitors, whether pages remain and what may be claimed.
  * @returns The groups, in up to two columns.
  */
 export function MonitorGroups({
   monitors,
   hasMore,
-  hasFailed,
+  claim,
 }: MonitorGroupsProps) {
   const groups = groupMonitors(monitors);
-  const claim = quietClaim(monitors, { hasMore, hasFailed });
   const showLastCheck = reportsLastCheck(monitors);
   const first = groups.filter((group) => FIRST_COLUMN.has(group.key));
   const second = groups.filter((group) => !FIRST_COLUMN.has(group.key));

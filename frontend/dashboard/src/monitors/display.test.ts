@@ -86,7 +86,7 @@ function monitorIn(
 }
 
 describe('groupMonitors', () => {
-  it('puts down first, then degraded, waiting, up and paused', () => {
+  it('groups by state and keeps the order given within each group', () => {
     const groups = groupMonitors([
       monitorIn('up-1', 'up'),
       monitorIn('paused-down', 'down', true),
@@ -103,7 +103,7 @@ describe('groupMonitors', () => {
         monitors.map((monitor) => monitor.monitor_id),
       ])
     ).toEqual([
-      ['attention', ['down-1', 'down-2', 'degraded-1']],
+      ['attention', ['degraded-1', 'down-1', 'down-2']],
       ['waiting', ['pending-1']],
       ['quiet', ['up-1', 'up-2']],
       ['paused', ['paused-down']],

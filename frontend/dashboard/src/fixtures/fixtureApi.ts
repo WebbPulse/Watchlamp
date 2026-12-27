@@ -174,8 +174,34 @@ function monitorFromSeed(seed: FixtureSeed, index: number): Monitor {
   });
 }
 
+/** Where the API lists each state; paused and waiting monitors share a place. */
+const STATE_RANKS: Readonly<Record<Monitor['state'], number>> = {
+  down: 0,
+  degraded: 1,
+  up: 2,
+  paused: 3,
+  pending: 3,
+};
+
 /**
- * Builds the default scenario's monitors: the hand-written seeds, then enough
+ * Orders two monitors as the API lists them: by state, then by name without
+ * case, then by id.
+ *
+ * @param a - One monitor.
+ * @param b - The other.
+ * @returns Negative when `a` comes first, positive when `b` does.
+ */
+function compareInListOrder(a: Monitor, b: Monitor): number {
+  const rank = STATE_RANKS[a.state] - STATE_RANKS[b.state];
+  if (rank !== 0) {
+    return rank;
+  }
+  const name = a.name.toLowerCase().localeCompare(b.name.toLowerCase(), 'en');
+  return name !== 0 ? name : a.monitor_id.localeCompare(b.monitor_id, 'en');
+}
+
+/**
+ * Builds the default scenario's monitors: the hand-written seeds and enough
  * generated ones to need more than one page.
  *
  * @returns The monitors in list order.
@@ -195,11 +221,11 @@ export function fixtureMonitors(): readonly Monitor[] {
       interval: FILLER_INTERVALS[index % FILLER_INTERVALS.length]!,
     });
   }
-  return [...SEEDS, ...filler].map(monitorFromSeed);
+  return [...SEEDS, ...filler].map(monitorFromSeed).sort(compareInListOrder);
 }
 
-/** How many monitors the quiet scenario holds: fewer than one page. */
-const QUIET_COUNT = 16;
+/** How many up monitors the quiet scenario holds: fewer than one page. */
+const QUIET_UP_COUNT = 12;
 
 /**
  * Builds the monitors a scenario plays. The quiet one holds a single page
@@ -213,9 +239,15 @@ function monitorsFor(scenario: FixtureScenario): readonly Monitor[] {
     return fixtureMonitors();
   }
   if (scenario === 'quiet') {
-    return fixtureMonitors()
-      .filter(({ state }) => state !== 'down' && state !== 'degraded')
-      .slice(0, QUIET_COUNT);
+    const monitors = fixtureMonitors();
+    return [
+      ...monitors
+        .filter(({ state }) => state === 'up')
+        .slice(0, QUIET_UP_COUNT),
+      ...monitors.filter(
+        ({ state }) => state === 'paused' || state === 'pending'
+      ),
+    ];
   }
   return [];
 }
