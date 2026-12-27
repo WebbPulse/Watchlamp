@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -79,14 +80,18 @@ def test_malformed_tokens_are_refused(token: str) -> None:
     assert parse_token(token) is None
 
 
-def test_a_matching_link_confirms_once_and_again(repository: EmailRecipientRepository) -> None:
-    """Following the link confirms the address, and following it again still succeeds."""
+def test_a_matching_link_confirms_only_once(repository: EmailRecipientRepository) -> None:
+    """Following the link confirms the address and spends the link, leaving no hash behind."""
     token, token_hash = issue_token(ORG, ADDRESS)
     assert repository.mark_sent(ORG, ADDRESS, token_hash=token_hash, sent_at=NOW)
     assert repository.confirmed(ORG, [ADDRESS]) == frozenset()
 
     assert repository.confirm(ORG, ADDRESS, token_hash=hash_secret(_secret(token)), now=NOW)
-    assert repository.confirm(ORG, ADDRESS, token_hash=hash_secret(_secret(token)), now=NOW + TOKEN_TTL * 2)
+    assert not repository.confirm(ORG, ADDRESS, token_hash=hash_secret(_secret(token)), now=NOW)
+
+    record = repository.find(ORG, ADDRESS)
+    assert record is not None
+    assert (record.token_hash, record.token_expires_at) == (None, None)
 
     assert repository.confirmed(ORG, [ADDRESS, "other@example.com"]) == frozenset({ADDRESS})
     assert repository.confirmed("org-b", [ADDRESS]) == frozenset()
@@ -173,8 +178,8 @@ def test_unconfirmed_recipients_receive_only_the_confirmation_mail(repository: E
     assert cap.taken == [(ORG, 1), (ORG, 1)]
     message = sender.sent[0]
     assert message.subject == CONFIRMATION_SUBJECT
-    link = next(line for line in message.text.splitlines() if line.startswith(f"{API}{CONFIRMATION_PATH}/"))
-    token = link.rsplit("/", 1)[1]
+    link = next(line for line in message.text.splitlines() if line.startswith(f"{API}{CONFIRMATION_PATH}#"))
+    token = urlsplit(link).fragment
     assert repository.confirm(ORG, ADDRESS, token_hash=hash_secret(_secret(token)), now=NOW)
 
 
