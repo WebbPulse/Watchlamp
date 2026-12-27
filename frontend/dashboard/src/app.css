@@ -631,6 +631,19 @@ code,
   border: 2px solid var(--wl-state-down);
 }
 
+.wl-status-page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  min-width: 0;
+  padding: 0.8125rem var(--wl-space-md);
+  background: var(--wl-surface);
+  border: 1px solid var(--wl-line);
+  border-radius: var(--wl-radius-row);
+}
+
 .wl-monitor-tile {
   display: grid;
   place-items: center;

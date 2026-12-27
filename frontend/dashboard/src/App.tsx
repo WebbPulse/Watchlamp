@@ -19,6 +19,15 @@ import { MonitorListPage } from './monitors/MonitorListPage';
 import { NAV_ITEMS } from './navigation';
 import { ComingSoonPage } from './pages/ComingSoonPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { STATUS_PAGES_PATH } from './statusPages/paths';
+import { StatusPageDetailPage } from './statusPages/StatusPageDetailPage';
+import { StatusPageListPage } from './statusPages/StatusPageListPage';
+
+/** The sections with a page of their own; the rest say they are coming. */
+const BUILT_PATHS: ReadonlySet<string> = new Set([
+  HOME_PATH,
+  STATUS_PAGES_PATH,
+]);
 
 /** Props for {@link App}. */
 export interface AppProps {
@@ -81,7 +90,15 @@ export function App({ api, auth, apiBaseUrl }: AppProps) {
                 path="/monitors/:monitorId"
                 element={<MonitorDetailPage />}
               />
-              {NAV_ITEMS.filter((item) => item.path !== HOME_PATH).map(
+              <Route
+                path={STATUS_PAGES_PATH}
+                element={<StatusPageListPage />}
+              />
+              <Route
+                path={`${STATUS_PAGES_PATH}/:pageId`}
+                element={<StatusPageDetailPage />}
+              />
+              {NAV_ITEMS.filter((item) => !BUILT_PATHS.has(item.path)).map(
                 (item) => (
                   <Route
                     key={item.path}

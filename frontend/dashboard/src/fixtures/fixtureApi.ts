@@ -14,6 +14,7 @@ import {
   type WatchlampApi,
 } from '../api/client';
 import { monitorSchema, type Monitor, type MonitorPage } from '../api/schemas';
+import { createFixtureStatusPages } from './fixtureStatusPages';
 
 /** Which canned situation the fixture source plays. */
 export type FixtureScenario = 'default' | 'quiet' | 'empty' | 'error';
@@ -259,7 +260,7 @@ function monitorsFor(scenario: FixtureScenario): readonly Monitor[] {
  * @param signal - Aborts the wait.
  * @returns A promise that settles after the delay.
  */
-function settle(delayMs: number, signal: AbortSignal | undefined) {
+export function settle(delayMs: number, signal: AbortSignal | undefined) {
   return new Promise<void>((resolve, reject) => {
     if (signal?.aborted === true) {
       reject(new DOMException('Aborted', 'AbortError'));
@@ -282,7 +283,7 @@ function settle(delayMs: number, signal: AbortSignal | undefined) {
  * @param path - The path that failed.
  * @returns The error.
  */
-function fixtureError(
+export function fixtureError(
   status: number,
   code: string,
   message: string,
@@ -318,6 +319,7 @@ export function createFixtureApi(
 
   return {
     source: 'fixture',
+    statusPages: createFixtureStatusPages({ scenario, delayMs }),
     async listMonitors(list: ListOptions = {}): Promise<MonitorPage> {
       await settle(delayMs, list.signal);
       if (scenario === 'error') {

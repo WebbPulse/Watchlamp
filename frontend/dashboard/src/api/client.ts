@@ -13,6 +13,7 @@ import {
   type Monitor,
   type MonitorPage,
 } from './schemas';
+import { createStatusPagesApi, type StatusPagesApi } from './statusPages';
 
 /** The most monitors one list page asks for. */
 export const MONITOR_PAGE_SIZE = 25;
@@ -55,6 +56,8 @@ export interface WatchlampApi {
   listMonitors(options?: ListOptions): Promise<MonitorPage>;
   /** Reads one monitor. */
   getMonitor(monitorId: string, options?: ReadOptions): Promise<Monitor>;
+  /** The org's status pages. */
+  readonly statusPages: StatusPagesApi;
 }
 
 /** What {@link createLiveApi} builds the client from. */
@@ -72,6 +75,7 @@ export interface LiveApiOptions {
 export function createLiveApi({ http }: LiveApiOptions): WatchlampApi {
   return {
     source: 'live',
+    statusPages: createStatusPagesApi(http),
     async listMonitors(options: ListOptions = {}): Promise<MonitorPage> {
       const response = await http.get(API_ROUTES.listMonitors.path, {
         parse: monitorPageSchema,

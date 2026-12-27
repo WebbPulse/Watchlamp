@@ -4,26 +4,16 @@
  */
 
 import { getErrorCode } from '@webbpulse/api-client';
-import {
-  getPolledQueryData,
-  retainPolledQuery,
-  setPolledQueryData,
-  usePagedList,
-} from '@webbpulse/api-client/react';
+import { usePagedList } from '@webbpulse/api-client/react';
 import { useCallback, useEffect, useState } from 'react';
-import { z } from 'zod';
 
 import type { WatchlampApi } from '../api/client';
+import { totalOf, useCachedTotal, type ListTotal } from '../api/listTotal';
 import type { Monitor, MonitorPage } from '../api/schemas';
-import { quietClaim, type ListTotal, type QuietClaim } from './display';
+import { quietClaim, type QuietClaim } from './display';
 
 /** The code the API answers with when it no longer accepts a cursor. */
 const INVALID_CURSOR = 'INVALID_CURSOR';
-
-/** The total as the shared query cache holds it. */
-const cachedTotalSchema: z.ZodType<ListTotal | null> = z
-  .object({ total: z.number(), isLowerBound: z.boolean() })
-  .nullable();
 
 /** Page one as it was read again. */
 interface FreshHead {
@@ -59,55 +49,6 @@ export interface MonitorPages {
   readonly fetchNext: () => void;
   /** Starts again from page one. */
   readonly refetch: () => void;
-}
-
-/**
- * Reads the total off page one.
- *
- * @param page - Page one.
- * @returns The total, or null when the API reported none.
- */
-function totalOf(page: MonitorPage): ListTotal | null {
-  return page.total === undefined || page.total === null
-    ? null
-    : {
-        total: page.total,
-        isLowerBound: page.total_is_lower_bound ?? false,
-      };
-}
-
-/**
- * The shared cache key the total is kept under, beside the list's rows.
- *
- * @param source - The source the client reads from.
- * @returns The key.
- */
-function totalKeyOf(source: WatchlampApi['source']): readonly string[] {
-  return ['monitors', source, 'total'];
-}
-
-/**
- * Keeps the last total the API reported in the shared query cache, so a list
- * reopened from its cached rows still knows it.
- *
- * @param source - The source the client reads from.
- * @returns The total, or null when none is known, and its setter.
- */
-function useCachedTotal(
-  source: WatchlampApi['source']
-): readonly [ListTotal | null, (total: ListTotal | null) => void] {
-  const [total, setTotal] = useState<ListTotal | null>(
-    () => getPolledQueryData(totalKeyOf(source), cachedTotalSchema) ?? null
-  );
-  useEffect(() => retainPolledQuery(totalKeyOf(source)), [source]);
-  const keepTotal = useCallback(
-    (next: ListTotal | null) => {
-      setTotal(next);
-      setPolledQueryData(totalKeyOf(source), next);
-    },
-    [source]
-  );
-  return [total, keepTotal];
 }
 
 /**
@@ -170,7 +111,7 @@ function withoutPage(
  * @returns The list, what it may claim and the controls to read more.
  */
 export function useMonitorPages(api: WatchlampApi): MonitorPages {
-  const [total, keepTotal] = useCachedTotal(api.source);
+  const [total, keepTotal] = useCachedTotal('monitors', api.source);
   const [head, setHead] = useState<FreshHead | null>(null);
   const [check, setCheck] = useState<HeadCheck | null>(null);
 
