@@ -34,6 +34,7 @@ module "status_renderer" {
   log_format            = "JSON"
   application_log_level = "INFO"
   system_log_level      = "INFO"
+  enable_log_write      = true
   tracing_mode          = "Active"
 }
 
