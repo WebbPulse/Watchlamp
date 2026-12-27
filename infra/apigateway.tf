@@ -17,7 +17,7 @@ module "api" {
   default_integration = null
 
   routes = {
-    "GET /health" = { integration = "api" }
+    "GET /health" = { integration = "api", authorization_type = "NONE" }
     "GET /"       = { integration = "api" }
 
     "ANY /api/auth/{proxy+}" = { integration = "api" }

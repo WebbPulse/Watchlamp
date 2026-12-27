@@ -12,7 +12,7 @@ def test_document_declares_the_api_without_documentation_paths() -> None:
     document = e2e_openapi_document()
     paths = document["paths"]
     assert isinstance(paths, dict)
-    assert "/health" in paths
+    assert "/v1/monitors" in paths
     assert "/api/auth/login" in paths
     assert SCHEMA_ONLY_PATHS.isdisjoint(paths)
 

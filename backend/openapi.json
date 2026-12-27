@@ -385,35 +385,6 @@
         "title": "ErrorResponse",
         "type": "object"
       },
-      "HealthResponse": {
-        "description": "Liveness plus the state of the DynamoDB table.",
-        "properties": {
-          "database": {
-            "enum": [
-              "healthy",
-              "unavailable"
-            ],
-            "title": "Database",
-            "type": "string"
-          },
-          "status": {
-            "const": "healthy",
-            "title": "Status",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "status",
-          "database",
-          "version"
-        ],
-        "title": "HealthResponse",
-        "type": "object"
-      },
       "Incident": {
         "additionalProperties": false,
         "description": "A stored incident, as every read returns it.\n\nAttributes:\n    incident_id: The incident's id.\n    org_id: The owning org.\n    source: `monitor` for one the state machine opened, `manual` for a declared one.\n    monitor_id: The monitor a `monitor` incident belongs to, None for a manual one.\n    dedup_key: `<org>:<monitor or manual>:<incident_id>`, shared by every sink.\n    title: The public headline.\n    severity: The severity sinks receive.\n    status: The latest update's status.\n    components: The monitors the incident affects.\n    started_at: When the outage started or the incident was declared.\n    resolved_at: When it was resolved, None while open.\n    version: Bumped on every update, for optimistic concurrency.\n    created_at: When the record was written.\n    updated_at: When the latest update was posted.",
@@ -1459,25 +1430,6 @@
         "title": "PostedUpdate",
         "type": "object"
       },
-      "RootResponse": {
-        "description": "The service name and version.",
-        "properties": {
-          "service": {
-            "title": "Service",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "service",
-          "version"
-        ],
-        "title": "RootResponse",
-        "type": "object"
-      },
       "SinkCreate": {
         "additionalProperties": false,
         "description": "The body that adds an alert sink to the caller's org.\n\nAttributes:\n    name: A label for the sink.\n    type: Where it delivers.\n    enabled: Whether incidents are delivered to it.\n    config: The type's configuration, secrets included; validated by the type's plugin.",
@@ -1881,35 +1833,6 @@
   },
   "openapi": "3.1.0",
   "paths": {
-    "/": {
-      "get": {
-        "description": "Return the service name and version, for a quick reachability check.\n\nReturns:\n    The service name and version.",
-        "operationId": "root__get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RootResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request validation failed."
-          }
-        },
-        "summary": "Root"
-      }
-    },
     "/api/auth/login": {
       "post": {
         "description": "Sign in with a password, or answer an MFA challenge when one is required.",
@@ -2401,45 +2324,6 @@
         "tags": [
           "identity"
         ]
-      }
-    },
-    "/health": {
-      "get": {
-        "description": "Report liveness and the table's state, answering 503 when the table is unreachable.\n\nArgs:\n    response: The outgoing response, whose status code drops to 503 on failure.\n\nReturns:\n    The liveness and database status.",
-        "operationId": "health_health_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HealthResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request validation failed."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HealthResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Health"
       }
     },
     "/v1/alert-sinks": {

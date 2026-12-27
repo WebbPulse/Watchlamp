@@ -6,6 +6,7 @@ What stays here is the registry and the middleware Watchlamp adds to every app.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from webbpulse import composition
@@ -26,15 +27,26 @@ READINESS_PATH: Final = "/ping"
 """The Lambda Web Adapter's readiness probe, answered by the shell with no domain or AWS call."""
 
 
-def _status_routers() -> Sequence[APIRouter]:
-    """Import and return the status domain's routers.
+ACTIVE_TABLE_STATUS: Final = "ACTIVE"
+"""The DescribeTable status `/ready` requires of the main table."""
+
+
+def table_ready(settings: Settings) -> bool:
+    """Describe the main table and report whether it is active, the `/ready` probe.
+
+    The repository is imported here so the readiness probe and `/health` load no DynamoDB
+    client during init. A DescribeTable failure propagates, and the shared router reads it as
+    not ready.
+
+    Args:
+        settings: The settings naming the table prefix and endpoint.
 
     Returns:
-        The status domain's routers.
+        True when the table describes as active, otherwise False.
     """
-    from app.domains.status.router import router  # noqa: PLC0415
+    from app.db import repository  # noqa: PLC0415
 
-    return [router]
+    return repository(settings).table.table_status == ACTIVE_TABLE_STATUS
 
 
 def _monitors_routers() -> Sequence[APIRouter]:
@@ -100,13 +112,6 @@ def _alerts_routers() -> Sequence[APIRouter]:
 DOMAINS: Final = composition.DomainRegistry(
     [
         composition.Domain(
-            name="status",
-            title="Watchlamp status",
-            load_routers=_status_routers,
-            service_name_template=SERVICE_NAME_TEMPLATE,
-            repositories=("main",),
-        ),
-        composition.Domain(
             name="monitors",
             title="Watchlamp monitors",
             load_routers=_monitors_routers,
@@ -156,7 +161,7 @@ def _ping() -> dict[str, str]:
 def _add_readiness_route(app: FastAPI, domains: Sequence[composition.Domain]) -> None:
     """Add the readiness probe the Lambda Web Adapter polls until init completes.
 
-    `/health` describes the main table, so probing it would hold every cold start on a
+    `/ready` describes the main table, so probing it would hold every cold start on a
     DynamoDB client and a network round trip. The probe is kept out of the OpenAPI
     document because the gateway does not route it.
 
@@ -207,5 +212,6 @@ def build_app(
         version=VERSION,
         redirect_slashes=False,
         error_envelope="detailed",
-        include_health=False,
+        readiness=partial(table_ready, resolved),
+        include_root=True,
     )

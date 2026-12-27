@@ -4,10 +4,6 @@ from collections.abc import Mapping
 from typing import Final
 
 ROUTE_TEMPLATES: Final[Mapping[str, tuple[str, ...]]] = {
-    "status": (
-        "/",
-        "/health",
-    ),
     "monitors": (
         "/v1/monitors",
         "/v1/monitors/{monitor_id}",
