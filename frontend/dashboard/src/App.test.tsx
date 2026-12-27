@@ -1,23 +1,110 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { App } from './App';
 
-describe('App', () => {
-  it('renders the Watchlamp dashboard heading', () => {
-    render(<App apiBaseUrl="https://api.example.test" />);
+import { createFixtureApi } from './fixtures/fixtureApi';
+import { NAV_ITEMS } from './navigation';
+import { renderDashboard, TEST_API_BASE_URL } from './test-utils';
+import type { WatchlampApi } from './api/client';
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Watchlamp'
-    );
-    expect(screen.getByTestId('page-dashboard')).toBeInTheDocument();
+/**
+ * A live-shaped client with no session, which fails the test if any page
+ * reads through it.
+ *
+ * @returns The client.
+ */
+function signedOutApi(): WatchlampApi {
+  return {
+    source: 'live',
+    signedIn: false,
+    listMonitors: () => Promise.reject(new Error('read while signed out')),
+    getMonitor: () => Promise.reject(new Error('read while signed out')),
+  };
+}
+
+describe('App frame', () => {
+  it('renders the shell the deployed journey checks, bound to its API', () => {
+    renderDashboard(signedOutApi());
+
+    const shell = screen.getByTestId('page-dashboard');
+    expect(shell).toHaveAttribute('data-api-base-url', TEST_API_BASE_URL);
+    expect(
+      screen.getByRole('link', { name: 'Watchlamp home' })
+    ).toBeInTheDocument();
   });
 
-  it('binds the shell to the API it was built for', () => {
-    render(<App apiBaseUrl="https://api.example.test" />);
+  it('links every section from the primary navigation', () => {
+    renderDashboard(signedOutApi());
 
-    expect(screen.getByTestId('page-dashboard')).toHaveAttribute(
-      'data-api-base-url',
-      'https://api.example.test'
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent)
+    ).toEqual(NAV_ITEMS.map((item) => item.label));
+  });
+
+  it('opens the monitors section from the root', () => {
+    renderDashboard(signedOutApi(), '/');
+
+    expect(
+      within(screen.getByRole('navigation', { name: 'Primary' })).getByRole(
+        'link',
+        { name: 'Monitors' }
+      )
+    ).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('marks a section that is not built yet as coming soon', () => {
+    renderDashboard(signedOutApi(), '/incidents');
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Incidents' })
+    ).toBeInTheDocument();
+    expect(screen.getByText('Coming soon')).toBeInTheDocument();
+  });
+
+  it('shows a not-found page for an unknown path', () => {
+    renderDashboard(signedOutApi(), '/nowhere');
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Page not found' })
+    ).toBeInTheDocument();
+  });
+
+  it('does not mark live data as fixture data', () => {
+    renderDashboard(signedOutApi());
+
+    expect(screen.queryByText(/fixture data/i)).not.toBeInTheDocument();
+  });
+
+  it('marks fixture data on the page', () => {
+    renderDashboard(createFixtureApi({ delayMs: 0 }), '/incidents');
+
+    expect(screen.getByTestId('fixture-badge')).toHaveTextContent(
+      'Fixture data'
     );
+    expect(screen.getByRole('note')).toHaveTextContent(/fixture data/i);
+  });
+
+  it('folds the navigation into a menu that opens and closes', () => {
+    renderDashboard(signedOutApi());
+
+    const button = screen.getByRole('button', { name: 'Menu' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }));
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Settings' })
+    ).toBeInTheDocument();
+  });
+
+  it('offers a theme toggle', () => {
+    renderDashboard(signedOutApi());
+
+    expect(screen.getByRole('button', { name: /theme/i })).toBeInTheDocument();
   });
 });

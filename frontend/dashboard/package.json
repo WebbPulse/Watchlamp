@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:fixtures": "VITE_DATA_SOURCE=fixture vite",
     "build": "tsc -b && vite build",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix --max-warnings 0",
@@ -21,9 +22,14 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@webbpulse/api-client": "0.36.2",
+    "@webbpulse/app-shell": "0.7.0",
     "@webbpulse/config": "0.14.2",
+    "@webbpulse/ui": "0.8.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-router-dom": "7.18.7",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

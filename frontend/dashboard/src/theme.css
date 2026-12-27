@@ -1,0 +1,127 @@
+@layer wp-tokens {
+  :root,
+  [data-theme='light'] {
+    color-scheme: light;
+
+    --wl-font-sans:
+      'Inter var', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+      Roboto, sans-serif;
+    --wl-font-mono:
+      ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+    --wl-ink: hsl(221 48% 15%);
+    --wl-page: hsl(40 23% 97%);
+    --wl-surface: hsl(0 0% 100%);
+    --wl-surface-sunken: hsl(40 18% 94%);
+    --wl-text: hsl(221 39% 14%);
+    --wl-text-muted: hsl(220 11% 41%);
+    --wl-text-faint: hsl(220 9% 56%);
+    --wl-line: hsl(38 14% 87%);
+    --wl-line-strong: hsl(38 10% 78%);
+
+    --wl-header-bg: hsl(221 48% 15%);
+    --wl-header-text: hsl(40 30% 94%);
+    --wl-header-muted: hsl(220 22% 72%);
+    --wl-header-hover: hsl(221 38% 22%);
+    --wl-header-line: hsl(221 34% 24%);
+
+    --wl-signal: hsl(41 100% 55%);
+    --wl-signal-strong: hsl(36 92% 44%);
+    --wl-signal-text: hsl(221 48% 12%);
+    --wl-signal-soft: hsl(43 100% 92%);
+    --wl-signal-line: hsl(41 85% 70%);
+
+    --wl-state-up: hsl(152 62% 34%);
+    --wl-state-up-soft: hsl(146 52% 93%);
+    --wl-state-down: hsl(356 72% 48%);
+    --wl-state-down-soft: hsl(356 90% 96%);
+    --wl-state-degraded: hsl(27 92% 45%);
+    --wl-state-degraded-soft: hsl(33 100% 93%);
+    --wl-state-paused: hsl(220 10% 50%);
+    --wl-state-paused-soft: hsl(220 14% 93%);
+    --wl-state-unknown: hsl(220 9% 62%);
+    --wl-state-unknown-soft: hsl(40 14% 94%);
+
+    --wl-radius-sm: 4px;
+    --wl-radius-md: 8px;
+    --wl-radius-lg: 12px;
+    --wl-shadow-card:
+      0 1px 0 hsl(38 20% 80% / 0.5), 0 1px 3px hsl(221 40% 15% / 0.04);
+
+    --wp-font-sans: var(--wl-font-sans);
+    --wp-color-background: var(--wl-page);
+    --wp-color-surface: var(--wl-surface);
+    --wp-color-foreground: var(--wl-text);
+    --wp-color-muted: var(--wl-surface-sunken);
+    --wp-color-muted-foreground: var(--wl-text-muted);
+    --wp-color-border: var(--wl-line);
+    --wp-color-input: var(--wl-line-strong);
+    --wp-color-ring: var(--wl-signal-strong);
+    --wp-color-primary: var(--wl-signal);
+    --wp-color-primary-foreground: var(--wl-signal-text);
+    --wp-color-primary-hover: hsl(39 100% 50%);
+    --wp-color-primary-soft: var(--wl-signal-soft);
+    --wp-color-secondary: var(--wl-surface-sunken);
+    --wp-color-secondary-foreground: var(--wl-text);
+    --wp-color-secondary-hover: hsl(38 16% 89%);
+    --wp-color-accent: var(--wl-surface-sunken);
+    --wp-color-accent-foreground: var(--wl-text);
+    --wp-color-success: var(--wl-state-up);
+    --wp-color-success-soft: var(--wl-state-up-soft);
+    --wp-color-warning: var(--wl-state-degraded);
+    --wp-color-warning-soft: var(--wl-state-degraded-soft);
+    --wp-color-destructive: var(--wl-state-down);
+    --wp-color-destructive-soft: var(--wl-state-down-soft);
+    --wp-color-destructive-border: hsl(356 70% 82%);
+    --wp-color-info: var(--wl-ink);
+    --wp-color-info-soft: hsl(218 40% 94%);
+    --wp-radius-sm: var(--wl-radius-sm);
+    --wp-radius-md: var(--wl-radius-md);
+    --wp-radius-lg: var(--wl-radius-lg);
+  }
+
+  [data-theme='dark'] {
+    color-scheme: dark;
+
+    --wl-ink: hsl(222 47% 6%);
+    --wl-page: hsl(223 40% 7%);
+    --wl-surface: hsl(222 33% 10%);
+    --wl-surface-sunken: hsl(222 30% 13%);
+    --wl-text: hsl(40 24% 92%);
+    --wl-text-muted: hsl(220 14% 66%);
+    --wl-text-faint: hsl(220 10% 50%);
+    --wl-line: hsl(222 24% 18%);
+    --wl-line-strong: hsl(222 20% 26%);
+
+    --wl-header-bg: hsl(222 47% 5%);
+    --wl-header-text: hsl(40 30% 92%);
+    --wl-header-muted: hsl(220 16% 64%);
+    --wl-header-hover: hsl(222 32% 12%);
+    --wl-header-line: hsl(222 28% 14%);
+
+    --wl-signal: hsl(41 100% 58%);
+    --wl-signal-strong: hsl(41 100% 62%);
+    --wl-signal-text: hsl(222 47% 8%);
+    --wl-signal-soft: hsl(40 60% 14%);
+    --wl-signal-line: hsl(40 70% 32%);
+
+    --wl-state-up: hsl(150 58% 52%);
+    --wl-state-up-soft: hsl(152 40% 13%);
+    --wl-state-down: hsl(356 90% 66%);
+    --wl-state-down-soft: hsl(356 45% 15%);
+    --wl-state-degraded: hsl(31 100% 60%);
+    --wl-state-degraded-soft: hsl(30 50% 14%);
+    --wl-state-paused: hsl(220 12% 60%);
+    --wl-state-paused-soft: hsl(222 20% 16%);
+    --wl-state-unknown: hsl(220 10% 52%);
+    --wl-state-unknown-soft: hsl(222 24% 14%);
+
+    --wl-shadow-card: 0 0 0 1px hsl(222 24% 16%);
+
+    --wp-color-primary-hover: hsl(41 100% 66%);
+    --wp-color-secondary-hover: hsl(222 26% 18%);
+    --wp-color-destructive-border: hsl(356 50% 32%);
+    --wp-color-info: hsl(218 70% 78%);
+    --wp-color-info-soft: hsl(222 36% 16%);
+  }
+}
