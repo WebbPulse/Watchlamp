@@ -1,6 +1,5 @@
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
 
-const requireFromApp = createRequire(join(process.cwd(), 'package.json'));
+const requireFromTool = createRequire(process.argv[1] ?? import.meta.url);
 
-export default requireFromApp('@webbpulse/eslint-config/prettier');
+export default requireFromTool('@webbpulse/eslint-config/prettier');

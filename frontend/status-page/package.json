@@ -10,8 +10,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "eslint . ../brand --max-warnings 0",
-    "lint:fix": "eslint . ../brand --fix --max-warnings 0",
+    "lint": "eslint . --max-warnings 0 && cd .. && eslint -c status-page/eslint.config.js brand --max-warnings 0",
+    "lint:fix": "eslint . --fix --max-warnings 0 && cd .. && eslint -c status-page/eslint.config.js brand --fix --max-warnings 0",
     "format": "prettier --write . ../brand",
     "format:check": "prettier --check . ../brand",
     "typecheck": "tsc -b",
