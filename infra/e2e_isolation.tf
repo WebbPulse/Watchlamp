@@ -39,6 +39,28 @@ locals {
         }
       }
     },
+    {
+      sid       = "E2ESeedIsolationUsers"
+      actions   = ["dynamodb:PutItem"]
+      resources = [module.identity_users.table_arns["users"]]
+      condition = {
+        "ForAllValues:StringEquals" = {
+          "dynamodb:LeadingKeys" = [for tenant in local.e2e_isolation_tenants : tenant.user_id]
+          "dynamodb:Attributes"  = ["id", "email", "email_lower", "display_name", "email_verified", "disabled", "is_admin", "e2e_user", "created_at", "org_id"]
+        }
+      }
+    },
+    {
+      sid       = "E2ESeedIsolationMonitors"
+      actions   = ["dynamodb:PutItem"]
+      resources = [module.dynamodb.table_arns["main"]]
+      condition = {
+        "ForAllValues:StringEquals" = {
+          "dynamodb:LeadingKeys" = [for tenant in local.e2e_isolation_tenants : "ORG#${tenant.org_id}"]
+          "dynamodb:Attributes"  = ["PK", "SK", "monitor_id", "org_id", "name", "type", "interval_s", "threshold", "state", "consecutive_failures", "paused", "version", "created_at", "updated_at", "check_json", "monitor_count"]
+        }
+      }
+    },
   ] : statement if local.e2e_isolation_enabled]
 }
 
@@ -70,45 +92,26 @@ resource "aws_ssm_parameter" "e2e_isolation" {
   value_wo_version = 1
 }
 
-resource "aws_dynamodb_table_item" "e2e_isolation_user" {
-  for_each = local.e2e_isolation_tenants
+removed {
+  from = aws_dynamodb_table_item.e2e_isolation_user
 
-  table_name = module.identity_users.table_names["users"]
-  hash_key   = "id"
-
-  item = templatefile("${path.module}/templates/e2e_isolation_user.json.tftpl", {
-    user_id      = each.value.user_id
-    email        = each.value.email
-    org_id       = each.value.org_id
-    display_name = "Watchlamp isolation ${each.key}"
-    created_at   = local.e2e_isolation_fixture.created_at
-  })
+  lifecycle {
+    destroy = false
+  }
 }
 
-resource "aws_dynamodb_table_item" "e2e_isolation_monitor" {
-  for_each = local.e2e_isolation_tenants
+removed {
+  from = aws_dynamodb_table_item.e2e_isolation_monitor
 
-  table_name = module.dynamodb.table_names["main"]
-  hash_key   = "PK"
-  range_key  = "SK"
-
-  item = templatefile("${path.module}/templates/e2e_isolation_monitor.json.tftpl", {
-    org_id     = each.value.org_id
-    monitor_id = each.value.monitor_id
-    name       = "Isolation probe ${each.key}"
-    created_at = local.e2e_isolation_fixture.created_at
-    check_json = jsonencode(local.e2e_isolation_fixture.check_json)
-  })
+  lifecycle {
+    destroy = false
+  }
 }
 
-resource "aws_dynamodb_table_item" "e2e_isolation_monitor_counter" {
-  for_each = local.e2e_isolation_tenants
+removed {
+  from = aws_dynamodb_table_item.e2e_isolation_monitor_counter
 
-  table_name = module.dynamodb.table_names["main"]
-  hash_key   = "PK"
-  range_key  = "SK"
-
-  item = templatefile("${path.module}/templates/e2e_isolation_monitor_counter.json.tftpl", {
-    org_id = each.value.org_id
-  })
+  lifecycle {
+    destroy = false
+  }
 }
