@@ -224,6 +224,33 @@ describe('signing in', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
   });
 
+  it.each([
+    ['TOO_MANY_ATTEMPTS', '900', 'Try again in 15 minutes.'],
+    ['TOO_MANY_ATTEMPTS', '61', 'Try again in 2 minutes.'],
+    ['RATE_LIMITED', '60', 'Try again in 1 minute.'],
+    ['RATE_LIMITED', '30', 'Try again in 30 seconds.'],
+    ['RATE_LIMITED', '1', 'Try again in 1 second.'],
+    ['RATE_LIMITED', '0', 'Wait a while, then try again.'],
+    ['RATE_LIMITED', 'soon', 'Wait a while, then try again.'],
+  ])(
+    'says how long to wait on %s with Retry-After %s',
+    async (code, retryAfter, sentence) => {
+      openDashboard({
+        'POST /api/auth/refresh': () => unauthorizedResponse(),
+        'POST /api/auth/login': () => {
+          const response = refusal(429, code)();
+          response.headers.set('Retry-After', retryAfter);
+          return response;
+        },
+      });
+      await submitCredentials();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        `Too many attempts. ${sentence}`
+      );
+    }
+  );
+
   it('says so when the API cannot be reached', async () => {
     openDashboard({
       'POST /api/auth/refresh': () => unauthorizedResponse(),
