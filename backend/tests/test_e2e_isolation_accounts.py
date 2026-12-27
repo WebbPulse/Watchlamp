@@ -1,4 +1,4 @@
-"""The staging isolation accounts Terraform and the seeder write sign in and hold what the e2e reads.
+"""The deployed isolation accounts Terraform and the seeder write sign in and hold what the e2e reads.
 
 `infra/e2e_isolation.tf` writes each account's sign-in into a write-only SSM parameter, and
 `e2e.seed_isolation` writes each account's user, monitor and counter rows from the shared
@@ -6,7 +6,7 @@ fixture, because registration is closed and the e2e only reads, then sets each p
 credential from SSM. These tests write the rows and the credential through the seeder and
 drive the app as the deployed stage would: sign in, read the token's tenant, list the
 monitor. A change to the stored shape of a user, a credential or a monitor that the seeder
-misses fails here, not on staging.
+misses fails here, not on a deployed stage.
 """
 
 from __future__ import annotations

@@ -96,7 +96,7 @@ def test_the_api_zip_bucket_comes_from_the_artifact_upload_preset() -> None:
     assert "webbpulse-lambda-artifacts-" not in lambda_api
 
 
-def test_the_e2e_statements_come_from_the_api_module_and_stay_staging_only() -> None:
+def test_the_e2e_statements_come_from_the_api_module_and_reach_only_the_deploy_role() -> None:
     roles = _infra_source("iam_github_actions.tf")
     isolation = _infra_source("e2e_isolation.tf")
 
@@ -107,5 +107,9 @@ def test_the_e2e_statements_come_from_the_api_module_and_stay_staging_only() -> 
     )
     assert "local.github_actions_e2e_statements" in _module_block(roles, "github_actions_role")
     assert "github_actions_e2e_statements" not in _module_block(roles, "github_actions_ci_role")
-    assert re.search(r'^\s*e2e_isolation_enabled\s*=\s*var\.environment\s*==\s*"staging"\s*$', isolation, re.MULTILINE)
+    assert re.search(
+        r'^\s*e2e_isolation_enabled\s*=\s*contains\(\["staging", "production"\], var\.environment\)\s*$',
+        isolation,
+        re.MULTILINE,
+    )
     assert "] : statement if local.e2e_isolation_enabled]" in isolation

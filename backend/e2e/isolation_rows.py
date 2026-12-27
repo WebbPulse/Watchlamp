@@ -1,4 +1,4 @@
-"""The user, monitor and monitor-counter rows each staging isolation account needs.
+"""The user, monitor and monitor-counter rows each deployed isolation account needs.
 
 The fixture `infra/templates/e2e_isolation.json` fixes each account's user, org and monitor
 ids. Terraform reads it to write each account's sign-in into SSM; `e2e.seed_isolation` reads
