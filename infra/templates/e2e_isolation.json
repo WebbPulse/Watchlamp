@@ -1,0 +1,18 @@
+{
+  "created_at": "2026-12-26T00:00:00Z",
+  "check_json": "{\"method\":\"GET\",\"url\":\"https://watchlamp.dev/\",\"headers\":{},\"body\":null,\"timeout_ms\":10000,\"expected_status\":[{\"low\":200,\"high\":399}],\"assertion\":null,\"follow_redirects\":false,\"max_latency_ms\":null}",
+  "tenants": {
+    "tenant-a": {
+      "user_id": "79dc3f65-7e92-4cbe-b06c-5f61f98cc64b",
+      "org_id": "01MAV77WBH6AT0XQMTK47HRJYJ",
+      "monitor_id": "01MAV7DEPPXBZ8HER6QBFVDDZC",
+      "email_local_part": "isolation-tenant-a"
+    },
+    "tenant-b": {
+      "user_id": "c551cfcd-11fc-4047-a2f6-eeed6c2be578",
+      "org_id": "01MAV77WBH0EFMRQTJ380PVKZJ",
+      "monitor_id": "01MAV7DEPPHM5741Y9MQ2C2B8X",
+      "email_local_part": "isolation-tenant-b"
+    }
+  }
+}

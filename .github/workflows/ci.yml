@@ -66,6 +66,8 @@ jobs:
         uv export --frozen --no-dev --no-emit-project --no-hashes --no-emit-package webbpulse -o /tmp/requirements-audit.txt && pip-audit --no-deps -r /tmp/requirements-audit.txt
       coverage-source: app
       pytest-args: ""
+      test-groups: single
+      summary-job: false
       codeartifact-domain: webbpulse
       aws-region: us-west-2
     secrets:
@@ -91,6 +93,7 @@ jobs:
       build-command: npm run build
       run-playwright: true
       playwright-command: npm run test:e2e
+      summary-job: false
       codeartifact-domain: webbpulse
       codeartifact-repository: npm
       codeartifact-namespace: "@webbpulse"
@@ -118,6 +121,7 @@ jobs:
       build-command: npm run build
       run-playwright: true
       playwright-command: npm run test:e2e -- --reporter=list
+      summary-job: false
       codeartifact-domain: webbpulse
       codeartifact-repository: npm
       codeartifact-namespace: "@webbpulse"
@@ -126,28 +130,16 @@ jobs:
       role-to-assume: ${{ vars.CI_AWS_ROLE_ARN || vars.CODEARTIFACT_READ_ROLE_ARN }}
       codeartifact-domain-owner: ${{ vars.CODEARTIFACT_DOMAIN_OWNER }}
 
-  infra:
-    name: Terraform format
+  terraform-lint:
+    name: Terraform lint
     needs: changes
     if: needs.changes.outputs.infra == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    uses: WebbPulse/.github/.github/workflows/terraform-lint.yml@v3
     permissions:
       contents: read
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
-        with:
-          terraform_version: 1.16.0
-          terraform_wrapper: false
-
-      - name: Check formatting
-        run: terraform fmt -check -recursive -diff infra
+    with:
+      working-directories: infra
+      terraform-version: "1.16.0"
 
   edge-functions:
     name: CloudFront Functions
@@ -206,7 +198,7 @@ jobs:
         uv run --no-sync uvicorn app.main:app --host 127.0.0.1 --port 8000
       api-base-url: http://127.0.0.1:8000
       health-path: /health
-      table-bootstrap-command: uv run --no-sync python scripts/create_local_tables.py
+      table-bootstrap-command: uv run --no-sync webbpulse-tables create-local --specs app.db:ALL_TABLES --no-identity
       dynamodb-port: 8001
       check-name: "e2e (local)"
       read-only: true
@@ -237,7 +229,7 @@ jobs:
     name: all-checks-passed
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, backend, dashboard, status-page, infra, edge-functions, e2e-local, workflow-lint, dependency-pins, standards]
+    needs: [changes, backend, dashboard, status-page, terraform-lint, edge-functions, e2e-local, workflow-lint, dependency-pins, standards]
     if: always()
     steps:
       - name: Fail unless every upstream job passed, and every job whose area changed ran
@@ -248,6 +240,6 @@ jobs:
             backend: backend
             dashboard: dashboard
             status-page: status-page
-            infra: infra
+            terraform-lint: infra
             edge-functions: infra
             e2e-local: backend, dashboard

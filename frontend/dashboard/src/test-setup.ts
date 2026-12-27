@@ -1,7 +1,3 @@
-import '@testing-library/jest-dom/vitest';
-import { afterEach } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { configure } from '@testing-library/react';
 
-afterEach(() => {
-  cleanup();
-});
+configure({ asyncUtilTimeout: 5_000 });

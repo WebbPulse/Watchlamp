@@ -12,11 +12,13 @@ Every stored declaration and update is published to the product bus as `incident
 """
 
 from datetime import UTC, datetime
+from functools import partial
 from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_key, new_ulid
-from webbpulse.http import CursorPage
+from webbpulse.listing import PagedResponse, include_total_query
+from webbpulse.pagination import PageResult
 
 from app.domains.alerts.dispatcher import alert_dispatcher
 from app.domains.incidents.dispatch import IncidentDispatch, IncidentDispatcher
@@ -41,12 +43,12 @@ INCIDENT_RESOLVED: Final = "INCIDENT_RESOLVED"
 INVALID_CURSOR: Final = "INVALID_CURSOR"
 
 
-class IncidentPage(CursorPage[Incident]):
-    """One page of incidents and the cursor for the next."""
+class IncidentPage(PagedResponse[Incident]):
+    """One page of incidents, the cursor for the next and, on the first page, the total."""
 
 
-class IncidentUpdatePage(CursorPage[IncidentUpdate]):
-    """One page of an incident's updates, newest first, and the cursor for the next."""
+class IncidentUpdatePage(PagedResponse[IncidentUpdate]):
+    """One page of an incident's updates, newest first, the next cursor and, on the first page, the total."""
 
 
 class PostedUpdate(IncidentUpdate):
@@ -113,6 +115,7 @@ def get_events() -> IncidentEvents:
 
 
 OrgId = Annotated[str, Depends(current_org)]
+IncludeTotal = Annotated[bool, Depends(include_total_query)]
 Repo = Annotated[IncidentRepository, Depends(get_repository)]
 Now = Annotated[datetime, Depends(get_clock)]
 Dispatcher = Annotated[IncidentDispatcher, Depends(get_dispatcher)]
@@ -210,6 +213,7 @@ def declare_incident(  # noqa: PLR0913
 def list_incidents(
     org_id: OrgId,
     repository: Repo,
+    include_total: IncludeTotal,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     cursor: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> IncidentPage:
@@ -218,14 +222,18 @@ def list_incidents(
     Args:
         org_id: The caller's org.
         repository: The incident repository.
+        include_total: Whether to count the list on the first page, `?include_total`.
         limit: The page size.
         cursor: The `next_cursor` of the previous page, or None for the first.
 
     Returns:
-        One page of incidents and the next cursor.
+        One page of incidents, the next cursor and, on the first page, the list's total.
     """
     incidents, last_key = repository.list_page(org_id, limit=limit, start_key=_start_key(cursor, org_id))
-    return IncidentPage(items=incidents, next_cursor=encode_start_key(last_key, scope=org_id))
+    page = PageResult(items=incidents, next_cursor=encode_start_key(last_key, scope=org_id))
+    return IncidentPage.from_result(
+        page, request_cursor=cursor, total=partial(repository.total, org_id), include_total=include_total
+    )
 
 
 @router.get("/{incident_id}")
@@ -290,10 +298,12 @@ def post_incident_update(  # noqa: PLR0913
 
 
 @router.get("/{incident_id}/updates")
-def list_incident_updates(
+def list_incident_updates(  # noqa: PLR0913
     incident_id: str,
+    *,
     org_id: OrgId,
     repository: Repo,
+    include_total: IncludeTotal,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     cursor: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> IncidentUpdatePage:
@@ -303,13 +313,20 @@ def list_incident_updates(
         incident_id: The incident.
         org_id: The caller's org.
         repository: The incident repository.
+        include_total: Whether to count the list on the first page, `?include_total`.
         limit: The page size.
         cursor: The `next_cursor` of the previous page, or None for the first.
 
     Returns:
-        One page of updates and the next cursor.
+        One page of updates, the next cursor and, on the first page, the list's total.
     """
     _found(repository, org_id, incident_id)
     scope = f"{org_id}:{incident_id}"
     updates, last_key = repository.updates_page(org_id, incident_id, limit=limit, start_key=_start_key(cursor, scope))
-    return IncidentUpdatePage(items=updates, next_cursor=encode_start_key(last_key, scope=scope))
+    page = PageResult(items=updates, next_cursor=encode_start_key(last_key, scope=scope))
+    return IncidentUpdatePage.from_result(
+        page,
+        request_cursor=cursor,
+        total=partial(repository.updates_total, org_id, incident_id),
+        include_total=include_total,
+    )

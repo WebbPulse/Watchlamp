@@ -2,7 +2,7 @@ module "staging_access_gate" {
   count = local.staging_gate_count
 
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/staging-access-gate"
-  version = "2.83.0"
+  version = "2.89.0"
 
   name             = local.prefix
   cookie_domain    = local.dashboard_apex
@@ -18,6 +18,8 @@ module "staging_access_gate" {
   identity_jwt = local.identity_jwt_gate_enforced ? {
     issuer   = var.identity_issuer
     audience = local.identity_audience
+
+    signing_public_keys = module.identity.signing_public_keys_pem
   } : null
 
   identity_jwt_route_keys = local.identity_jwt_gate_enforced ? module.api.identity_jwt_route_keys : []

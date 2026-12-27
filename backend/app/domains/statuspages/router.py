@@ -7,11 +7,13 @@ allowed. Each write is followed by the hostname routes the status host router re
 """
 
 from datetime import UTC, datetime
+from functools import partial
 from typing import Annotated, Any, Final, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_key, new_ulid
-from webbpulse.http import CursorPage
+from webbpulse.listing import PagedResponse, include_total_query
+from webbpulse.pagination import PageResult
 
 from app.domains.monitors.plans import Plan, PlanLimitExceededError, check_custom_domain
 from app.domains.monitors.repository import monitor_repository
@@ -53,8 +55,8 @@ class PlanReader(Protocol):
         ...
 
 
-class StatusPagePage(CursorPage[StatusPage]):
-    """One page of status pages and the cursor for the next."""
+class StatusPagePage(PagedResponse[StatusPage]):
+    """One page of status pages, the cursor for the next and, on the first page, the total."""
 
 
 router = APIRouter(prefix="/v1/status-pages", tags=["status-pages"])
@@ -111,6 +113,7 @@ def get_clock() -> datetime:
 
 
 OrgId = Annotated[str, Depends(current_org)]
+IncludeTotal = Annotated[bool, Depends(include_total_query)]
 Repo = Annotated[StatusPageRepository, Depends(get_repository)]
 Plans = Annotated[PlanReader, Depends(get_plans)]
 Hosts = Annotated[HostRouter, Depends(get_host_router)]
@@ -226,6 +229,7 @@ def create_status_page(  # noqa: PLR0913
 def list_status_pages(
     org_id: OrgId,
     repository: Repo,
+    include_total: IncludeTotal,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     cursor: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> StatusPagePage:
@@ -234,11 +238,12 @@ def list_status_pages(
     Args:
         org_id: The caller's org.
         repository: The status page repository.
+        include_total: Whether to count the list on the first page, `?include_total`.
         limit: The page size.
         cursor: The `next_cursor` of the previous page, or None for the first.
 
     Returns:
-        One page of status pages and the next cursor.
+        One page of status pages, the next cursor and, on the first page, the list's total.
 
     Raises:
         HTTPException: 400 when the cursor is malformed or was issued to another org.
@@ -248,7 +253,10 @@ def list_status_pages(
     except InvalidStartKey as error:
         raise _error(status.HTTP_400_BAD_REQUEST, INVALID_CURSOR, str(error)) from error
     pages, last_key = repository.list_page(org_id, limit=limit, start_key=start_key)
-    return StatusPagePage(items=pages, next_cursor=encode_start_key(last_key, scope=org_id))
+    page = PageResult(items=pages, next_cursor=encode_start_key(last_key, scope=org_id))
+    return StatusPagePage.from_result(
+        page, request_cursor=cursor, total=partial(repository.total, org_id), include_total=include_total
+    )
 
 
 @router.get("/{page_id}")

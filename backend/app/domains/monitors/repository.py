@@ -11,14 +11,16 @@ sealed beside it, so no header value is ever written to the table in plaintext.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from boto3.dynamodb.conditions import Attr, Key
 from webbpulse.dynamodb import ConditionFailed, Repository, TransactionCanceled
 from webbpulse.identity.crypto import SealedSecret
+from webbpulse.listing import ListTotal
 
 from app.db import TABLE
-from app.domains.checks.models import CheckConfig
+from app.domains.checks.models import CheckConfig, CheckResult
 from app.domains.monitors.models import Monitor, StoredMonitor
 from app.domains.monitors.plans import Plan, parse_plan
 
@@ -36,6 +38,22 @@ SEALED_HEADERS_ATTRIBUTE: Final = "sealed_headers"
 SEALED_VALUE_PREFIX: Final = "value"
 INTEGER_ATTRIBUTES: Final = ("interval_s", "threshold", "consecutive_failures", "version")
 """Numeric attributes DynamoDB hands back as `Decimal`, read back as integers."""
+LAST_CHECK_ATTRIBUTES: Final = ("last_checked_at", "last_outcome", "last_response_ms")
+"""The latest check's attributes, which only the check engine sets and a write carries over."""
+LAST_CHECK_FORMAT: Final = "%Y-%m-%dT%H:%M:%S.%fZ"
+"""Fixed-width UTC, so stored check times compare in the order they ran."""
+
+
+def last_check_time(checked_at: datetime) -> str:
+    """Render when a check ran as the fixed-width UTC string the monitor stores.
+
+    Args:
+        checked_at: When the check ran, timezone-aware.
+
+    Returns:
+        The time in UTC with microseconds, ending in `Z`.
+    """
+    return checked_at.astimezone(UTC).strftime(LAST_CHECK_FORMAT)
 
 
 class MonitorQuotaExceededError(Exception):
@@ -84,7 +102,7 @@ def _to_item(monitor: Monitor, sealed_headers: Mapping[str, SealedSecret]) -> di
     Returns:
         The item, keyed under the monitor's org.
     """
-    item: dict[str, Any] = monitor.model_dump(mode="json", exclude={"check", "shard_id"})
+    item: dict[str, Any] = monitor.model_dump(mode="json", exclude={"check", "shard_id", *LAST_CHECK_ATTRIBUTES})
     item.update(monitor_key(monitor.org_id, monitor.monitor_id))
     item[CHECK_ATTRIBUTE] = monitor.redacted().check.model_dump_json()
     if sealed_headers:
@@ -93,7 +111,27 @@ def _to_item(monitor: Monitor, sealed_headers: Mapping[str, SealedSecret]) -> di
         }
     if monitor.shard_id is not None:
         item["shard_id"] = monitor.shard_id
+    item.update(_last_check_fields(monitor))
     return item
+
+
+def _last_check_fields(monitor: Monitor) -> dict[str, str | int]:
+    """Return the latest check's attributes a monitor carries, leaving out the unset ones.
+
+    Args:
+        monitor: The monitor.
+
+    Returns:
+        Each set last-check attribute by name, empty before the first check.
+    """
+    fields: dict[str, str | int] = {}
+    if monitor.last_checked_at is not None:
+        fields["last_checked_at"] = monitor.last_checked_at
+    if monitor.last_outcome is not None:
+        fields["last_outcome"] = monitor.last_outcome
+    if monitor.last_response_ms is not None:
+        fields["last_response_ms"] = monitor.last_response_ms
+    return fields
 
 
 def _sealed_headers(item: Mapping[str, Any]) -> dict[str, SealedSecret]:
@@ -128,6 +166,8 @@ def _from_item(item: Mapping[str, Any]) -> StoredMonitor:
     fields = {name: value for name, value in item.items() if name in Monitor.model_fields}
     for name in INTEGER_ATTRIBUTES:
         fields[name] = int(item[name])
+    if "last_response_ms" in item:
+        fields["last_response_ms"] = int(item["last_response_ms"])
     fields["check"] = CheckConfig.model_validate_json(str(item[CHECK_ATTRIBUTE]))
     fields.setdefault("shard_id", None)
     return StoredMonitor(monitor=Monitor.model_validate(fields).redacted(), sealed_headers=_sealed_headers(item))
@@ -204,6 +244,48 @@ class MonitorRepository(Repository):
             start_key=start_key,
         )
         return [_from_item(item).monitor for item in page.items], page.last_evaluated_key
+
+    def total(self, org_id: str) -> ListTotal:
+        """Count the org's monitors exactly, from the counter a create and a delete move.
+
+        Args:
+            org_id: The org.
+
+        Returns:
+            The exact count, read with one `GetItem`.
+        """
+        return ListTotal.exact(self.monitor_count(org_id))
+
+    def record_last_check(self, org_id: str, monitor_id: str, result: CheckResult) -> bool:
+        """Record a check as the monitor's latest, unless a later one is already recorded.
+
+        One conditional `UpdateItem` on the monitor's own item, so a list reads it with the
+        monitor and stays one query per page. The condition keeps a deleted monitor deleted
+        and keeps a late or redelivered result from replacing a newer one.
+
+        Args:
+            org_id: The monitor's org.
+            monitor_id: The monitor.
+            result: The check that ran.
+
+        Returns:
+            True when the check was recorded, False when the monitor is gone or already
+            carries a later check.
+        """
+        try:
+            self.update(
+                monitor_key(org_id, monitor_id),
+                update_expression="SET last_checked_at = :at, last_outcome = :outcome, last_response_ms = :ms",
+                expression_values={
+                    ":at": last_check_time(result.checked_at),
+                    ":outcome": result.outcome,
+                    ":ms": max(0, round(result.latency_ms)),
+                },
+                condition="attribute_exists(PK) AND (attribute_not_exists(last_checked_at) OR last_checked_at < :at)",
+            )
+        except ConditionFailed:
+            return False
+        return True
 
     def create(self, monitor: Monitor, sealed_headers: Mapping[str, SealedSecret], *, max_monitors: int) -> None:
         """Store a new monitor and count it, refusing one past the quota.

@@ -10,12 +10,15 @@ from typing import TYPE_CHECKING, Any, Final
 
 from boto3.dynamodb.conditions import Attr, Key
 from webbpulse.dynamodb import ConditionFailed, Repository
+from webbpulse.listing import count_within_budget
 
 from app.db import TABLE
 from app.domains.maintenance.models import MaintenanceWindow
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from webbpulse.listing import ListTotal
 
     from app.settings import Settings
 
@@ -120,6 +123,22 @@ class MaintenanceRepository(Repository):
             ascending=False,
         )
         return [_from_item(item) for item in page.items], page.last_evaluated_key
+
+    def total(self, org_id: str) -> ListTotal:
+        """Count the org's maintenance windows, within the shared page budget.
+
+        A bounded `Select=COUNT` query on the list's own key condition, so it is exact for
+        any list the budget reaches the end of and a lower bound past it.
+
+        Args:
+            org_id: The org.
+
+        Returns:
+            The count, exact when every page was read and a lower bound otherwise.
+        """
+        return count_within_budget(
+            self.count_pages(Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(MAINTENANCE_PREFIX))
+        )
 
     def all_for(self, org_id: str) -> list[MaintenanceWindow]:
         """Read every window the org holds, for the suppression check.

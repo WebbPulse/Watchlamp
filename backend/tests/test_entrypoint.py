@@ -15,8 +15,6 @@ def test_entrypoint_builds_every_route() -> None:
     paths = set(app.openapi()["paths"])
 
     assert paths == {
-        "/",
-        "/health",
         "/v1/monitors",
         "/v1/monitors/{monitor_id}",
         "/v1/incidents",

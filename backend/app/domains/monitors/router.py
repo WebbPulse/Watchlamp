@@ -8,12 +8,14 @@ Custom header values are sealed on create and PATCH, bound to the org and monito
 request, and no response ever carries one: every read shows them redacted.
 """
 
+from functools import partial
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_key, new_ulid, now_iso
-from webbpulse.http import CursorPage
 from webbpulse.identity.crypto import MasterKeyUnavailable, SealedSecret, SecretEnvelope
+from webbpulse.listing import PagedResponse, include_total_query
+from webbpulse.pagination import PageResult
 
 from app.crypto import master_key_source
 from app.domains.monitors.models import Monitor, MonitorCreate, MonitorUpdate, StoredMonitor
@@ -39,8 +41,8 @@ INVALID_HEADERS: Final = "INVALID_HEADERS"
 SECRETS_UNAVAILABLE: Final = "SECRETS_UNAVAILABLE"
 
 
-class MonitorPage(CursorPage[Monitor]):
-    """One page of monitors and the cursor for the next."""
+class MonitorPage(PagedResponse[Monitor]):
+    """One page of monitors, the cursor for the next and, on the first page, the exact total."""
 
 
 router = APIRouter(prefix="/v1/monitors", tags=["monitors"])
@@ -91,6 +93,7 @@ OrgId = Annotated[str, Depends(current_org)]
 Repo = Annotated[MonitorRepository, Depends(get_repository)]
 Shards = Annotated[ShardMembership, Depends(get_shard_membership)]
 Envelope = Annotated[SecretEnvelope, Depends(get_header_envelope)]
+IncludeTotal = Annotated[bool, Depends(include_total_query)]
 
 
 def _found(repository: MonitorRepository, org_id: str, monitor_id: str) -> StoredMonitor:
@@ -215,6 +218,7 @@ def create_monitor(body: MonitorCreate, org_id: OrgId, repository: Repo, shards:
 def list_monitors(
     org_id: OrgId,
     repository: Repo,
+    include_total: IncludeTotal,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     cursor: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> MonitorPage:
@@ -223,11 +227,12 @@ def list_monitors(
     Args:
         org_id: The caller's org.
         repository: The monitor repository.
+        include_total: Whether to count the list on the first page, `?include_total`.
         limit: The page size.
         cursor: The `next_cursor` of the previous page, or None for the first.
 
     Returns:
-        One page of monitors, with header values redacted, and the next cursor.
+        One page of monitors, with header values redacted, the next cursor and, on the first page, the list's total.
 
     Raises:
         HTTPException: 400 when the cursor is malformed or was issued to another org.
@@ -237,9 +242,12 @@ def list_monitors(
     except InvalidStartKey as error:
         raise _error(status.HTTP_400_BAD_REQUEST, INVALID_CURSOR, str(error)) from error
     monitors, last_key = repository.list_page(org_id, limit=limit, start_key=start_key)
-    return MonitorPage(
+    page = PageResult(
         items=[monitor.redacted() for monitor in monitors],
         next_cursor=encode_start_key(last_key, scope=org_id),
+    )
+    return MonitorPage.from_result(
+        page, request_cursor=cursor, total=partial(repository.total, org_id), include_total=include_total
     )
 
 

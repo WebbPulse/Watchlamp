@@ -57,6 +57,20 @@ def test_the_secret_is_read_once(secrets_manager: None) -> None:
     _ = secrets_manager
 
 
+def test_a_failed_read_logs_without_naming_the_secret(secrets_manager: None, caplog: pytest.LogCaptureFixture) -> None:
+    """A Secrets Manager failure is logged without the secret's name or ARN, and yields no key."""
+    client = boto3.client("secretsmanager", region_name="us-west-2")
+    source = SecretsManagerMasterKey(MASTER_KEY_ID, client=client)
+
+    with caplog.at_level("ERROR", logger="app.crypto"):
+        assert source() is None
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "Failed to read the envelope master key from Secrets Manager",
+    ]
+    _ = secrets_manager
+
+
 def test_a_secret_without_a_value_leaves_the_envelope_unavailable(secrets_manager: None) -> None:
     """A declared secret nobody has populated makes sealing fail, never fall back to plaintext."""
     client = boto3.client("secretsmanager", region_name="us-west-2")

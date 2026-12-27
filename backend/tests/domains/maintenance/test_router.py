@@ -178,5 +178,7 @@ def test_windows_page_with_an_org_scoped_cursor(client: TestClient) -> None:
     second = client.get("/v1/maintenance", params={"limit": 2, "cursor": first["next_cursor"]}, headers=A).json()
 
     assert len(first["items"]) + len(second["items"]) == 3
+    assert (first["total"], first["total_is_lower_bound"]) == (3, False)
     assert second["next_cursor"] is None
+    assert second["total"] is None
     assert client.get("/v1/maintenance", params={"cursor": first["next_cursor"]}, headers=B).status_code == 400

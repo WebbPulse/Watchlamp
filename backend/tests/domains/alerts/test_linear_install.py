@@ -10,7 +10,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from app.domains.alerts.linear import issue_oauth_state
+from app.domains.alerts.linear import issue_install_state
 from app.domains.alerts.linear_client import LinearApp, LinearHttp, linear_state_key
 from app.domains.alerts.linear_router import get_dashboard_url, get_linear_app, get_linear_http
 from app.domains.alerts.repository import alert_sink_repository
@@ -115,7 +115,7 @@ def _state(org_id: str = ORG_A) -> str:
     """
     key = linear_state_key(get_settings())
     assert key is not None
-    return issue_oauth_state(key, org_id, int(time.time()))
+    return issue_install_state(key, org_id, int(time.time()))
 
 
 def test_install_returns_a_consent_url_signed_for_the_callers_org(api: TestClient) -> None:
@@ -218,7 +218,7 @@ def test_a_state_signed_for_another_org_is_refused(api: TestClient, linear: Fake
 
 def test_a_forged_state_is_refused(api: TestClient) -> None:
     """A state not signed with the deployment's key is refused."""
-    forged = issue_oauth_state("not-the-key", ORG_A, NOW)
+    forged = issue_install_state("not-the-key", ORG_A, NOW)
 
     response = api.post(f"{BASE}/complete", json={"code": "abc", "state": forged}, headers=A)
 

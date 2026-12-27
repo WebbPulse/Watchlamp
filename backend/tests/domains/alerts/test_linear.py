@@ -26,10 +26,10 @@ from app.domains.alerts.linear import (
     build_resolve_request,
     build_token_exchange_request,
     build_token_refresh_request,
-    issue_oauth_state,
+    issue_install_state,
     parse_linear_response,
     parse_token_response,
-    verify_oauth_state,
+    verify_install_state,
 )
 from tests.domains.alerts.conftest import make_event
 
@@ -353,8 +353,8 @@ def test_authorize_url_requires_a_scope() -> None:
 
 def test_state_round_trips() -> None:
     """A freshly issued state verifies and returns its org."""
-    state = issue_oauth_state(STATE_KEY, "org1", NOW_UNIX, nonce="n1")
-    verification = verify_oauth_state(state, STATE_KEY, NOW_UNIX + 60)
+    state = issue_install_state(STATE_KEY, "org1", NOW_UNIX, nonce="n1")
+    verification = verify_install_state(state, STATE_KEY, NOW_UNIX + 60)
     assert verification.result == "valid"
     assert verification.claims is not None
     assert verification.claims.org_id == "org1"
@@ -364,40 +364,40 @@ def test_state_round_trips() -> None:
 
 def test_states_get_random_nonces() -> None:
     """Two states for one org at one moment differ."""
-    assert issue_oauth_state(STATE_KEY, "org1", NOW_UNIX) != issue_oauth_state(STATE_KEY, "org1", NOW_UNIX)
+    assert issue_install_state(STATE_KEY, "org1", NOW_UNIX) != issue_install_state(STATE_KEY, "org1", NOW_UNIX)
 
 
 def test_state_signed_with_another_secret_is_rejected() -> None:
     """A state not signed by our secret fails."""
-    state = issue_oauth_state("other-secret", "org1", NOW_UNIX)
-    assert verify_oauth_state(state, STATE_KEY, NOW_UNIX).result == "signature_mismatch"
+    state = issue_install_state("other-secret", "org1", NOW_UNIX)
+    assert verify_install_state(state, STATE_KEY, NOW_UNIX).result == "signature_mismatch"
 
 
 def test_tampered_state_is_rejected() -> None:
     """Swapping the payload of a valid state breaks its signature."""
-    original = issue_oauth_state(STATE_KEY, "org1", NOW_UNIX, nonce="n1")
-    forged_payload = issue_oauth_state("x", "org2", NOW_UNIX, nonce="n1").split(".")[0]
+    original = issue_install_state(STATE_KEY, "org1", NOW_UNIX, nonce="n1")
+    forged_payload = issue_install_state("x", "org2", NOW_UNIX, nonce="n1").split(".")[0]
     forged = f"{forged_payload}.{original.split('.')[1]}"
-    assert verify_oauth_state(forged, STATE_KEY, NOW_UNIX).result == "signature_mismatch"
+    assert verify_install_state(forged, STATE_KEY, NOW_UNIX).result == "signature_mismatch"
 
 
 def test_expired_state_is_rejected() -> None:
     """A state older than the max age fails."""
-    state = issue_oauth_state(STATE_KEY, "org1", NOW_UNIX)
-    assert verify_oauth_state(state, STATE_KEY, NOW_UNIX + 601).result == "expired"
-    assert verify_oauth_state(state, STATE_KEY, NOW_UNIX + 30, max_age=10).result == "expired"
+    state = issue_install_state(STATE_KEY, "org1", NOW_UNIX)
+    assert verify_install_state(state, STATE_KEY, NOW_UNIX + 601).result == "expired"
+    assert verify_install_state(state, STATE_KEY, NOW_UNIX + 30, max_age=10).result == "expired"
 
 
 def test_state_from_the_future_is_rejected() -> None:
     """A state issued well after now fails."""
-    state = issue_oauth_state(STATE_KEY, "org1", NOW_UNIX + 3600)
-    assert verify_oauth_state(state, STATE_KEY, NOW_UNIX).result == "expired"
+    state = issue_install_state(STATE_KEY, "org1", NOW_UNIX + 3600)
+    assert verify_install_state(state, STATE_KEY, NOW_UNIX).result == "expired"
 
 
 @pytest.mark.parametrize("state", ["", "nodot", ".sig", "payload."])
 def test_malformed_state_is_rejected(state: str) -> None:
     """A state without both parts is malformed."""
-    assert verify_oauth_state(state, STATE_KEY, NOW_UNIX).result == "malformed"
+    assert verify_install_state(state, STATE_KEY, NOW_UNIX).result == "malformed"
 
 
 def test_signed_garbage_payload_is_malformed() -> None:
@@ -405,7 +405,7 @@ def test_signed_garbage_payload_is_malformed() -> None:
     for encoded in ("bm90IGpzb24", "e30", "!!!", "a"):
         digest = hmac.new(STATE_KEY.encode(), encoded.encode(), hashlib.sha256).digest()
         signature = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
-        assert verify_oauth_state(f"{encoded}.{signature}", STATE_KEY, NOW_UNIX).result == "malformed"
+        assert verify_install_state(f"{encoded}.{signature}", STATE_KEY, NOW_UNIX).result == "malformed"
 
 
 def test_token_exchange_request_is_form_encoded() -> None:

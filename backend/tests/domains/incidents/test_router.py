@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from functools import partialmethod
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pytest
@@ -247,6 +248,7 @@ def test_update_lifecycle_through_the_api(client: TestClient, clock: Clock) -> N
         "identified",
         "investigating",
     ]
+    assert (updates["total"], updates["total_is_lower_bound"], updates["next_cursor"]) == (4, False, None)
 
 
 @pytest.mark.usefixtures("clock")
@@ -321,8 +323,34 @@ def test_incidents_page_with_an_org_scoped_cursor(client: TestClient) -> None:
     stolen = client.get("/v1/incidents", params={"cursor": first["next_cursor"]}, headers=B)
 
     assert len(first["items"]) + len(second["items"]) == 3
+    assert (first["total"], first["total_is_lower_bound"]) == (3, False)
     assert second["next_cursor"] is None
+    assert (second["total"], second["total_is_lower_bound"]) == (None, False)
     assert stolen.status_code == 400
+
+
+@pytest.mark.usefixtures("clock")
+def test_a_count_past_the_page_budget_is_a_lower_bound(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A list longer than the count's page budget answers its partial count as a lower bound."""
+    monkeypatch.setattr(IncidentRepository, "count_pages", partialmethod(IncidentRepository.count_pages, page_size=1))
+    for index in range(5):
+        _declare(client, title=f"Incident {index}")
+
+    body = client.get("/v1/incidents", params={"limit": 2}, headers=A).json()
+
+    assert (body["total"], body["total_is_lower_bound"]) == (3, True)
+    assert body["next_cursor"] is not None
+
+
+@pytest.mark.usefixtures("clock")
+def test_include_total_false_skips_the_count(client: TestClient) -> None:
+    """A caller that declines the total gets none, even on the first page."""
+    _declare(client)
+
+    body = client.get("/v1/incidents", params={"include_total": "false"}, headers=A).json()
+
+    assert len(body["items"]) == 1
+    assert (body["total"], body["total_is_lower_bound"]) == (None, False)
 
 
 def test_a_monitor_incident_takes_human_updates(

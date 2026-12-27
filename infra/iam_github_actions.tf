@@ -1,5 +1,5 @@
 locals {
-  github_actions_e2e_statements = [
+  github_actions_e2e_statements = concat([
     {
       sid       = "E2EReadGatewayRoutes"
       actions   = ["apigateway:GET"]
@@ -10,7 +10,7 @@ locals {
       actions   = ["logs:FilterLogEvents"]
       resources = [module.api.access_log_group_arn, "${module.api.access_log_group_arn}:*"]
     },
-  ]
+  ], local.e2e_isolation_statements)
 }
 
 locals {
@@ -82,7 +82,7 @@ locals {
 
 module "github_actions_role" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/github-actions-role"
-  version = "2.83.0"
+  version = "2.89.0"
 
   role_name = "${local.prefix}-github-actions-deploy"
 
@@ -106,7 +106,7 @@ module "github_actions_role" {
 
 module "github_actions_ci_role" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/github-actions-role"
-  version = "2.83.0"
+  version = "2.89.0"
 
   role_name        = "${local.prefix}-github-actions-ci"
   role_description = "Read-only CodeArtifact access for pull request CI in WebbPulse/Watchlamp. Deploy permissions live on the separate github-actions-deploy role."

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEV_API_BASE_URL, readApiBaseUrl } from './config';
+import { ConfigError } from '@webbpulse/config';
+import { DEV_API_BASE_URL, readApiBaseUrl, readDataSource } from './config';
 
 describe('readApiBaseUrl', () => {
   it('returns the configured URL without a trailing slash', () => {
@@ -24,13 +25,17 @@ describe('readApiBaseUrl', () => {
   it('refuses a production build with no URL', () => {
     expect(() =>
       readApiBaseUrl({ DEV: false, VITE_API_BASE_URL: ' ' })
-    ).toThrow('VITE_API_BASE_URL is not set');
+    ).toThrow('VITE_API_BASE_URL is required but was not set');
   });
 
   it('refuses a relative URL', () => {
     expect(() =>
       readApiBaseUrl({ DEV: false, VITE_API_BASE_URL: '/api' })
-    ).toThrow('not an absolute URL');
+    ).toThrow('VITE_API_BASE_URL must be an absolute URL');
+  });
+
+  it('reports a misconfiguration as a ConfigError', () => {
+    expect(() => readApiBaseUrl({ DEV: false })).toThrow(ConfigError);
   });
 
   it('refuses a non-http scheme', () => {
@@ -39,6 +44,28 @@ describe('readApiBaseUrl', () => {
         DEV: false,
         VITE_API_BASE_URL: 'ftp://api.example.test',
       })
-    ).toThrow('must be http or https');
+    ).toThrow('must use http or https');
+  });
+});
+
+describe('readDataSource', () => {
+  it('reads the API when nothing is set', () => {
+    expect(readDataSource({ DEV: false })).toBe('live');
+    expect(readDataSource({ DEV: false, VITE_DATA_SOURCE: ' ' })).toBe('live');
+    expect(readDataSource({ DEV: false, VITE_DATA_SOURCE: 'live' })).toBe(
+      'live'
+    );
+  });
+
+  it('turns on fixtures only when asked by name', () => {
+    expect(readDataSource({ DEV: true, VITE_DATA_SOURCE: 'fixture' })).toBe(
+      'fixture'
+    );
+  });
+
+  it('refuses any other value', () => {
+    expect(() =>
+      readDataSource({ DEV: false, VITE_DATA_SOURCE: 'fixtures' })
+    ).toThrow(ConfigError);
   });
 });

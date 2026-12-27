@@ -7,27 +7,27 @@ signs in, mints a token or writes is skipped in every environment.
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from webbpulse.e2e import LOCAL_ENVIRONMENT, ExpectVisible, Goto, Journey, RouteSpec
+from webbpulse.e2e import LOCAL_ENVIRONMENT, ExpectVisible, Goto, Journey, RouteSpec, build_openapi_document
+
+from e2e.page_load import page_load_filter
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from webbpulse.e2e import E2EEnvironment
 
-pytest_plugins = ["webbpulse.e2e"]
+pytest_plugins = ["webbpulse.e2e", "webbpulse.e2e.page_budget"]
 
-DOCUMENT_ENVIRONMENT: Final = {
-    "TESTING": "1",
+DOCUMENT_SETTINGS: Final = {
     "AWS_DEFAULT_REGION": "us-west-2",
     "DYNAMODB_TABLE_PREFIX": "watchlamp-e2e-document",
     "ENVIRONMENT": "test",
     "LOG_LEVEL": "WARNING",
 }
-"""Settings that let the app factory build without AWS."""
+"""Watchlamp's own settings that let the app factory build without AWS."""
 
 NO_SIGN_IN_REASON: Final = "Watchlamp has no sign-in yet, so there is no user to sign in as and nothing to write."
 
@@ -49,12 +49,14 @@ def e2e_openapi_document() -> dict[str, object]:
     Returns:
         The document, without FastAPI's own documentation paths.
     """
-    for name, value in DOCUMENT_ENVIRONMENT.items():
-        os.environ.setdefault(name, value)
-
+    from app.settings import reset_settings_cache  # noqa: PLC0415
     from app.wiring import build_app  # noqa: PLC0415
 
-    document = build_app().openapi()
+    reset_settings_cache()
+    try:
+        document = build_openapi_document(build_app, **DOCUMENT_SETTINGS)
+    finally:
+        reset_settings_cache()
     paths = {path: item for path, item in document.get("paths", {}).items() if path not in SCHEMA_ONLY_PATHS}
     return {"openapi": "3.1.0", "info": dict(document.get("info", {})), "paths": paths}
 
@@ -77,6 +79,19 @@ def cors_request_headers() -> tuple[str, ...]:
         The lower-case header names.
     """
     return ("authorization", "content-type", "x-request-id", "x-retry-attempt")
+
+
+@pytest.fixture(scope="session")
+def page_budget_request_filter(e2e_env: E2EEnvironment) -> Callable[[str, str], bool]:
+    """Count the web origin's own requests as well as the API's, since the dashboard calls no API yet.
+
+    Args:
+        e2e_env: The run's environment.
+
+    Returns:
+        The request filter the page-budget harness records with.
+    """
+    return page_load_filter(e2e_env.api_base_url, e2e_env.web_base_url)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

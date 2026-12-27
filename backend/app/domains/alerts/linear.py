@@ -999,7 +999,7 @@ def _sign_state(secret: str, encoded_payload: str) -> str:
     return _b64url_encode(hmac.new(secret.encode(), encoded_payload.encode(), hashlib.sha256).digest())
 
 
-def issue_oauth_state(secret: str, org_id: str, now: int, nonce: str | None = None) -> str:
+def issue_install_state(secret: str, org_id: str, now: int, nonce: str | None = None) -> str:
     """Issue an HMAC-signed OAuth `state` binding the install to an org.
 
     Args:
@@ -1016,7 +1016,7 @@ def issue_oauth_state(secret: str, org_id: str, now: int, nonce: str | None = No
     return f"{encoded}.{_sign_state(secret, encoded)}"
 
 
-def verify_oauth_state(
+def verify_install_state(
     state: str,
     secret: str,
     now: int,
@@ -1061,7 +1061,7 @@ def build_authorize_url(
     Args:
         client_id: The Linear OAuth app's client id.
         redirect_uri: The registered callback URL.
-        state: A signed state from `issue_oauth_state`.
+        state: A signed state from `issue_install_state`.
         scopes: The scopes to request.
 
     Returns:

@@ -93,6 +93,66 @@ export class InvalidStatusDocumentError extends Error {
   }
 }
 
+/** HTTP statuses that mean no status page is published at this address. */
+const NOT_FOUND_STATUSES: ReadonlySet<number> = new Set([403, 404]);
+
+/** Raised when `status.json` is absent, so this address has no status page. */
+export class StatusPageNotFoundError extends Error {
+  /** The HTTP status the request answered. */
+  readonly status: number;
+
+  /**
+   * @param status - The HTTP status the request answered.
+   */
+  constructor(status: number) {
+    super(`status.json returned ${status}.`);
+    this.name = 'StatusPageNotFoundError';
+    this.status = status;
+  }
+}
+
+/** How often the renderer guarantees a fresh document: the nightly re-render. */
+export const RENDER_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/** Grace past a missed nightly render before a document is called stale. */
+export const STALE_GRACE_MS = 2 * 60 * 60 * 1000;
+
+/** Age of `generated_at` past which the page warns that its status is stale. */
+export const STALE_AFTER_MS = RENDER_INTERVAL_MS + STALE_GRACE_MS;
+
+/**
+ * Measures how long ago a document was rendered.
+ *
+ * @param document - The status document.
+ * @param now - The current time, in epoch milliseconds.
+ * @returns The age in milliseconds, never negative, or null when `generated_at` is not a time.
+ */
+export function documentAge(
+  document: Pick<StatusDocument, 'generated_at'>,
+  now: number
+): number | null {
+  const generated = Date.parse(document.generated_at);
+  if (Number.isNaN(generated)) {
+    return null;
+  }
+  return Math.max(0, now - generated);
+}
+
+/**
+ * Whether a document is older than the renderer's guaranteed cadence allows.
+ *
+ * @param document - The status document.
+ * @param now - The current time, in epoch milliseconds.
+ * @returns True when `generated_at` is more than {@link STALE_AFTER_MS} old or unreadable.
+ */
+export function isStale(
+  document: Pick<StatusDocument, 'generated_at'>,
+  now: number
+): boolean {
+  const age = documentAge(document, now);
+  return age === null || age > STALE_AFTER_MS;
+}
+
 type Fields = ReadonlyMap<string, unknown>;
 
 const COMPONENT_STATUSES: readonly ComponentStatus[] = [
@@ -368,14 +428,23 @@ export function parseStatusDocument(value: unknown): StatusDocument {
 /**
  * Fetches and validates the page's `status.json`, relative to the page's own origin.
  *
+ * @param signal - Aborts the request when the caller no longer needs it.
  * @param fetcher - The fetch implementation.
  * @returns The document.
+ * @throws {StatusPageNotFoundError} When the page has no `status.json`.
  * @throws {Error} When the request fails or the document is invalid.
  */
 export async function fetchStatusDocument(
+  signal?: AbortSignal,
   fetcher: typeof fetch = fetch
 ): Promise<StatusDocument> {
-  const response = await fetcher('status.json', { cache: 'no-cache' });
+  const response = await fetcher('status.json', {
+    cache: 'no-cache',
+    ...(signal === undefined ? {} : { signal }),
+  });
+  if (NOT_FOUND_STATUSES.has(response.status)) {
+    throw new StatusPageNotFoundError(response.status);
+  }
   if (!response.ok) {
     throw new Error(`status.json returned ${response.status}.`);
   }

@@ -6,7 +6,7 @@ locals {
 
 module "api" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/http-api"
-  version = "2.83.0"
+  version = "2.89.0"
 
   name = "${local.prefix}-api"
 
@@ -17,7 +17,7 @@ module "api" {
   default_integration = null
 
   routes = {
-    "GET /health" = { integration = "api" }
+    "GET /health" = { integration = "api", authorization_type = "NONE" }
     "GET /"       = { integration = "api" }
 
     "ANY /api/auth/{proxy+}" = { integration = "api" }
@@ -68,6 +68,8 @@ module "api" {
     issuer   = var.identity_issuer
     audience = local.identity_audience
   }
+
+  identity_jwt_depends_on = [module.api_lambda.alias_arn, module.api_lambda.version]
 
   throttling_burst_limit = 200
   throttling_rate_limit  = 100

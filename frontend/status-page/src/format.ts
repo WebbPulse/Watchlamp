@@ -72,3 +72,57 @@ export function formatTime(iso: string): string {
   }).format(at);
   return `${formatted} UTC`;
 }
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * Formats a count with its unit, singular for one.
+ *
+ * @param count - The whole count.
+ * @param unit - The singular unit.
+ * @returns The count and unit, such as `3 hours`.
+ */
+function plural(count: number, unit: string): string {
+  return `${count} ${unit}${count === 1 ? '' : 's'}`;
+}
+
+/**
+ * Describes an age in words, rounded down to its largest whole unit.
+ *
+ * @param ageMs - The age in milliseconds.
+ * @returns Text such as `just now`, `4 minutes ago`, `2 hours ago` or `3 days ago`.
+ */
+export function formatAge(ageMs: number): string {
+  if (ageMs < MINUTE_MS) {
+    return 'just now';
+  }
+  if (ageMs < HOUR_MS) {
+    return `${plural(Math.floor(ageMs / MINUTE_MS), 'minute')} ago`;
+  }
+  if (ageMs < 2 * DAY_MS) {
+    return `${plural(Math.floor(ageMs / HOUR_MS), 'hour')} ago`;
+  }
+  return `${plural(Math.floor(ageMs / DAY_MS), 'day')} ago`;
+}
+
+/**
+ * Formats an ISO date for a day's detail, in UTC so every viewer reads the same day.
+ *
+ * @param day - The ISO date, such as `2026-12-09`.
+ * @returns The date with its weekday, or the input when it is not a date.
+ */
+export function formatDay(day: string): string {
+  const at = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(at.getTime())) {
+    return day;
+  }
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(at);
+}
