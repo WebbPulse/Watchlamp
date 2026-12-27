@@ -60,6 +60,11 @@ module "api" {
     "GET /v1/email-confirmations"  = { integration = "api" }
     "POST /v1/email-confirmations" = { integration = "api" }
 
+    "GET /v1/email-unsubscribes"            = { integration = "api" }
+    "POST /v1/email-unsubscribes"           = { integration = "api" }
+    "GET /v1/email-unsubscribes/one-click"  = { integration = "api" }
+    "POST /v1/email-unsubscribes/one-click" = { integration = "api" }
+
     "POST /v1/integrations/linear/install"              = local.tenant_route
     "POST /v1/integrations/linear/complete"             = local.tenant_route
     "GET /v1/integrations/linear/sinks/{sink_id}/teams" = local.tenant_route

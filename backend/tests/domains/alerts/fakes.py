@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING, Final
 
 import httpx
 
+from app.domains.alerts.email import EmailFooter
 from app.domains.alerts.records import AlertSink, StoredSink
+from app.domains.alerts.unsubscribe_links import UnsubscribeLinks
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Iterable
@@ -23,6 +25,15 @@ PUBLIC_IP: Final = "93.184.216.34"
 PRIVATE_IP: Final = "10.0.0.7"
 WEBHOOK_HOST: Final = "hooks.example.com"
 WEBHOOK_URL: Final = f"https://{WEBHOOK_HOST}/watchlamp?token=t0ps3cret"
+UNSUBSCRIBE_KEY: Final = b"unsubscribe-test-key"
+LINKS: Final = UnsubscribeLinks(
+    api_url="https://api.watchlamp.dev", site_url="https://watchlamp.dev", key=lambda: UNSUBSCRIBE_KEY
+)
+FOOTER: Final = EmailFooter(
+    unsubscribe_url="https://api.watchlamp.dev/v1/email-unsubscribes#tok",
+    privacy_url="https://watchlamp.dev/privacy",
+    terms_url="https://watchlamp.dev/terms",
+)
 WEBHOOK_SECRET: Final = "whsec-0123456789abcdef"  # noqa: S105
 
 
@@ -298,3 +309,62 @@ class FakeSendCap:
         self.remaining -= count
         self.taken.append((org_id, count))
         return True
+
+
+@dataclass
+class FakeLedger:
+    """An in-memory record of who unsubscribed and who each change reached.
+
+    Attributes:
+        left: The addresses that unsubscribed.
+        mailed: The addresses reached, by change.
+        error: Raised when a recipient is recorded, when set.
+    """
+
+    left: frozenset[str] = frozenset()
+    mailed: dict[str, set[str]] = field(default_factory=dict)
+    error: Exception | None = None
+
+    def unsubscribed(self, org_id: str, sink_id: str) -> frozenset[str]:
+        """Answer with the configured addresses.
+
+        Args:
+            org_id: The org.
+            sink_id: The sink.
+
+        Returns:
+            The addresses.
+        """
+        _ = (org_id, sink_id)
+        return self.left
+
+    def reached(self, org_id: str, sink_id: str, change: str) -> frozenset[str]:
+        """Answer with the recipients recorded for a change.
+
+        Args:
+            org_id: The org.
+            sink_id: The sink.
+            change: The change.
+
+        Returns:
+            The addresses.
+        """
+        _ = (org_id, sink_id)
+        return frozenset(self.mailed.get(change, set()))
+
+    def mark_reached(self, org_id: str, sink_id: str, change: str, address: str) -> None:
+        """Record a recipient.
+
+        Args:
+            org_id: The org.
+            sink_id: The sink.
+            change: The change.
+            address: The recipient.
+
+        Raises:
+            Exception: The configured error.
+        """
+        _ = (org_id, sink_id)
+        if self.error is not None:
+            raise self.error
+        self.mailed.setdefault(change, set()).add(address)
