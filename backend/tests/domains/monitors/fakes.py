@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from app.domains.checks.models import CheckConfig
 from app.domains.monitors.models import Monitor
 from app.domains.monitors.secrets import seal_headers
+from app.domains.monitors.shards import ScheduleRepair
 
 if TYPE_CHECKING:
     from webbpulse.identity.crypto import SecretEnvelope
@@ -92,6 +93,18 @@ class RecordingScheduler:
         self.ensured.append(shard_id)
         self.live.add(shard_id)
         return f"arn:aws:scheduler:us-west-2:123456789012:schedule/checks/{shard_id}"
+
+    def repair(self, shard_id: str) -> ScheduleRepair:
+        """Restore the shard's schedule if it is missing.
+
+        Args:
+            shard_id: The shard.
+
+        Returns:
+            The schedule and whether it was missing.
+        """
+        missing = shard_id not in self.live
+        return ScheduleRepair(schedule_arn=self.ensure(shard_id), changed=missing)
 
     def delete(self, shard_id: str) -> None:
         """Forget the shard's schedule.

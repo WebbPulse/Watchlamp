@@ -11,6 +11,9 @@ worker with `{"shard_id": ...}`. The schedule is created with the first member a
 with the last, so with no monitors there are no schedules. Creating and deleting are
 idempotent and re-checked against the stored count after each change, so a join racing the
 last leave still leaves a shard with members scheduled.
+
+`repair_member` and `repair_schedule` compare what is stored with what exists and put a
+difference right. The canary runs them on every deploy.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from typing import TYPE_CHECKING, Final, Protocol, cast, get_args
 import boto3
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
+from botocore.validate import validate_parameters
 from webbpulse.dynamodb import ConditionFailed, Repository, TransactionCanceled
 
 from app.db import TABLE
@@ -33,6 +37,7 @@ from app.domains.monitors.repository import monitor_key
 if TYPE_CHECKING:
     from boto3.dynamodb.conditions import ConditionBase
     from mypy_boto3_scheduler import EventBridgeSchedulerClient
+    from mypy_boto3_scheduler.type_defs import CreateScheduleInputTypeDef, GetScheduleOutputTypeDef
 
     from app.domains.monitors.models import Monitor
     from app.settings import Settings
@@ -226,6 +231,19 @@ class ShardRepository(Repository):
             for item in self.iter_all(self.query_pages(condition, consistent=True), reason="completeness-check")
         ]
 
+    def holds(self, shard_id: str, monitor_id: str) -> bool:
+        """Report whether a shard lists a monitor as a member.
+
+        Args:
+            shard_id: The shard.
+            monitor_id: The monitor.
+
+        Returns:
+            True when it does.
+        """
+        key = {"PK": shard_pk(shard_id), "SK": f"{MEMBER_PREFIX}{monitor_id}"}
+        return self.get(key, consistent=True) is not None
+
     def add(self, shard_id: str, monitor: Monitor) -> bool:
         """Join a monitor to a shard in one transaction, if the shard has room.
 
@@ -360,6 +378,19 @@ class ShardRepository(Repository):
         return True
 
 
+@dataclass(frozen=True, slots=True)
+class ScheduleRepair:
+    """What checking a shard's schedule found.
+
+    Attributes:
+        schedule_arn: The schedule now in place.
+        changed: True when it was missing or wrong and was created again.
+    """
+
+    schedule_arn: str
+    changed: bool
+
+
 class ShardScheduler(Protocol):
     """Creates and deletes shard schedules."""
 
@@ -374,6 +405,17 @@ class ShardScheduler(Protocol):
         """
         ...
 
+    def repair(self, shard_id: str) -> ScheduleRepair:
+        """Replace a shard's schedule if it is missing or not what `ensure` creates.
+
+        Args:
+            shard_id: The shard.
+
+        Returns:
+            The schedule in place and whether it changed.
+        """
+        ...
+
     def delete(self, shard_id: str) -> None:
         """Delete a shard's schedule if it exists.
 
@@ -381,6 +423,26 @@ class ShardScheduler(Protocol):
             shard_id: The shard.
         """
         ...
+
+
+def _same_schedule(current: GetScheduleOutputTypeDef, wanted: CreateScheduleInputTypeDef) -> bool:
+    """Report whether a schedule runs exactly as it would if created now.
+
+    Args:
+        current: The schedule as it exists.
+        wanted: The request that would create it.
+
+    Returns:
+        True when its rate, state, window and target all match and it never expires.
+    """
+    return (
+        current["ScheduleExpression"] == wanted["ScheduleExpression"]
+        and current["State"] == wanted.get("State")
+        and current["FlexibleTimeWindow"]["Mode"] == wanted["FlexibleTimeWindow"]["Mode"]
+        and current.get("StartDate") is None
+        and current.get("EndDate") is None
+        and all(current["Target"].get(name) == value for name, value in wanted["Target"].items())
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -413,26 +475,84 @@ class EventBridgeShardScheduler:
         Raises:
             ClientError: When Scheduler refuses for any reason but the schedule existing.
         """
-        name = schedule_name(shard_id)
+        request = self._request(shard_id)
         try:
-            response = self.client.create_schedule(
-                Name=name,
-                GroupName=self.group,
-                ScheduleExpression=SCHEDULE_RATES[shard_interval(shard_id)],
-                FlexibleTimeWindow={"Mode": "OFF"},
-                State="ENABLED",
-                Target={
-                    "Arn": self.target_arn,
-                    "RoleArn": self.role_arn,
-                    "Input": json.dumps({"shard_id": shard_id}),
-                    "RetryPolicy": {"MaximumRetryAttempts": 0, "MaximumEventAgeInSeconds": 60},
-                },
-            )
+            response = self.client.create_schedule(**request)
         except ClientError as error:
             if error.response.get("Error", {}).get("Code") != "ConflictException":
                 raise
-            return self.client.get_schedule(Name=name, GroupName=self.group)["Arn"]
+            return self.client.get_schedule(Name=request["Name"], GroupName=self.group)["Arn"]
         return response["ScheduleArn"]
+
+    def repair(self, shard_id: str) -> ScheduleRepair:
+        """Replace a shard's schedule if it is missing or not what `ensure` creates.
+
+        The worker's role may not update a schedule, so a wrong one is deleted and created
+        again. The replacement is built and validated before the delete. A create that still
+        fails raises and leaves the shard unscheduled until the next repair creates it.
+
+        Args:
+            shard_id: The shard.
+
+        Returns:
+            The schedule in place and whether it changed.
+
+        Raises:
+            ParamValidationError: When the replacement is malformed; nothing was deleted.
+            ClientError: When Scheduler refuses the read, the delete or the create.
+        """
+        request = self._request(shard_id)
+        shape = self.client.meta.service_model.operation_model("CreateSchedule").input_shape
+        if shape is not None:
+            validate_parameters(request, shape)
+        current = self._current(shard_id)
+        if current is not None:
+            if _same_schedule(current, request):
+                return ScheduleRepair(schedule_arn=current["Arn"], changed=False)
+            self.delete(shard_id)
+        return ScheduleRepair(schedule_arn=self.client.create_schedule(**request)["ScheduleArn"], changed=True)
+
+    def _request(self, shard_id: str) -> CreateScheduleInputTypeDef:
+        """Build the request that creates a shard's schedule.
+
+        Args:
+            shard_id: The shard.
+
+        Returns:
+            The request.
+        """
+        return {
+            "Name": schedule_name(shard_id),
+            "GroupName": self.group,
+            "ScheduleExpression": SCHEDULE_RATES[shard_interval(shard_id)],
+            "FlexibleTimeWindow": {"Mode": "OFF"},
+            "State": "ENABLED",
+            "Target": {
+                "Arn": self.target_arn,
+                "RoleArn": self.role_arn,
+                "Input": json.dumps({"shard_id": shard_id}),
+                "RetryPolicy": {"MaximumRetryAttempts": 0, "MaximumEventAgeInSeconds": 60},
+            },
+        }
+
+    def _current(self, shard_id: str) -> GetScheduleOutputTypeDef | None:
+        """Read a shard's schedule.
+
+        Args:
+            shard_id: The shard.
+
+        Returns:
+            The schedule, or None when it does not exist.
+
+        Raises:
+            ClientError: When Scheduler refuses for any reason but the schedule being gone.
+        """
+        try:
+            return self.client.get_schedule(Name=schedule_name(shard_id), GroupName=self.group)
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+                raise
+            return None
 
     def delete(self, shard_id: str) -> None:
         """Delete a shard's schedule if it exists.
@@ -509,6 +629,60 @@ class ScheduledShardMembership:
         self.repository.clear_monitor_shard(org_id, monitor_id, shard_id)
         if removed:
             self._unschedule_if_empty(shard_id)
+
+    def repair_member(self, monitor: Monitor) -> bool:
+        """Put an active monitor in exactly one shard of its interval, if it is not already.
+
+        Args:
+            monitor: The active monitor as stored now.
+
+        Returns:
+            True when its membership had to change.
+        """
+        listed = self._shards_listing(monitor)
+        if monitor.shard_id is not None and listed == [monitor.shard_id]:
+            return False
+        for shard_id in {*listed, monitor.shard_id} - {None}:
+            self.evict(shard_id, monitor.org_id, monitor.monitor_id)
+        self.join(monitor)
+        return True
+
+    def repair_schedule(self, shard_id: str) -> bool:
+        """Make sure a non-empty shard's schedule really exists and is right.
+
+        Args:
+            shard_id: The shard.
+
+        Returns:
+            True when the schedule had to be created again.
+
+        Raises:
+            RuntimeError: When the shard emptied meanwhile.
+        """
+        repair = self.scheduler.repair(shard_id)
+        if not self.repository.record_schedule(shard_id, repair.schedule_arn):
+            self._unschedule_if_empty(shard_id)
+            msg = f"shard {shard_id} emptied while its schedule was repaired"
+            raise RuntimeError(msg)
+        return repair.changed
+
+    def _shards_listing(self, monitor: Monitor) -> list[str]:
+        """Find every shard of a monitor's interval that lists it.
+
+        Args:
+            monitor: The monitor.
+
+        Returns:
+            The shards, in order.
+        """
+        listed: list[str] = []
+        for index in range(MAX_SHARDS_PER_INTERVAL):
+            shard_id = make_shard_id(monitor.interval_s, index)
+            if self.repository.meta(shard_id) is None:
+                break
+            if self.repository.holds(shard_id, monitor.monitor_id):
+                listed.append(shard_id)
+        return listed
 
     def _schedule(self, shard_id: str) -> None:
         """Make sure a shard that has members has its schedule.

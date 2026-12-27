@@ -11,6 +11,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from webbpulse.identity.claims import AuthorizerClaims
 from webbpulse.identity.scopes import claims_or_api_key, claims_tenant
 
+from app.system_org import SYSTEM_ORG_ID
+
 NO_ORGANIZATION: Final = "NO_ORGANIZATION"
 
 IDENTITY_BEARER_SCHEME: Final = "IdentityBearer"
@@ -46,10 +48,10 @@ async def current_org(
         The org id.
 
     Raises:
-        HTTPException: 403 when the credential is bound to no org.
+        HTTPException: 403 when the credential is bound to no org, or to the reserved system org.
     """
     org_id = claims_tenant(claims)
-    if not org_id:
+    if not org_id or org_id == SYSTEM_ORG_ID:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"message": "This credential is not bound to an organization.", "error_code": NO_ORGANIZATION},

@@ -160,6 +160,7 @@ module "check_worker" {
     SERVICE_NAME          = "watchlamp-check-worker"
     DYNAMODB_TABLE_PREFIX = local.prefix
     EVENT_BUS_NAME        = aws_cloudwatch_event_bus.main.name
+    API_URL               = local.api_public_url
 
     ENVELOPE_MASTER_SECRET_ID = module.secrets.arns["envelope-master"]
     ALERT_QUEUE_URLS          = jsonencode(local.alert_queue_urls)
