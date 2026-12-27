@@ -20,7 +20,7 @@ locals {
 
 module "alert_email" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/ses-identity"
-  version = "2.89.0"
+  version = "2.106.0"
 
   configuration_set_name = "${local.prefix}-identity-default"
 
