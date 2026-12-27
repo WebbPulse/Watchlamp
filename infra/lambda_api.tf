@@ -117,3 +117,9 @@ resource "aws_iam_role_policy" "github_actions_api_lambda_deploy" {
   role   = module.github_actions_role.role_name
   policy = module.api_lambda.deploy_policy_json
 }
+
+resource "aws_servicequotas_service_quota" "lambda_concurrent_executions" {
+  service_code = "lambda"
+  quota_code   = "L-B99A9384"
+  value        = 1000
+}
