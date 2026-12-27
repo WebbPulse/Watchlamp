@@ -13,7 +13,6 @@ export const THEME_OPTIONS = {
   storageKey: 'watchlamp.dashboard.theme',
   defaultPreference: 'system',
   modes: ['system', 'light', 'dark'],
-  themeColor: { light: '#14203a', dark: '#0a0f1c' },
 } as const satisfies ThemeStoreOptions;
 
 /** The dashboard's one theme store, shared by every control that shows it. */

@@ -137,7 +137,7 @@ code,
   right: 0.75rem;
   bottom: -0.6rem;
   height: 2px;
-  border-radius: 2px;
+  border-radius: var(--wl-radius-hairline);
   background: var(--wl-signal);
 }
 
@@ -169,7 +169,7 @@ code,
   align-items: center;
   gap: 0.375rem;
   padding: 0.125rem 0.625rem;
-  border-radius: 999px;
+  border-radius: var(--wl-radius-pill);
   border: 1px dashed var(--wl-signal);
   color: var(--wl-signal);
   font-size: 0.75rem;
@@ -215,7 +215,7 @@ code,
   display: block;
   width: 14px;
   height: 2px;
-  border-radius: 1px;
+  border-radius: var(--wl-radius-hairline);
   background: currentColor;
 }
 
@@ -335,7 +335,7 @@ code,
 .wp-skeleton {
   display: block;
   height: 0.7rem;
-  border-radius: 999px;
+  border-radius: var(--wl-radius-pill);
   background: linear-gradient(
     90deg,
     var(--wl-surface-sunken) 0%,
