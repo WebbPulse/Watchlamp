@@ -1,0 +1,17 @@
+{
+  "PK": {"S": "ORG#${org_id}"},
+  "SK": {"S": "MON#${monitor_id}"},
+  "monitor_id": {"S": "${monitor_id}"},
+  "org_id": {"S": "${org_id}"},
+  "name": {"S": "${name}"},
+  "type": {"S": "http"},
+  "interval_s": {"N": "300"},
+  "threshold": {"N": "2"},
+  "state": {"S": "paused"},
+  "consecutive_failures": {"N": "0"},
+  "paused": {"BOOL": true},
+  "version": {"N": "1"},
+  "created_at": {"S": "${created_at}"},
+  "updated_at": {"S": "${created_at}"},
+  "check_json": {"S": ${check_json}}
+}

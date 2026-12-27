@@ -5,8 +5,10 @@ tenant path parameter and the kit's default `org_params` match nothing. Each pro
 owner's resource ids as the intruder instead. Two dedicated test accounts, each bound to an
 org of its own, sign in through the stage's identity issuer. Their credentials are SecureString
 JSON `{"email": ..., "password": ...}` at `<E2E_ISOLATION_SSM_PREFIX>/tenant-a` and `/tenant-b`.
-Each account holds at least one monitor, created once when it was provisioned; the suite only
-reads, so it grows nothing on the stage.
+Each account holds a paused monitor. On staging, `infra/e2e_isolation.tf` writes the accounts,
+their orgs and their monitors and generates the passwords straight into write-only SSM
+parameters, and `e2e.seed_isolation` sets each password credential from SSM before the
+suite. The suite itself only reads, so it grows nothing on the stage.
 """
 
 from __future__ import annotations
@@ -36,10 +38,10 @@ TENANT_PARAMETERS: Final = ("tenant-a", "tenant-b")
 """The parameter names under the prefix, one per test account."""
 
 NOT_PROVISIONED_REASON: Final = (
-    f"{PREFIX_VARIABLE} is unset, so this stage has no isolation test accounts. Provision two "
-    "accounts bound to distinct orgs, store each as SecureString JSON "
-    '{"email": ..., "password": ...} at <prefix>/tenant-a and <prefix>/tenant-b, create one '
-    f"monitor per account, and set {PREFIX_VARIABLE} (UPTM-90)."
+    f"{PREFIX_VARIABLE} is unset, so this stage has no isolation test accounts. Staging gets "
+    "them from infra/e2e_isolation.tf: two accounts bound to distinct orgs, one monitor each, "
+    'and SecureString JSON {"email": ..., "password": ...} at <prefix>/tenant-a and '
+    f"<prefix>/tenant-b, with {PREFIX_VARIABLE} set by e2e.yml (UPTM-91)."
 )
 """Why the suite skips when no test accounts are provisioned."""
 
@@ -95,12 +97,14 @@ class TenantCredential(BaseModel):
     Attributes:
         email: The account's email.
         password: The account's password, never printed.
+        user_id: The account's user id, which keys its credential row for the seeder.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     email: str
     password: SecretStr
+    user_id: str | None = None
 
 
 class SsmReader(Protocol):

@@ -1,5 +1,5 @@
 locals {
-  github_actions_e2e_statements = [
+  github_actions_e2e_statements = concat([
     {
       sid       = "E2EReadGatewayRoutes"
       actions   = ["apigateway:GET"]
@@ -10,7 +10,7 @@ locals {
       actions   = ["logs:FilterLogEvents"]
       resources = [module.api.access_log_group_arn, "${module.api.access_log_group_arn}:*"]
     },
-  ]
+  ], local.e2e_isolation_statements)
 }
 
 locals {
