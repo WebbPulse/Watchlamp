@@ -183,23 +183,53 @@ describe('MonitorListPage', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('does not call the list all quiet while pages remain, and drops the street when one brings a problem', async () => {
+  it('speaks only for the monitors shown while pages remain', async () => {
     const { api } = apiAnswering([
       { items: [fixture('Checkout API')], next_cursor: 'page-2' },
       { items: [fixture('Payments webhook receiver')], next_cursor: null },
     ]);
     renderDashboard(api, '/monitors');
 
-    const street = await screen.findByTestId('quiet-night');
-    expect(street).toHaveTextContent('Quiet so far.');
-    expect(street).not.toHaveTextContent('All quiet.');
+    expect(await screen.findByTestId('quiet-shown')).toHaveTextContent(
+      'Nothing down or degraded in the 1 shown'
+    );
+    expect(screen.queryByTestId('quiet-night')).not.toBeInTheDocument();
     expect(
       within(screen.getByRole('region', { name: 'Quiet' })).getByText('1 shown')
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Load more monitors' }));
 
     await cardFor('Payments webhook receiver');
+    expect(screen.queryByTestId('quiet-shown')).not.toBeInTheDocument();
     expect(screen.queryByTestId('quiet-night')).not.toBeInTheDocument();
+  });
+
+  it('shows the error and never all quiet when a page fails to load', async () => {
+    const { api } = apiAnswering([
+      { items: [fixture('Checkout API')], next_cursor: 'page-2' },
+    ]);
+    renderDashboard(api, '/monitors');
+
+    await cardFor('Checkout API');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more monitors' }));
+
+    expect(await screen.findByTestId('state-error')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByTestId('quiet-night')).not.toBeInTheDocument();
+  });
+
+  it('never says all is quiet when every monitor is waiting or paused', async () => {
+    const { api } = apiAnswering([
+      {
+        items: [fixture('EU edge (new)'), fixture('Legacy admin')],
+        next_cursor: null,
+      },
+    ]);
+    renderDashboard(api, '/monitors');
+
+    await cardFor('Legacy admin');
+    expect(screen.queryByTestId('quiet-night')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('quiet-shown')).not.toBeInTheDocument();
   });
 
   it('loads the next page by cursor and shows the count without calling it a total', async () => {

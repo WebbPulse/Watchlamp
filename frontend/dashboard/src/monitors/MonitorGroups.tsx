@@ -14,13 +14,12 @@ import {
   groupMonitors,
   hasBeenChecked,
   lastCheckedAt,
-  quietNotice,
+  quietClaim,
   reportsLastCheck,
   shortTarget,
   STATE_LABELS,
   type MonitorGroup,
   type MonitorGroupKey,
-  type QuietNotice,
 } from './display';
 
 /** The groups drawn in the first column; the others go in the second. */
@@ -139,17 +138,17 @@ function GroupSection({ group, hasMore, showLastCheck }: GroupSectionProps) {
 }
 
 /**
- * The night street with its one lit window, shown when nothing needs a look.
+ * The night street with its one lit window, shown only when every monitor is
+ * loaded and nothing needs a look.
  *
- * @param props - The words over the street.
  * @returns The panel.
  */
-function QuietNight({ title, message }: QuietNotice) {
+function QuietNight() {
   return (
     <div className="wl-quiet-night" data-testid="quiet-night">
       <StreetScene />
-      <p className="wl-quiet-night-title">{title}</p>
-      <p className="wl-quiet-night-message">{message}</p>
+      <p className="wl-quiet-night-title">All quiet.</p>
+      <p className="wl-quiet-night-message">Nothing is down or degraded.</p>
     </div>
   );
 }
@@ -160,50 +159,64 @@ export interface MonitorGroupsProps {
   readonly monitors: readonly Monitor[];
   /** Whether more pages remain. */
   readonly hasMore: boolean;
+  /** Whether the latest read failed. */
+  readonly hasFailed: boolean;
 }
 
 /**
- * The monitors grouped by state, what needs a look first. When nothing does,
- * the night street takes that place.
+ * The monitors grouped by state, what needs a look first. When every
+ * monitor is loaded and nothing does, the night street takes that place; while
+ * pages remain a plain line speaks for the monitors shown.
  *
- * @param props - The monitors and whether pages remain.
+ * @param props - The monitors, whether pages remain and whether a read failed.
  * @returns The groups, in up to two columns.
  */
-export function MonitorGroups({ monitors, hasMore }: MonitorGroupsProps) {
+export function MonitorGroups({
+  monitors,
+  hasMore,
+  hasFailed,
+}: MonitorGroupsProps) {
   const groups = groupMonitors(monitors);
-  const notice = quietNotice(monitors, hasMore);
+  const claim = quietClaim(monitors, { hasMore, hasFailed });
   const showLastCheck = reportsLastCheck(monitors);
   const first = groups.filter((group) => FIRST_COLUMN.has(group.key));
   const second = groups.filter((group) => !FIRST_COLUMN.has(group.key));
-  const hasFirst = notice !== null || first.length > 0;
+  const hasFirst = claim === 'all' || first.length > 0;
   const hasSecond = second.length > 0;
   return (
-    <div className="wl-groups" data-columns={hasFirst && hasSecond ? 2 : 1}>
-      {hasFirst ? (
-        <div className="wl-groups-column">
-          {notice === null ? null : <QuietNight {...notice} />}
-          {first.map((group) => (
-            <GroupSection
-              key={group.key}
-              group={group}
-              hasMore={hasMore}
-              showLastCheck={showLastCheck}
-            />
-          ))}
-        </div>
+    <>
+      {claim === 'shown' ? (
+        <p className="wl-list-count" data-testid="quiet-shown">
+          Nothing down or degraded in the {monitors.length} shown
+        </p>
       ) : null}
-      {hasSecond ? (
-        <div className="wl-groups-column">
-          {second.map((group) => (
-            <GroupSection
-              key={group.key}
-              group={group}
-              hasMore={hasMore}
-              showLastCheck={showLastCheck}
-            />
-          ))}
-        </div>
-      ) : null}
-    </div>
+      <div className="wl-groups" data-columns={hasFirst && hasSecond ? 2 : 1}>
+        {hasFirst ? (
+          <div className="wl-groups-column">
+            {claim === 'all' ? <QuietNight /> : null}
+            {first.map((group) => (
+              <GroupSection
+                key={group.key}
+                group={group}
+                hasMore={hasMore}
+                showLastCheck={showLastCheck}
+              />
+            ))}
+          </div>
+        ) : null}
+        {hasSecond ? (
+          <div className="wl-groups-column">
+            {second.map((group) => (
+              <GroupSection
+                key={group.key}
+                group={group}
+                hasMore={hasMore}
+                showLastCheck={showLastCheck}
+              />
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </>
   );
 }

@@ -199,32 +199,40 @@ export function describeGroupCount(count: number, hasMore: boolean): string {
   return hasMore ? `${String(count)} shown` : String(count);
 }
 
-/** The words over the street when nothing needs a look. */
-export interface QuietNotice {
-  readonly title: string;
-  readonly message: string;
+/** How much of the monitor list has loaded. */
+export interface ListProgress {
+  /** Whether more pages remain. */
+  readonly hasMore: boolean;
+  /** Whether the latest read failed. */
+  readonly hasFailed: boolean;
 }
 
 /**
- * Words the quiet night: at least one monitor is up and none is down or
- * degraded. While pages remain it speaks only for the monitors shown.
+ * What the list may say about a night with nothing wrong: `all` once every
+ * monitor is loaded, `shown` while it can speak only for those loaded, and
+ * `none` when it may say nothing.
+ */
+export type QuietClaim = 'all' | 'shown' | 'none';
+
+/**
+ * Decides what the list may claim. It is never quiet with a monitor down or
+ * degraded, or with none up, and never all quiet while pages remain or after
+ * a failed read.
  *
  * @param monitors - The monitors loaded so far.
- * @param hasMore - Whether more pages remain.
- * @returns The notice, or null when the list is not quiet.
+ * @param progress - Whether pages remain and whether the latest read failed.
+ * @returns The strongest claim that is true.
  */
-export function quietNotice(
+export function quietClaim(
   monitors: readonly Pick<Monitor, 'paused' | 'state'>[],
-  hasMore: boolean
-): QuietNotice | null {
+  { hasMore, hasFailed }: ListProgress
+): QuietClaim {
   const states = new Set(monitors.map(displayState));
   if (!states.has('up') || states.has('down') || states.has('degraded')) {
-    return null;
+    return 'none';
   }
-  return hasMore
-    ? {
-        title: 'Quiet so far.',
-        message: 'Nothing shown is down or degraded. There are more to load.',
-      }
-    : { title: 'All quiet.', message: 'Nothing is down or degraded.' };
+  if (hasMore) {
+    return 'shown';
+  }
+  return hasFailed ? 'none' : 'all';
 }

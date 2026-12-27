@@ -9,7 +9,7 @@ import {
   formatInterval,
   groupMonitors,
   hasBeenChecked,
-  quietNotice,
+  quietClaim,
   reportsLastCheck,
   shortTarget,
 } from './display';
@@ -116,28 +116,42 @@ describe('describeGroupCount', () => {
   });
 });
 
-describe('quietNotice', () => {
+describe('quietClaim', () => {
   const up: Pick<Monitor, 'state' | 'paused'> = { state: 'up', paused: false };
+  const loaded = { hasMore: false, hasFailed: false };
 
-  it('says all is quiet once everything is loaded', () => {
-    expect(quietNotice([up], false)?.title).toBe('All quiet.');
+  it('claims all is quiet once everything is loaded', () => {
+    expect(quietClaim([up], loaded)).toBe('all');
+    expect(quietClaim([up, { state: 'down', paused: true }], loaded)).toBe(
+      'all'
+    );
   });
 
   it('speaks only for what is shown while pages remain', () => {
-    expect(quietNotice([up], true)?.title).toBe('Quiet so far.');
+    expect(quietClaim([up], { hasMore: true, hasFailed: false })).toBe('shown');
+    expect(quietClaim([up], { hasMore: true, hasFailed: true })).toBe('shown');
   });
 
-  it('is absent while a monitor is down or degraded, or none is up', () => {
-    expect(quietNotice([up, { ...up, state: 'down' }], false)).toBeNull();
-    expect(quietNotice([up, { ...up, state: 'degraded' }], false)).toBeNull();
-    expect(quietNotice([{ ...up, state: 'pending' }], false)).toBeNull();
-    expect(quietNotice([], false)).toBeNull();
+  it('claims nothing after a failed read with no page left to load', () => {
+    expect(quietClaim([up], { hasMore: false, hasFailed: true })).toBe('none');
   });
 
-  it('ignores a paused monitor that was last down', () => {
+  it('claims nothing while a monitor is down or degraded', () => {
+    expect(quietClaim([up, { ...up, state: 'down' }], loaded)).toBe('none');
+    expect(quietClaim([up, { ...up, state: 'degraded' }], loaded)).toBe('none');
+  });
+
+  it('claims nothing when every monitor is waiting or paused', () => {
     expect(
-      quietNotice([up, { state: 'down', paused: true }], false)
-    ).not.toBeNull();
+      quietClaim(
+        [
+          { ...up, state: 'pending' },
+          { ...up, paused: true },
+        ],
+        loaded
+      )
+    ).toBe('none');
+    expect(quietClaim([], loaded)).toBe('none');
   });
 });
 

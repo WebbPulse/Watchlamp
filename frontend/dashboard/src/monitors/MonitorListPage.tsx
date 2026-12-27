@@ -84,7 +84,11 @@ function MonitorList() {
       >
         {describeCount(list.items.length, list.hasMore, total)}
       </p>
-      <MonitorGroups monitors={list.items} hasMore={list.hasMore} />
+      <MonitorGroups
+        monitors={list.items}
+        hasMore={list.hasMore}
+        hasFailed={list.error !== null && list.error !== undefined}
+      />
       {list.error !== null && list.error !== undefined ? (
         <ErrorState
           error={list.error}
