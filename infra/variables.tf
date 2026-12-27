@@ -193,3 +193,14 @@ variable "staging_access_users" {
     error_message = "staging_access_users must list at least one email when staging_access_gate is true. An empty list is a gate nobody can open."
   }
 }
+
+variable "alert_email_verified_recipients" {
+  description = "Addresses verified as SES recipient identities, so an account still in the SES sandbox can send alert email to them. SES mails each one a verification link when it is added. Leave it empty in an account with SES production access."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for address in var.alert_email_verified_recipients : can(regex("^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$", address))])
+    error_message = "Every alert_email_verified_recipients entry must be an email address."
+  }
+}
