@@ -83,6 +83,7 @@ export const monitorSchema = z.object({
   version: z.number().int(),
   created_at: z.string(),
   updated_at: z.string(),
+  last_checked_at: z.string().nullable().optional(),
 });
 
 /**

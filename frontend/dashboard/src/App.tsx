@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import type { WatchlampApi } from './api/client';
 import { WatchlampApiContext } from './api/context';
 import { AppFrame } from './components/AppFrame';
+import { MonitorListPage } from './monitors/MonitorListPage';
 import { NAV_ITEMS } from './navigation';
 import { ComingSoonPage } from './pages/ComingSoonPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -30,7 +31,8 @@ export function App({ api, apiBaseUrl }: AppProps) {
           element={<AppFrame source={api.source} apiBaseUrl={apiBaseUrl} />}
         >
           <Route index element={<Navigate to="/monitors" replace />} />
-          {NAV_ITEMS.map((item) => (
+          <Route path="/monitors" element={<MonitorListPage />} />
+          {NAV_ITEMS.filter((item) => item.path !== '/monitors').map((item) => (
             <Route
               key={item.path}
               path={item.path}
