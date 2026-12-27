@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from app.db import TTL_ATTRIBUTE
+from app.domains.checks.response_times import BUCKET_BOUNDS_MS, ResponseTimeHistogram
 from app.domains.statuspages.rollups import RETENTION_DAYS, RollupRepository, rollup_key
 from app.domains.statuspages.uptime import DailyRollup
 from app.settings import get_settings
@@ -73,3 +74,23 @@ def test_each_day_expires_a_week_past_the_history(rollups: RollupRepository, tab
     assert item is not None
     expected = datetime.combine(DAY + timedelta(days=RETENTION_DAYS + 1), datetime.min.time(), tzinfo=UTC)
     assert int(str(item[TTL_ATTRIBUTE])) == int(expected.timestamp())
+
+
+def test_response_times_count_on_the_same_item(rollups: RollupRepository, table: Table) -> None:
+    """Each response time adds to its bucket, and a check without one adds to none."""
+    for minute, latency_ms in enumerate([40.0, 50.0, 50.1, 99_000.0, None]):
+        rollups.record(ORG, MONITOR, NOON + timedelta(minutes=minute), failed=False, latency_ms=latency_ms)
+
+    expected = {50: 2, 100: 1, 30_000: 1}
+    [day] = rollups.performance(ORG, MONITOR, DAY, days=1)
+    assert day.rollup == DailyRollup(day=DAY, checks=5, failures=0)
+    assert day.response_times.counts == tuple(expected.get(bound, 0) for bound in BUCKET_BOUNDS_MS)
+    assert table.scan()["Count"] == 1
+
+
+def test_a_day_counted_before_response_times_has_none(rollups: RollupRepository) -> None:
+    """An item with only check counters reads back with an empty histogram."""
+    rollups.record(ORG, MONITOR, NOON, failed=False)
+
+    [day] = rollups.performance(ORG, MONITOR, DAY, days=1)
+    assert day.response_times == ResponseTimeHistogram()

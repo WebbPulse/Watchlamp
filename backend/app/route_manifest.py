@@ -8,6 +8,7 @@ ROUTE_TEMPLATES: Final[Mapping[str, tuple[str, ...]]] = {
         "/v1/monitors",
         "/v1/monitors/{monitor_id}",
         "/v1/monitors/{monitor_id}/results",
+        "/v1/monitors/{monitor_id}/uptime",
     ),
     "incidents": (
         "/v1/incidents",

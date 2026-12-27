@@ -18,6 +18,7 @@ def test_entrypoint_builds_every_route() -> None:
         "/v1/monitors",
         "/v1/monitors/{monitor_id}",
         "/v1/monitors/{monitor_id}/results",
+        "/v1/monitors/{monitor_id}/uptime",
         "/v1/incidents",
         "/v1/incidents/{incident_id}",
         "/v1/incidents/{incident_id}/updates",
