@@ -1,5 +1,5 @@
 locals {
-  lambda_artifact_bucket_name = "webbpulse-lambda-artifacts-${data.aws_caller_identity.current.account_id}-${var.aws_region}"
+  lambda_artifact_bucket_name = module.github_actions_role.lambda_artifact_bucket_name
 
   api_runtime_policy = jsonencode({
     Version = "2012-10-17"
