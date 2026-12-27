@@ -106,15 +106,10 @@ Regenerate `.terraform.lock.hcl` after a provider change with
   change run `REGENERATE_ROUTE_MANIFEST=1 uv run pytest tests/test_lazy_domains.py -o addopts=`. API Gateway uses explicit route keys
   and no `$default`; tenant routes set `require_identity_jwt`. Other `/v1`
   domains are served by the app but not yet routed at the gateway
-- **Auth**: `identity_issuer` in `env/<env>.tfvars` is
-  `https://api.<env domain>/api/auth`, byte-identical to the issuer the
-  identity function signs as (an output precondition fails the plan
-  otherwise); audience is `watchlamp-<env>-api`. Production verifies tenant
-  routes with the native JWT authorizer (`identity_jwt` on `module "api"`).
-  Staging verifies them in the access gate's REQUEST authorizer, since a route
-  carries one authorizer; the gate leaves `/api/auth/.well-known/` anonymous.
-  The app's `current_org` dependency still 401s any request without verified
-  claims
+- **Auth**: the native JWT authorizer (`identity_jwt` on `module "api"`) turns
+  on when the workspace sets `identity_issuer`; audience is
+  `watchlamp-<env>-api`. Until then the app's `current_org` dependency 401s
+  every tenant request, since no authorizer verified a token
 - **OpenAPI**: `backend/openapi.json` is committed. After any route or schema
   change run `uv run python scripts/export_openapi.py`;
   `tests/test_openapi_export.py` fails on drift and on any gateway route key
