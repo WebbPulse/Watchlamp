@@ -388,13 +388,15 @@ def test_a_bounce_after_a_complaint_and_an_unsubscribe_changes_neither(api: Test
 
 
 def test_without_a_master_key_links_are_refused_for_now(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An unreadable signing key answers 503 rather than calling a good link bad."""
+    """Without a signing key a well-formed link answers 503, and a malformed one is still refused."""
     sink_id = _create_sink(api)
     token = _token(ORG_A, sink_id)
     monkeypatch.delenv("ENVELOPE_MASTER_KEY")
     reset_settings_cache()
 
     assert api.post(f"{ONE_CLICK_PATH}?token={token}").status_code == 503
+    assert api.post(ONE_CLICK_PATH).status_code == 400
+    assert api.post(UNSUBSCRIBE_PATH, json={"token": "junk"}).status_code == 400
 
 
 def test_logs_and_spans_never_hold_the_token(api: TestClient, logs: io.StringIO, spans: InMemorySpanExporter) -> None:

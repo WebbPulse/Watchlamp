@@ -7,9 +7,9 @@ the same and repeats nothing the caller sent, so a token cannot be probed for wh
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated, Final
+from typing import TYPE_CHECKING, Final
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, SecretStr
 from webbpulse.identity.crypto import MasterKeyUnavailable
@@ -67,8 +67,8 @@ class Unsubscribed(BaseModel):
     unsubscribed: bool = True
 
 
-def get_unsubscribe_key() -> bytes:
-    """Return the key unsubscribe tokens are signed with.
+def _signing_key() -> bytes:
+    """Read the key unsubscribe tokens are signed with.
 
     Returns:
         The key.
@@ -84,9 +84,6 @@ def get_unsubscribe_key() -> bytes:
         ) from None
 
 
-SigningKey = Annotated[bytes, Depends(get_unsubscribe_key)]
-
-
 def _invalid_link() -> HTTPException:
     """Build the one refusal every bad token gets.
 
@@ -100,16 +97,16 @@ def _unsubscribe(
     token: str,
     reason: UnsubscribeReason,
     *,
-    key: bytes,
     sinks: AlertSinkRepository,
     unsubscribes: EmailUnsubscribeRepository,
 ) -> Unsubscribed:
     """Unsubscribe the recipient a token was issued to from the sink it names.
 
+    A malformed token is refused before the signing key is read, so junk costs no lookups.
+
     Args:
         token: The token.
         reason: How the recipient unsubscribed.
-        key: The signing key.
         sinks: The sink repository.
         unsubscribes: The unsubscribe repository.
 
@@ -118,11 +115,14 @@ def _unsubscribe(
 
     Raises:
         HTTPException: 400 when the token is malformed or forged, or its sink no longer
-            exists or names the recipient.
+            exists or names the recipient; 503 when the signing key cannot be read.
     """
     claim = parse_token(token)
-    stored = sinks.find(claim.org_id, claim.sink_id) if claim is not None else None
-    if claim is None or stored is None or stored.sink.type != "email":
+    if claim is None:
+        raise _invalid_link()
+    key = _signing_key()
+    stored = sinks.find(claim.org_id, claim.sink_id)
+    if stored is None or stored.sink.type != "email":
         raise _invalid_link()
     address = signed_address(key, claim, EmailSinkConfig.model_validate(stored.sink.config).recipients)
     if address is None:
@@ -142,12 +142,11 @@ def unsubscribe_page() -> HTMLResponse:
 
 
 @router.post("", responses=_REFUSALS)
-def unsubscribe(body: UnsubscribeRequest, key: SigningKey, sinks: Repo, unsubscribes: Unsubscribes) -> Unsubscribed:
+def unsubscribe(body: UnsubscribeRequest, sinks: Repo, unsubscribes: Unsubscribes) -> Unsubscribed:
     """Unsubscribe a recipient who confirmed on the page.
 
     Args:
         body: The token from the link.
-        key: The signing key.
         sinks: The sink repository.
         unsubscribes: The unsubscribe repository.
 
@@ -155,7 +154,7 @@ def unsubscribe(body: UnsubscribeRequest, key: SigningKey, sinks: Repo, unsubscr
         The answer.
     """
     token = body.token.get_secret_value()
-    return _unsubscribe(token, "link_page", key=key, sinks=sinks, unsubscribes=unsubscribes)
+    return _unsubscribe(token, "link_page", sinks=sinks, unsubscribes=unsubscribes)
 
 
 @router.get("/one-click", response_class=HTMLResponse)
@@ -169,7 +168,7 @@ def one_click_page() -> HTMLResponse:
 
 
 @router.post("/one-click", responses=_REFUSALS, openapi_extra=_TOKEN_PARAMETER_SCHEMA)
-def one_click_unsubscribe(request: Request, key: SigningKey, sinks: Repo, unsubscribes: Unsubscribes) -> Unsubscribed:
+def one_click_unsubscribe(request: Request, sinks: Repo, unsubscribes: Unsubscribes) -> Unsubscribed:
     """Unsubscribe a recipient whose mail client posted to the RFC 8058 header link.
 
     The token is read from the redacted query string, never declared as a parameter, so a
@@ -177,7 +176,6 @@ def one_click_unsubscribe(request: Request, key: SigningKey, sinks: Repo, unsubs
 
     Args:
         request: The request.
-        key: The signing key.
         sinks: The sink repository.
         unsubscribes: The unsubscribe repository.
 
@@ -185,4 +183,4 @@ def one_click_unsubscribe(request: Request, key: SigningKey, sinks: Repo, unsubs
         The answer.
     """
     token = redacted_token(request.scope)
-    return _unsubscribe(token, "one_click", key=key, sinks=sinks, unsubscribes=unsubscribes)
+    return _unsubscribe(token, "one_click", sinks=sinks, unsubscribes=unsubscribes)
