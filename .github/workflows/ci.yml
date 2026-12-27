@@ -42,6 +42,7 @@ jobs:
               - '.github/workflows/ci.yml'
             infra:
               - 'infra/**'
+              - '.github/terraform-policy-exceptions.yaml'
               - '.github/workflows/ci.yml'
 
   backend:
