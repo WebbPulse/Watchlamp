@@ -198,7 +198,7 @@ jobs:
         uv run --no-sync uvicorn app.main:app --host 127.0.0.1 --port 8000
       api-base-url: http://127.0.0.1:8000
       health-path: /health
-      table-bootstrap-command: uv run --no-sync python scripts/create_local_tables.py
+      table-bootstrap-command: uv run --no-sync webbpulse-tables create-local --specs app.db:ALL_TABLES --no-identity
       dynamodb-port: 8001
       check-name: "e2e (local)"
       read-only: true
