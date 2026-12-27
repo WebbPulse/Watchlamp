@@ -1050,3 +1050,72 @@ async def test_a_result_that_cannot_be_stored_is_still_applied_and_published(
 
     assert len(details(bus, "check.completed")) == 2
     assert health_moves(bus) == [("up", "failing"), ("failing", "down")]
+
+
+class LastChecks:
+    """Records each last check the engine reports.
+
+    Attributes:
+        recorded: The org, monitor and result of each recording, in order.
+        fail: Raise on every recording instead of keeping it.
+    """
+
+    def __init__(self, *, fail: bool = False) -> None:
+        """Start with nothing recorded.
+
+        Args:
+            fail: Raise on every recording.
+        """
+        self.recorded: list[tuple[str, str, CheckResult]] = []
+        self.fail = fail
+
+    def record_last_check(self, org_id: str, monitor_id: str, result: CheckResult) -> bool:
+        """Keep a recording, or fail it.
+
+        Args:
+            org_id: The monitor's org.
+            monitor_id: The monitor.
+            result: The check.
+
+        Returns:
+            True once kept.
+
+        Raises:
+            RuntimeError: When the recorder is set to fail.
+        """
+        if self.fail:
+            msg = "table unavailable"
+            raise RuntimeError(msg)
+        self.recorded.append((org_id, monitor_id, result))
+        return True
+
+
+async def test_each_primary_check_is_recorded_as_the_monitors_last_check(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher
+) -> None:
+    """Every primary result is recorded on its monitor, and second-region confirmations are not."""
+    last_checks = LastChecks()
+    confirmer = ScriptedConfirmer("down")
+    engine = IncidentEngine(repository, Windows(), confirmer, dispatcher, last_checks=last_checks)
+
+    await feed(engine, ["up", "down", "down"])
+
+    assert confirmer.requests
+    assert [(org, monitor, item.region, item.outcome) for org, monitor, item in last_checks.recorded] == [
+        (ORG, MONITOR, PRIMARY, "up"),
+        (ORG, MONITOR, PRIMARY, "down"),
+        (ORG, MONITOR, PRIMARY, "down"),
+    ]
+
+
+async def test_a_failed_last_check_stamp_still_applies_the_result(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher
+) -> None:
+    """A recorder that raises never stops the result reaching the state machine."""
+    engine = IncidentEngine(
+        repository, Windows(), ScriptedConfirmer("down"), dispatcher, last_checks=LastChecks(fail=True)
+    )
+
+    await feed(engine, failures(2))
+
+    assert repository.monitor_state(ORG, MONITOR).state.health == "down"
