@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 import pytest
@@ -24,12 +25,19 @@ TEST_ENVIRONMENT = {
     "DYNAMODB_TABLE_PREFIX": "watchlamp-test",
     "ENVIRONMENT": "test",
     "LOG_LEVEL": "WARNING",
+    "AWS_CONFIG_FILE": os.devnull,
+    "AWS_SHARED_CREDENTIALS_FILE": os.devnull,
+    "AWS_DEFAULT_REGION": "us-west-2",
 }
+"""What every test starts with; the AWS files point at an empty one so no profile is ever read."""
 
 
 @pytest.fixture(autouse=True)
 def test_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Point the settings at the test prefix and away from any local endpoint.
+    """Point the settings at the test prefix and away from any local endpoint or AWS configuration.
+
+    Every inherited `AWS_*` variable is dropped first, so a developer's profile, credentials or
+    region never reach a test. A test or fixture that needs one sets it afterwards.
 
     Args:
         monkeypatch: The pytest monkeypatch fixture.
@@ -37,6 +45,8 @@ def test_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     Yields:
         Nothing; the settings cache is reset on either side of the test.
     """
+    for name in [name for name in os.environ if name.startswith("AWS_")]:
+        monkeypatch.delenv(name)
     for name, value in TEST_ENVIRONMENT.items():
         monkeypatch.setenv(name, value)
     for name in ("APP_SECRETS_ARN", "DYNAMODB_ENDPOINT_URL"):
