@@ -76,7 +76,9 @@ Regenerate `.terraform.lock.hcl` after a provider change with
 - **Dashboard** (`frontend/dashboard`): the tenant-facing app, in the Night
   Shift design system. Behind sign-in (`/sign-in`), it lists monitors at
   `/monitors` and shows each one at `/monitors/:monitorId`; `/` redirects to
-  the list. Incidents, Maintenance, Status page and Settings are placeholders.
+  the list. `/privacy`, `/terms` and `/contact` (`src/legal`) are public, and
+  the privacy page states retention periods and subprocessors, so change it in
+  the PR that changes either. Incidents, Maintenance, Status page and Settings are placeholders.
   The deployed e2e journey opens `/` signed out and checks that it lands on
   the sign-in page (`[data-testid=page-sign-in]`)
 - **Status page** (`frontend/status-page`): the public status page. Today a

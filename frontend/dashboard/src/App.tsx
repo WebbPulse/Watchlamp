@@ -10,6 +10,10 @@ import { HOME_PATH, SIGN_IN_PATH } from './auth/paths';
 import { SessionPending } from './auth/SessionPending';
 import { SignInPage } from './auth/SignInPage';
 import { AppFrame } from './components/AppFrame';
+import { ContactPage } from './legal/ContactPage';
+import { CONTACT_PATH, PRIVACY_PATH, TERMS_PATH } from './legal/facts';
+import { PrivacyPage } from './legal/PrivacyPage';
+import { TermsPage } from './legal/TermsPage';
 import { MonitorDetailPage } from './monitors/MonitorDetailPage';
 import { MonitorListPage } from './monitors/MonitorListPage';
 import { NAV_ITEMS } from './navigation';
@@ -20,14 +24,15 @@ import { NotFoundPage } from './pages/NotFoundPage';
 export interface AppProps {
   /** The client every page reads through. */
   readonly api: WatchlampApi;
-  /** The session every route but sign-in requires. */
+  /** The session every route but sign-in and the public pages requires. */
   readonly auth: AuthClient<unknown>;
   /** The API origin this build talks to. */
   readonly apiBaseUrl: string;
 }
 
 /**
- * The Watchlamp dashboard: the frame and its routes, all behind sign-in.
+ * The Watchlamp dashboard: the frame and its routes behind sign-in,
+ * and the public privacy, terms and contact pages.
  * A router must be provided above it. What one session read is dropped from
  * the shared cache when it ends, so the next one never sees it.
  *
@@ -39,6 +44,9 @@ export function App({ api, auth, apiBaseUrl }: AppProps) {
     <AuthProvider client={auth} onSessionEnded={clearPolledQueryCache}>
       <WatchlampApiContext value={api}>
         <Routes>
+          <Route path={PRIVACY_PATH} element={<PrivacyPage />} />
+          <Route path={TERMS_PATH} element={<TermsPage />} />
+          <Route path={CONTACT_PATH} element={<ContactPage />} />
           <Route
             element={
               <RequireGuest
