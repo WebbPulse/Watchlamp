@@ -27,7 +27,7 @@ before installing. Never read `~/.npmrc`.
 uv sync --locked
 docker compose up -d
 export DYNAMODB_ENDPOINT_URL=http://localhost:8001
-uv run python scripts/create_local_tables.py
+uv run webbpulse-tables create-local --specs app.db:ALL_TABLES --no-identity --prefix watchlamp-local
 uv run uvicorn app.main:app --reload       # every route
 PORT=8013 uv run python -m app.lambda_api  # as deployed
 ```
