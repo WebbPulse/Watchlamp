@@ -325,17 +325,16 @@ class FakeLedger:
     mailed: dict[str, set[str]] = field(default_factory=dict)
     error: Exception | None = None
 
-    def unsubscribed(self, org_id: str, sink_id: str) -> frozenset[str]:
+    def unsubscribed(self, org_id: str) -> frozenset[str]:
         """Answer with the configured addresses.
 
         Args:
             org_id: The org.
-            sink_id: The sink.
 
         Returns:
             The addresses.
         """
-        _ = (org_id, sink_id)
+        _ = org_id
         return self.left
 
     def reached(self, org_id: str, sink_id: str, change: str) -> frozenset[str]:

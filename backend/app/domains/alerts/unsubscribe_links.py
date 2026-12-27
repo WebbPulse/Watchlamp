@@ -1,4 +1,4 @@
-"""The unsubscribe links every alert email carries, and the tokens inside them.
+"""The unsubscribe links every alert email carries, the resubscribe links that undo them, and their tokens.
 
 A token names an org and one of its sinks, followed by an HMAC over the org, the sink and
 the recipient's address. The address itself is never in the token: the reader of a token
@@ -9,6 +9,10 @@ token, and its key is derived from the envelope master key for this purpose alon
 The link in the email's footer carries the token in its fragment, which browsers never
 send. The RFC 8058 header link must carry it in the query string, because mail clients post
 to that URL as given; `UnsubscribeQueryRedaction` keeps it out of logs and spans.
+
+A resubscribe token is signed under a key of its own and marked with a prefix, so neither kind
+passes for the other. It also names when the address first unsubscribed and when the token was
+issued: it expires `RESUBSCRIBE_TTL` after that, and an unsubscribe made later outlives it.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import binascii
 import hashlib
 import hmac
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Final, Protocol
 
 from webbpulse.email_unsubscribe import list_unsubscribe_headers
@@ -34,6 +39,9 @@ if TYPE_CHECKING:
     from app.settings import Settings
 
 KEY_CONTEXT: Final = "watchlamp.email-unsubscribe.v1"
+RESUBSCRIBE_KEY_CONTEXT: Final = "watchlamp.email-resubscribe.v1"
+RESUBSCRIBE_PREFIX: Final = "r."
+RESUBSCRIBE_TTL: Final = timedelta(hours=1)
 MAX_TOKEN_LENGTH: Final = 512
 
 
@@ -186,6 +194,156 @@ def signed_address(key: bytes, claim: UnsubscribeClaim, addresses: Iterable[str]
     return matches[0] if matches else None
 
 
+@dataclass(frozen=True, slots=True)
+class ResubscribeClaim:
+    """What a resubscribe token names, before its signature is checked.
+
+    Attributes:
+        org_id: The org the address unsubscribed from.
+        sink_id: The sink whose unsubscribe link the token was issued for.
+        left_at: When the address first unsubscribed from the org.
+        issued_at: When the token was issued.
+        signature: The HMAC binding them all to one address.
+    """
+
+    org_id: str
+    sink_id: str
+    left_at: str
+    issued_at: str
+    signature: bytes
+
+    @property
+    def subject(self) -> str:
+        """Join the fields the token carries in the open.
+
+        Returns:
+            The fields, one per line.
+        """
+        return f"{self.org_id}\n{self.sink_id}\n{self.left_at}\n{self.issued_at}"
+
+    def expired(self, now: datetime) -> bool:
+        """Whether the token is too old to use. Only meaningful once its signature is checked.
+
+        Args:
+            now: The current time.
+
+        Returns:
+            True once `RESUBSCRIBE_TTL` has passed since it was issued.
+        """
+        return now >= datetime.fromisoformat(self.issued_at) + RESUBSCRIBE_TTL
+
+
+def _resubscribe_signature(key: bytes, subject: str, address: str) -> bytes:
+    """Sign a resubscribe token's fields for one address.
+
+    Args:
+        key: The resubscribe signing key.
+        subject: The token's fields.
+        address: The address.
+
+    Returns:
+        The HMAC-SHA256.
+    """
+    return hmac.new(key, f"{subject}\n{address}".encode(), hashlib.sha256).digest()
+
+
+def issue_resubscribe_token(  # noqa: PLR0913
+    key: bytes, org_id: str, sink_id: str, address: str, *, left_at: str, issued_at: str
+) -> str:
+    """Issue the token that undoes one address's unsubscribe from an org.
+
+    Args:
+        key: The resubscribe signing key.
+        org_id: The org.
+        sink_id: The sink whose unsubscribe link was used.
+        address: The address.
+        left_at: When the address first unsubscribed from the org.
+        issued_at: The current time.
+
+    Returns:
+        `r.<base64url fields>.<base64url HMAC>`.
+    """
+    subject = f"{org_id}\n{sink_id}\n{left_at}\n{issued_at}"
+    signature = _resubscribe_signature(key, subject, address)
+    return f"{RESUBSCRIBE_PREFIX}{_encode(subject.encode())}.{_encode(signature)}"
+
+
+def parse_resubscribe_token(token: str) -> ResubscribeClaim | None:
+    """Read the fields and signature a resubscribe token carries, without trusting them.
+
+    Args:
+        token: The token.
+
+    Returns:
+        The claim, or None when the token is malformed or is an unsubscribe token.
+    """
+    if len(token) > MAX_TOKEN_LENGTH or not token.startswith(RESUBSCRIBE_PREFIX):
+        return None
+    subject, _, signature = token.removeprefix(RESUBSCRIBE_PREFIX).partition(".")
+    try:
+        org_id, sink_id, left_at, issued_at = _decode(subject).decode().split("\n")
+        signed = _decode(signature)
+    except ValueError:
+        return None
+    if len(signed) != hashlib.sha256().digest_size:
+        return None
+    return ResubscribeClaim(org_id=org_id, sink_id=sink_id, left_at=left_at, issued_at=issued_at, signature=signed)
+
+
+def resubscribe_address(key: bytes, claim: ResubscribeClaim, addresses: Iterable[str]) -> str | None:
+    """Find which address a resubscribe token was issued to, comparing every one in constant time.
+
+    Args:
+        key: The resubscribe signing key.
+        claim: The token's claim.
+        addresses: The addresses that unsubscribed from the org the claim names.
+
+    Returns:
+        The address, or None when the token was issued to none of them.
+    """
+    matches = [
+        address
+        for address in addresses
+        if hmac.compare_digest(_resubscribe_signature(key, claim.subject, address), claim.signature)
+    ]
+    return matches[0] if matches else None
+
+
+def _derived_key(settings: Settings, context: str) -> bytes:
+    """Derive the key for one purpose from the envelope master key.
+
+    Args:
+        settings: The settings naming the master key.
+        context: The purpose.
+
+    Returns:
+        The 32-byte key.
+
+    Raises:
+        MasterKeyUnavailable: When the master key cannot be read.
+    """
+    master = master_key_source(settings)()
+    if master is None:
+        msg = "no master key to sign unsubscribe links with"
+        raise MasterKeyUnavailable(msg)
+    return derive_key(master.get_secret_value().encode(), context)
+
+
+def resubscribe_key(settings: Settings) -> bytes:
+    """Derive the key that signs resubscribe tokens from the envelope master key.
+
+    Args:
+        settings: The settings naming the master key.
+
+    Returns:
+        The 32-byte key.
+
+    Raises:
+        MasterKeyUnavailable: When the master key cannot be read.
+    """
+    return _derived_key(settings, RESUBSCRIBE_KEY_CONTEXT)
+
+
 def unsubscribe_key(settings: Settings) -> bytes:
     """Derive the key that signs unsubscribe tokens from the envelope master key.
 
@@ -198,11 +356,7 @@ def unsubscribe_key(settings: Settings) -> bytes:
     Raises:
         MasterKeyUnavailable: When the master key cannot be read.
     """
-    master = master_key_source(settings)()
-    if master is None:
-        msg = "no master key to sign unsubscribe links with"
-        raise MasterKeyUnavailable(msg)
-    return derive_key(master.get_secret_value().encode(), KEY_CONTEXT)
+    return _derived_key(settings, KEY_CONTEXT)
 
 
 @dataclass(frozen=True, slots=True)

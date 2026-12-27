@@ -56,6 +56,7 @@ from app.domains.alerts.repository import (
     SinkLimitExceededError,
     alert_sink_repository,
 )
+from app.domains.alerts.resubscribe_mail import ResubscribeMailer
 from app.domains.alerts.sealing import SinkSealer, sink_sealer
 from app.domains.alerts.ses import SesEmailSender
 from app.domains.alerts.sinks.email import EmailSinkConfig, validate_address
@@ -202,6 +203,24 @@ def get_mailer() -> ConfirmationMailer:
     )
 
 
+def get_resubscribe_mailer() -> ResubscribeMailer:
+    """Return the resubscribe mailer for the process settings, sending through SES.
+
+    Returns:
+        The mailer.
+    """
+    settings = get_settings()
+    recipients = email_recipient_repository(settings)
+    return ResubscribeMailer(
+        unsubscribes=email_unsubscribe_repository(settings),
+        recipients=recipients,
+        sender=SesEmailSender(configuration_set=settings.alert_email_configuration_set, single_attempt=True),
+        from_address=settings.alert_email_from,
+        api_url=settings.api_url,
+        cap=daily_email_cap(settings, recipients),
+    )
+
+
 OrgId = Annotated[str, Depends(current_org)]
 Repo = Annotated[AlertSinkRepository, Depends(get_repository)]
 Sealer = Annotated[SinkSealer, Depends(get_sealer)]
@@ -210,6 +229,7 @@ ResolverDep = Annotated[Resolver, Depends(get_resolver)]
 Mailer = Annotated[ConfirmationMailer, Depends(get_mailer)]
 Recipients = Annotated[EmailRecipientRepository, Depends(get_recipients)]
 Unsubscribes = Annotated[EmailUnsubscribeRepository, Depends(get_unsubscribes)]
+ResubscribeMail = Annotated[ResubscribeMailer, Depends(get_resubscribe_mailer)]
 
 
 def _found(repository: AlertSinkRepository, org_id: str, sink_id: str) -> StoredSink:
@@ -238,7 +258,7 @@ def _recipient_state(address: str, record: RecipientRecord | None, *, unsubscrib
     Args:
         address: The recipient.
         record: Its confirmation record in the org, None when it was never mailed.
-        unsubscribed: Whether it unsubscribed from the sink, which outranks its confirmation.
+        unsubscribed: Whether it unsubscribed from the org's alert email, which outranks its confirmation.
 
     Returns:
         The state, saying why the recipient was unconfirmed only while it is pending.
@@ -274,12 +294,12 @@ def _presented(
         sink.sink_id: EmailSinkConfig.model_validate(sink.config).recipients for sink in sinks if sink.type == "email"
     }
     records = recipients.records_for(org_id, [address for named in addresses.values() for address in named])
-    left = unsubscribes.unsubscribed_by_sink(org_id) if addresses else {}
+    left = unsubscribes.unsubscribed(org_id) if addresses else frozenset[str]()
     return [
         EmailAlertSink(
             **sink.model_dump(),
             recipient_status=tuple(
-                _recipient_state(address, records.get(address), unsubscribed=address in left.get(sink.sink_id, ()))
+                _recipient_state(address, records.get(address), unsubscribed=address.lower() in left)
                 for address in addresses[sink.sink_id]
             ),
         )
@@ -408,20 +428,35 @@ def _opened(sealer: SinkSealer, stored: StoredSink) -> dict[str, str]:
         ) from None
 
 
-async def _request_confirmations(mailer: ConfirmationMailer, sink: AlertSink) -> None:
+def _confirm_subscribed(mailer: ConfirmationMailer, unsubscribes: EmailUnsubscribeRepository, sink: AlertSink) -> None:
+    """Mail confirmation links to an email sink's unconfirmed recipients, except any that unsubscribed.
+
+    Args:
+        mailer: Mails the links.
+        unsubscribes: The unsubscribe repository.
+        sink: The saved sink.
+    """
+    left = unsubscribes.unsubscribed(sink.org_id)
+    recipients = EmailSinkConfig.model_validate(sink.config).recipients
+    mailer.request(sink.org_id, [address for address in recipients if address.lower() not in left])
+
+
+async def _request_confirmations(
+    mailer: ConfirmationMailer, unsubscribes: EmailUnsubscribeRepository, sink: AlertSink
+) -> None:
     """Mail confirmation links for an enabled email sink's unconfirmed recipients, best effort.
 
     The sink is already saved, so a failure here is logged and never fails the request.
 
     Args:
         mailer: Mails the links.
+        unsubscribes: The unsubscribe repository.
         sink: The saved sink.
     """
     if sink.type != "email" or not sink.enabled:
         return
     try:
-        config = EmailSinkConfig.model_validate(sink.config)
-        await asyncio.to_thread(mailer.request, sink.org_id, config.recipients)
+        await asyncio.to_thread(_confirm_subscribed, mailer, unsubscribes, sink)
     except Exception as error:  # noqa: BLE001
         _log.warning(
             "email confirmation request failed",
@@ -484,7 +519,7 @@ async def create_sink(  # noqa: PLR0913
         raise _error(status.HTTP_409_CONFLICT, SINK_LIMIT, "The org has the most alert sinks it may.") from None
     except SinkConflictError:
         raise _error(status.HTTP_409_CONFLICT, VERSION_CONFLICT, "The alert sink already exists.") from None
-    await _request_confirmations(mailer, sink)
+    await _request_confirmations(mailer, unsubscribes, sink)
     return _presented(recipients, unsubscribes, org_id, [sink])[0]
 
 
@@ -586,7 +621,7 @@ async def update_sink(  # noqa: PLR0913
         repository.replace(StoredSink(sink=changed, sealed=sealed), expected_version=body.version)
     except SinkConflictError:
         raise _error(status.HTTP_409_CONFLICT, VERSION_CONFLICT, "The alert sink changed since it was read.") from None
-    await _request_confirmations(mailer, changed)
+    await _request_confirmations(mailer, unsubscribes, changed)
     return _presented(recipients, unsubscribes, org_id, [changed])[0]
 
 
@@ -702,14 +737,14 @@ def resend_confirmation(  # noqa: PLR0913
 
     Raises:
         HTTPException: 404 for an unknown sink or recipient, 409 when the recipient already
-            confirmed, reported the email as spam or unsubscribed from the sink, 429 within the
+            confirmed, reported the email as spam or unsubscribed from the org, 429 within the
             cooldown or past the daily allowance, 502 when the provider refuses the email, 503
             when email is not configured.
     """
     address = _named_recipient(_found(repository, org_id, sink_id).sink, body.address)
-    if address in unsubscribes.unsubscribed(org_id, sink_id):
+    if address.lower() in unsubscribes.unsubscribed(org_id):
         raise _error(
-            status.HTTP_409_CONFLICT, RECIPIENT_UNSUBSCRIBED, "The recipient unsubscribed from this alert sink."
+            status.HTTP_409_CONFLICT, RECIPIENT_UNSUBSCRIBED, "The recipient unsubscribed from your alert email."
         )
     refusal = _resend_refusal(mailer.resend(org_id, address))
     if refusal is not None:
