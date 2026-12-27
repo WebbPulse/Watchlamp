@@ -81,6 +81,10 @@ Regenerate `.terraform.lock.hcl` after a provider change with
   the sign-in page (`[data-testid=page-sign-in]`)
 - **Status page** (`frontend/status-page`): the public status page. Today a
   shell rendering `[data-testid=page-status]`
+- **Brand** (`frontend/brand`): the Night Shift assets both SPAs share:
+  `theme.css` tokens, `fonts.css` and `fonts/`, `StatusGlyph.tsx`,
+  `contrast.ts`, the shared `prettier.config.js`, and `public/`, which each
+  app's Vite config serves as its `publicDir`
 - **Status page hosting** (`infra/status_pages.tf`): one distribution serves
   every page. The `status-host-router` CloudFront Function looks the Host up in
   the `watchlamp-<env>-status-hosts` KeyValueStore and rewrites `/status.json`
