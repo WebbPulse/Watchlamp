@@ -1,4 +1,5 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { ApiError } from '@webbpulse/api-client';
 import {
   createPendingGate,
   expectNoPlaceholderWhilePending,
@@ -31,6 +32,39 @@ function apiAnswering(pages: readonly MonitorPage[]) {
     getMonitor: () => Promise.reject(new Error('not used')),
   };
   return { api, cursors };
+}
+
+/**
+ * The error the API answers with when it no longer accepts a cursor.
+ *
+ * @returns The error.
+ */
+function invalidCursorError(): ApiError {
+  return new ApiError({
+    status: 400,
+    statusText: 'Bad Request',
+    method: 'GET',
+    url: '/v1/monitors',
+    body: {
+      success: false,
+      status: 400,
+      error_code: 'INVALID_CURSOR',
+      message: 'The cursor is not valid.',
+      request_id: 'test',
+    },
+  });
+}
+
+/**
+ * The names on the cards, in the order they are drawn.
+ *
+ * @returns The names.
+ */
+function shownNames(): (string | null)[] {
+  return screen
+    .getAllByRole('listitem')
+    .filter((item) => item.dataset['state'] !== undefined)
+    .map((item) => within(item).getByRole('link').textContent);
 }
 
 /**
@@ -132,38 +166,42 @@ describe('MonitorListPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('lists what needs a look first, down before degraded', async () => {
+  it('keeps the order the API lists monitors in across pages', async () => {
+    const zulu = { ...fixture('Payments webhook receiver'), name: 'Zulu' };
     const { api } = apiAnswering([
       {
+        items: [zulu, { ...fixture('Search'), name: 'Beta' }],
+        next_cursor: 'page-2',
+      },
+      {
         items: [
-          fixture('Checkout API'),
-          fixture('Legacy admin'),
-          fixture('Search'),
+          { ...fixture('Docs'), state: 'degraded', name: 'Alpha' },
+          { ...fixture('Checkout API'), name: 'Yankee' },
+          { ...fixture('Auth service'), name: 'Bravo' },
           fixture('EU edge (new)'),
-          fixture('Payments webhook receiver'),
+          fixture('Legacy admin'),
         ],
         next_cursor: null,
       },
     ]);
     renderDashboard(api, '/monitors');
 
-    const down = await cardFor('Payments webhook receiver');
-    expect(down).toHaveAttribute('data-state', 'down');
-    expect(
-      screen
-        .getAllByRole('listitem')
-        .filter((item) => item.dataset['state'] !== undefined)
-        .map((item) => within(item).getByRole('link').textContent)
-    ).toEqual([
-      'Payments webhook receiver',
-      'Search',
+    await cardFor('Zulu');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more monitors' }));
+    await cardFor('Yankee');
+
+    expect(shownNames()).toEqual([
+      'Zulu',
+      'Beta',
+      'Alpha',
       'EU edge (new)',
-      'Checkout API',
+      'Yankee',
+      'Bravo',
       'Legacy admin',
     ]);
     expect(
       within(screen.getByRole('region', { name: 'Needs a look' })).getByText(
-        '2'
+        '3'
       )
     ).toBeInTheDocument();
     expect(screen.queryByTestId('quiet-night')).not.toBeInTheDocument();
@@ -184,9 +222,12 @@ describe('MonitorListPage', () => {
   });
 
   it('speaks only for the monitors shown while pages remain', async () => {
+    const first = { items: [fixture('Checkout API')], next_cursor: 'page-2' };
     const { api } = apiAnswering([
-      { items: [fixture('Checkout API')], next_cursor: 'page-2' },
-      { items: [fixture('Payments webhook receiver')], next_cursor: null },
+      first,
+      first,
+      { items: [fixture('Docs')], next_cursor: null },
+      first,
     ]);
     renderDashboard(api, '/monitors');
 
@@ -199,9 +240,116 @@ describe('MonitorListPage', () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Load more monitors' }));
 
-    await cardFor('Payments webhook receiver');
+    expect(await screen.findByTestId('quiet-night')).toBeInTheDocument();
     expect(screen.queryByTestId('quiet-shown')).not.toBeInTheDocument();
+    expect(shownNames()).toEqual(['Checkout API', 'Docs']);
+  });
+
+  it('reads page one again and drops the all clear when a monitor went down between pages', async () => {
+    const checkout = fixture('Checkout API');
+    const docs = fixture('Docs');
+    const auth = fixture('Auth service');
+    const first = { items: [auth, checkout], next_cursor: 'page-2' };
+    const refreshed = createPendingGate<MonitorPage>();
+    const answers = [
+      Promise.resolve(first),
+      Promise.resolve(first),
+      Promise.resolve({ items: [docs], next_cursor: null }),
+      refreshed.promise,
+    ];
+    const cursors: (string | undefined)[] = [];
+    const api: WatchlampApi = {
+      source: 'live',
+      listMonitors: (options) => {
+        cursors.push(options?.cursor);
+        return (
+          answers[cursors.length - 1] ?? Promise.reject(new Error('no answer'))
+        );
+      },
+      getMonitor: () => Promise.reject(new Error('not used')),
+    };
+    renderDashboard(api, '/monitors');
+
+    await screen.findByTestId('quiet-shown');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more monitors' }));
+    await cardFor('Docs');
+    await waitFor(() => {
+      expect(cursors).toEqual([undefined, undefined, 'page-2', undefined]);
+    });
     expect(screen.queryByTestId('quiet-night')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('quiet-shown')).not.toBeInTheDocument();
+
+    refreshed.release({
+      items: [{ ...checkout, state: 'down' }, auth],
+      next_cursor: 'page-2b',
+    });
+
+    expect(
+      await screen.findByRole('region', { name: 'Needs a look' })
+    ).toHaveTextContent('Checkout API');
+    expect(shownNames()).toEqual(['Checkout API', 'Auth service', 'Docs']);
+    expect(screen.queryByTestId('quiet-night')).not.toBeInTheDocument();
+  });
+
+  it('claims nothing when page one cannot be read again', async () => {
+    const { api, cursors } = apiAnswering([
+      { items: [fixture('Checkout API')], next_cursor: null },
+    ]);
+    renderDashboard(api, '/monitors');
+
+    await cardFor('Checkout API');
+    await waitFor(() => {
+      expect(cursors).toEqual([undefined, undefined]);
+    });
+    expect(screen.queryByTestId('quiet-night')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('state-error')).not.toBeInTheDocument();
+  });
+
+  it('starts again from page one when the API rejects the cursor', async () => {
+    const down = fixture('Payments webhook receiver');
+    const cursors: (string | undefined)[] = [];
+    const answers = [
+      () => Promise.resolve({ items: [down], next_cursor: 'stale' }),
+      () => Promise.reject(invalidCursorError()),
+      () =>
+        Promise.resolve({
+          items: [down, fixture('Search')],
+          next_cursor: 'fresh',
+        }),
+      () => Promise.resolve({ items: [fixture('Docs')], next_cursor: null }),
+    ];
+    const api: WatchlampApi = {
+      source: 'live',
+      listMonitors: (options) => {
+        cursors.push(options?.cursor);
+        const answer = answers[cursors.length - 1];
+        return answer === undefined
+          ? Promise.reject(new Error('no answer'))
+          : answer();
+      },
+      getMonitor: () => Promise.reject(new Error('not used')),
+    };
+    const { container } = renderDashboard(api, '/monitors');
+    let sawError = false;
+    const observer = new MutationObserver(() => {
+      sawError ||= screen.queryByTestId('state-error') !== null;
+    });
+    observer.observe(container, { childList: true, subtree: true });
+
+    await cardFor('Payments webhook receiver');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more monitors' }));
+    await cardFor('Search');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more monitors' }));
+    await cardFor('Docs');
+    observer.disconnect();
+
+    expect(cursors).toEqual([undefined, 'stale', undefined, 'fresh']);
+    expect(shownNames()).toEqual([
+      'Payments webhook receiver',
+      'Search',
+      'Docs',
+    ]);
+    expect(sawError).toBe(false);
   });
 
   it('shows the error and never all quiet when a page fails to load', async () => {

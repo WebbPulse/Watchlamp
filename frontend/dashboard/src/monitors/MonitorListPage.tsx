@@ -1,48 +1,11 @@
-import { usePagedList } from '@webbpulse/api-client/react';
 import { Button } from '@webbpulse/ui';
-import { useCallback, useState } from 'react';
 
-import type { WatchlampApi } from '../api/client';
 import { useWatchlampApi } from '../api/context';
-import type { Monitor } from '../api/schemas';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyMessage, ErrorState, LoadingState } from '../components/states';
-import { describeCount, type ListTotal } from './display';
+import { describeCount } from './display';
 import { MonitorGroups } from './MonitorGroups';
-
-/**
- * Reads the monitor list page by page and keeps the total the first page
- * reported, when the API reports one.
- *
- * @param api - The client to read through.
- * @returns The paged list and the reported total.
- */
-function useMonitorPages(api: WatchlampApi) {
-  const [total, setTotal] = useState<ListTotal | null>(null);
-  const fetchPage = useCallback(
-    async (cursor: string | undefined, { signal }: { signal: AbortSignal }) => {
-      const page = await api.listMonitors({ cursor, signal });
-      if (cursor === undefined) {
-        setTotal(
-          page.total === undefined || page.total === null
-            ? null
-            : {
-                total: page.total,
-                isLowerBound: page.total_is_lower_bound ?? false,
-              }
-        );
-      }
-      return { items: page.items, nextCursor: page.next_cursor ?? null };
-    },
-    [api]
-  );
-  const list = usePagedList<Monitor>({
-    fetchPage,
-    queryKey: ['monitors', api.source],
-    getKey: (monitor) => monitor.monitor_id,
-  });
-  return { list, total };
-}
+import { useMonitorPages } from './useMonitorPages';
 
 /**
  * The list body: loading, error, empty, or the groups with their pager.
@@ -51,10 +14,11 @@ function useMonitorPages(api: WatchlampApi) {
  */
 function MonitorList() {
   const api = useWatchlampApi();
-  const { list, total } = useMonitorPages(api);
+  const list = useMonitorPages(api);
+  const { monitors } = list;
 
-  if (list.items === null) {
-    if (list.error !== null && list.error !== undefined) {
+  if (monitors === null) {
+    if (list.error !== null) {
       return (
         <ErrorState
           error={list.error}
@@ -66,7 +30,7 @@ function MonitorList() {
     return <LoadingState label="Loading monitors" rows={8} />;
   }
 
-  if (list.items.length === 0) {
+  if (monitors.length === 0) {
     return (
       <EmptyMessage
         title="No monitors yet"
@@ -82,14 +46,14 @@ function MonitorList() {
         data-testid="monitor-count"
         aria-live="polite"
       >
-        {describeCount(list.items.length, list.hasMore, total)}
+        {describeCount(monitors.length, list.hasMore, list.total)}
       </p>
       <MonitorGroups
-        monitors={list.items}
+        monitors={monitors}
         hasMore={list.hasMore}
-        hasFailed={list.error !== null && list.error !== undefined}
+        claim={list.claim}
       />
-      {list.error !== null && list.error !== undefined ? (
+      {list.error !== null ? (
         <ErrorState
           error={list.error}
           fallback="The next page of monitors could not be loaded."

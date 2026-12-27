@@ -16,14 +16,16 @@ test('lists monitors with their state, target and interval', async ({
   await expect(checkout).toContainText('api.example.com/v2/checkout/health');
   await expect(checkout).toContainText('30s');
 
+  await expect(page.getByTestId('monitor-count')).toHaveText(
+    '25 shown, more to load'
+  );
+
+  await page.getByRole('button', { name: 'Load more monitors' }).click();
   const fresh = page
     .getByRole('region', { name: 'Waiting' })
     .getByRole('listitem')
     .filter({ hasText: 'EU edge (new)' });
   await expect(fresh).toContainText('No checks yet');
-  await expect(page.getByTestId('monitor-count')).toHaveText(
-    '25 shown, more to load'
-  );
   expect(errors).toEqual([]);
 });
 

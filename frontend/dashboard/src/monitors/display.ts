@@ -153,7 +153,7 @@ export function describeCount(
 /** The groups the monitor list is drawn in. */
 export type MonitorGroupKey = 'attention' | 'waiting' | 'quiet' | 'paused';
 
-/** The groups in the order they are read, each with the states it holds in order. */
+/** The groups in the order they are read, each with the states it holds. */
 const GROUPS: readonly {
   readonly key: MonitorGroupKey;
   readonly title: string;
@@ -173,8 +173,9 @@ export interface MonitorGroup {
 }
 
 /**
- * Groups monitors by state: down, then degraded, then those waiting on a
- * first check, up and paused. Within a state the API's order is kept.
+ * Groups monitors by state: those that need a look, then those waiting on a
+ * first check, up and paused. Within a group the API's order is kept, which
+ * puts down before degraded.
  *
  * @param monitors - The monitors loaded so far.
  * @returns The groups that hold at least one monitor, in reading order.
@@ -185,8 +186,8 @@ export function groupMonitors(
   return GROUPS.map(({ key, title, states }) => ({
     key,
     title,
-    monitors: states.flatMap((state) =>
-      monitors.filter((monitor) => displayState(monitor) === state)
+    monitors: monitors.filter((monitor) =>
+      states.includes(displayState(monitor))
     ),
   })).filter((group) => group.monitors.length > 0);
 }
