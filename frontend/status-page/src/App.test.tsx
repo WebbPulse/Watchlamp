@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { clearPolledQueryCache } from '@webbpulse/api-client/react';
 import {
   createPendingGate,
@@ -7,9 +7,24 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { STATUS_POLL_INTERVAL_MS } from './query';
-import type { StatusDocument } from './status';
+import {
+  STALE_AFTER_MS,
+  StatusPageNotFoundError,
+  type StatusDocument,
+} from './status';
 import { groupComponents } from './grouping';
 import { statusFixture } from './fixtures';
+
+const GENERATED_AT = Date.parse('2026-12-09T12:00:00Z');
+
+/**
+ * Reads a time five minutes after the fixture was generated.
+ *
+ * @returns The time, in epoch milliseconds.
+ */
+function shortlyAfter(): number {
+  return GENERATED_AT + 5 * 60_000;
+}
 
 /**
  * Renders the app with a document that loads successfully.
@@ -17,7 +32,9 @@ import { statusFixture } from './fixtures';
  * @returns The rendered app's main element, once the document is shown.
  */
 async function renderLoaded(): Promise<HTMLElement> {
-  render(<App load={() => Promise.resolve(statusFixture())} />);
+  render(
+    <App load={() => Promise.resolve(statusFixture())} now={shortlyAfter} />
+  );
   await screen.findByTestId('overall-status');
   return screen.getByTestId('page-status');
 }
@@ -81,12 +98,125 @@ describe('App', () => {
     expect(load).toHaveBeenCalled();
   });
 
-  it('shows an error when the document cannot be loaded', async () => {
-    render(<App load={() => Promise.reject(new Error('down'))} />);
+  it('shows a retrying error when the first load fails', async () => {
+    const load = vi
+      .fn<(signal: AbortSignal) => Promise<StatusDocument>>()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValue(statusFixture());
+    render(<App load={load} now={shortlyAfter} />);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /^This status page could not be loaded\. Try again shortly\.$/
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'This status page could not be loaded. Retrying automatically.'
     );
+    expect(screen.queryByTestId('not-found')).toBeNull();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByTestId('overall-status')).toHaveTextContent(
+      'Some systems are degraded'
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([403, 404])(
+    'shows a not-found page when status.json answers %i',
+    async (code) => {
+      render(
+        <App
+          load={() => Promise.reject(new StatusPageNotFoundError(code))}
+          now={shortlyAfter}
+        />
+      );
+
+      expect(
+        await screen.findByRole('heading', {
+          level: 1,
+          name: 'Status page not found',
+        })
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('not-found')).toHaveTextContent(
+        'There is no status page at this address.'
+      );
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(document.title).toBe('Status page not found');
+    }
+  );
+
+  it('keeps the last document with a retrying banner when a refresh fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(shortlyAfter());
+    const load = vi
+      .fn<(signal: AbortSignal) => Promise<StatusDocument>>()
+      .mockResolvedValueOnce(statusFixture())
+      .mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<App load={load} />);
+    await screen.findByTestId('overall-status');
+    expect(screen.queryByTestId('refresh-failed')).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STATUS_POLL_INTERVAL_MS + 1_000);
+    });
+    const banner = await screen.findByTestId('refresh-failed');
+    expect(banner).toHaveRole('alert');
+    expect(banner).toHaveTextContent(
+      "Couldn't load the latest status. Last updated 1 minute ago; retrying."
+    );
+    expect(screen.getByTestId('overall-status')).toHaveTextContent(
+      'Some systems are degraded'
+    );
+  });
+
+  it('keeps the last document when a refresh answers not found', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(shortlyAfter());
+    const load = vi
+      .fn<(signal: AbortSignal) => Promise<StatusDocument>>()
+      .mockResolvedValueOnce(statusFixture())
+      .mockRejectedValue(new StatusPageNotFoundError(404));
+    render(<App load={load} />);
+    await screen.findByTestId('overall-status');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STATUS_POLL_INTERVAL_MS + 1_000);
+    });
+
+    expect(await screen.findByTestId('refresh-failed')).toBeInTheDocument();
+    expect(screen.queryByTestId('not-found')).toBeNull();
+  });
+
+  it('warns when the document is older than the stale threshold', async () => {
+    render(
+      <App
+        load={() => Promise.resolve(statusFixture())}
+        now={() => GENERATED_AT + STALE_AFTER_MS + 60 * 60_000}
+      />
+    );
+
+    expect(await screen.findByTestId('stale-status')).toHaveTextContent(
+      'This status may be out of date: it was last published 27 hours ago.'
+    );
+    expect(screen.getByTestId('stale-status')).toHaveRole('status');
+    expect(screen.queryByTestId('refresh-failed')).toBeNull();
+  });
+
+  it('does not warn at the stale threshold itself', async () => {
+    render(
+      <App
+        load={() => Promise.resolve(statusFixture())}
+        now={() => GENERATED_AT + STALE_AFTER_MS}
+      />
+    );
+
+    await screen.findByTestId('overall-status');
+    expect(screen.queryByTestId('stale-status')).toBeNull();
+  });
+
+  it('shows no banner for a current document', async () => {
+    await renderLoaded();
+
+    expect(screen.queryByTestId('stale-status')).toBeNull();
+    expect(screen.queryByTestId('refresh-failed')).toBeNull();
   });
 
   it('shows the overall status and page title', async () => {
@@ -160,7 +290,7 @@ describe('App', () => {
     const quiet = statusFixture();
     quiet.incidents = { open: [], recent: [] };
     quiet.maintenance = [];
-    render(<App load={() => Promise.resolve(quiet)} />);
+    render(<App load={() => Promise.resolve(quiet)} now={shortlyAfter} />);
 
     expect(
       await screen.findByText('No incidents in the last 14 days.')

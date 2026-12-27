@@ -1,5 +1,12 @@
 :root {
   color-scheme: light dark;
+  --notice-radius: 0.5rem;
+  --notice-error-bg: light-dark(#fef2f2, #3b1212);
+  --notice-error-fg: light-dark(#991b1b, #fecaca);
+  --notice-error-border: light-dark(#fca5a5, #7f1d1d);
+  --notice-stale-bg: light-dark(#fffbeb, #3a2a05);
+  --notice-stale-fg: light-dark(#92400e, #fde68a);
+  --notice-stale-border: light-dark(#fcd34d, #78350f);
   font-family:
     system-ui,
     -apple-system,
@@ -139,4 +146,50 @@ footer {
 
 .wp-skeleton-meta {
   width: 15%;
+}
+
+.notices {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.wp-load-error,
+.notice-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: var(--notice-radius);
+  border: 1px solid;
+}
+
+.wp-load-error {
+  background: var(--notice-error-bg);
+  color: var(--notice-error-fg);
+  border-color: var(--notice-error-border);
+}
+
+.wp-load-error button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: var(--notice-radius);
+  padding: 0.25rem 0.75rem;
+  cursor: pointer;
+}
+
+.wp-load-error button:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.notice-stale {
+  background: var(--notice-stale-bg);
+  color: var(--notice-stale-fg);
+  border-color: var(--notice-stale-border);
 }
