@@ -51,11 +51,6 @@ export interface ReadOptions {
 export interface WatchlampApi {
   /** Where the data comes from, so the frame can mark fixture data. */
   readonly source: DataSource;
-  /**
-   * Whether a tenant session exists to read with. The dashboard sends no
-   * tenant request without one, since the API would refuse it.
-   */
-  readonly signedIn: boolean;
   /** Lists one page of the org's monitors. */
   listMonitors(options?: ListOptions): Promise<MonitorPage>;
   /** Reads one monitor. */
@@ -64,25 +59,19 @@ export interface WatchlampApi {
 
 /** What {@link createLiveApi} builds the client from. */
 export interface LiveApiOptions {
-  /** The HTTP client bound to the API origin. */
+  /** The HTTP client bound to the API origin and the session. */
   readonly http: ApiClient;
-  /** Whether a tenant session exists. */
-  readonly signedIn: boolean;
 }
 
 /**
  * Builds the client that reads the Watchlamp API.
  *
- * @param options - The HTTP client and whether a session exists.
+ * @param options - The HTTP client.
  * @returns The live client.
  */
-export function createLiveApi({
-  http,
-  signedIn,
-}: LiveApiOptions): WatchlampApi {
+export function createLiveApi({ http }: LiveApiOptions): WatchlampApi {
   return {
     source: 'live',
-    signedIn,
     async listMonitors(options: ListOptions = {}): Promise<MonitorPage> {
       const response = await http.get(API_ROUTES.listMonitors.path, {
         parse: monitorPageSchema,

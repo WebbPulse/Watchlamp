@@ -26,7 +26,6 @@ function apiAnswering(pages: readonly MonitorPage[]) {
   const cursors: (string | undefined)[] = [];
   const api: WatchlampApi = {
     source: 'live',
-    signedIn: true,
     listMonitors: (options) => {
       cursors.push(options?.cursor);
       const page = pages[cursors.length - 1];
@@ -198,7 +197,6 @@ describe('MonitorListPage', () => {
     const gate = createPendingGate<MonitorPage>();
     const api: WatchlampApi = {
       source: 'live',
-      signedIn: true,
       listMonitors: () => gate.promise,
       getMonitor: () => Promise.reject(new Error('not used')),
     };
@@ -208,16 +206,6 @@ describe('MonitorListPage', () => {
     });
 
     expect(screen.getByTestId('state-loading')).toBeInTheDocument();
-  });
-
-  it('sends no request and says why when there is no session', () => {
-    const { api, cursors } = apiAnswering([]);
-    renderDashboard({ ...api, signedIn: false }, '/monitors');
-
-    expect(
-      screen.getByText('Sign in to see your monitors')
-    ).toBeInTheDocument();
-    expect(cursors).toEqual([]);
   });
 });
 

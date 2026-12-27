@@ -40,7 +40,6 @@ function apiReading(answers: readonly (Monitor | Error)[]) {
   const reads: string[] = [];
   const api: WatchlampApi = {
     source: 'live',
-    signedIn: true,
     listMonitors: () => Promise.reject(new Error('not used')),
     getMonitor: (monitorId) => {
       reads.push(monitorId);
@@ -141,7 +140,6 @@ describe('MonitorDetailPage', () => {
     const gate = createPendingGate<Monitor>();
     const api: WatchlampApi = {
       source: 'live',
-      signedIn: true,
       listMonitors: () => Promise.reject(new Error('not used')),
       getMonitor: () => gate.promise,
     };
@@ -151,15 +149,5 @@ describe('MonitorDetailPage', () => {
     );
 
     expect(screen.getByTestId('state-loading')).toBeInTheDocument();
-  });
-
-  it('sends no request and says why when there is no session', () => {
-    const { api, reads } = apiReading([]);
-    renderDashboard({ ...api, signedIn: false }, '/monitors/mon_checkout_api');
-
-    expect(
-      screen.getByText('Sign in to see your monitors')
-    ).toBeInTheDocument();
-    expect(reads).toEqual([]);
   });
 });

@@ -83,6 +83,10 @@ const TEXT_PAIRS: readonly (readonly [string, string])[] = [
   ['wl-text-faint', 'wl-surface'],
   ['wl-text-muted', 'wl-page'],
   ['wl-header-muted', 'wl-header-bg'],
+  ['wl-header-text', 'wl-header-bg'],
+  ['wl-header-text', 'wl-header-hover'],
+  ['wl-text', 'wl-surface-sunken'],
+  ['wl-signal-text', 'wl-signal'],
 ];
 
 describe.each([

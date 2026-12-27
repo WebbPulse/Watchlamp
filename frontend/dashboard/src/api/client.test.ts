@@ -45,7 +45,7 @@ function liveApiAnswering(status: number, body: unknown) {
     probePath: null,
     shareReads: false,
   });
-  return { api: createLiveApi({ http, signedIn: true }), seen };
+  return { api: createLiveApi({ http }), seen };
 }
 
 const [monitor] = fixtureMonitors();

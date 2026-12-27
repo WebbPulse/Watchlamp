@@ -1,4 +1,6 @@
 import { render, type RenderResult } from '@testing-library/react';
+import type { AuthClient } from '@webbpulse/auth';
+import { createStubAuthClient } from '@webbpulse/auth/testing';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -9,27 +11,49 @@ import { App } from './App';
 export const TEST_API_BASE_URL = 'https://api.example.test';
 
 /**
- * Renders the whole dashboard at one path with the given client.
+ * Renders the whole dashboard at one path with the given client, signed in
+ * unless another session is given.
  *
  * @param api - The client the pages read through.
  * @param path - The path to open.
+ * @param auth - The session.
  * @returns The render result.
  */
-export function renderDashboard(api: WatchlampApi, path = '/'): RenderResult {
-  return render(dashboardAt(api, path));
+export function renderDashboard(
+  api: WatchlampApi,
+  path = '/',
+  auth: AuthClient<unknown> = signedInStub()
+): RenderResult {
+  return render(dashboardAt(api, path, auth));
 }
 
 /**
- * The whole dashboard at one path with the given client, unrendered.
+ * The whole dashboard at one path with the given client, unrendered,
+ * signed in unless another session is given.
  *
  * @param api - The client the pages read through.
  * @param path - The path to open.
+ * @param auth - The session.
  * @returns The element.
  */
-export function dashboardAt(api: WatchlampApi, path = '/'): ReactElement {
+export function dashboardAt(
+  api: WatchlampApi,
+  path = '/',
+  auth: AuthClient<unknown> = signedInStub()
+): ReactElement {
   return (
     <MemoryRouter initialEntries={[path]}>
-      <App api={api} apiBaseUrl={TEST_API_BASE_URL} />
+      <App api={api} auth={auth} apiBaseUrl={TEST_API_BASE_URL} />
     </MemoryRouter>
   );
+}
+
+/**
+ * A session that is signed in and sends no request. The API names no user, so
+ * neither does the stub.
+ *
+ * @returns The auth client.
+ */
+function signedInStub(): AuthClient<unknown> {
+  return createStubAuthClient<unknown>({ user: null });
 }

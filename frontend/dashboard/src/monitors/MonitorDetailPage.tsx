@@ -7,7 +7,6 @@ import { Link, useParams } from 'react-router-dom';
 import { useWatchlampApi } from '../api/context';
 import type { Monitor } from '../api/schemas';
 import { PageHeader } from '../components/PageHeader';
-import { RequireSession } from '../components/RequireSession';
 import { EmptyMessage, ErrorState, LoadingState } from '../components/states';
 import {
   describeAssertion,
@@ -225,9 +224,7 @@ export function MonitorDetailPage() {
   const { monitorId = '' } = useParams();
   return (
     <section className="wl-page" data-testid="page-monitor-detail">
-      <RequireSession subject="monitors">
-        <MonitorDetail monitorId={monitorId} />
-      </RequireSession>
+      <MonitorDetail monitorId={monitorId} />
     </section>
   );
 }
