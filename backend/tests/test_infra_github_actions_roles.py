@@ -113,3 +113,16 @@ def test_the_e2e_statements_come_from_the_api_module_and_reach_only_the_deploy_r
         re.MULTILINE,
     )
     assert "] : statement if local.e2e_isolation_enabled]" in isolation
+
+
+def test_the_deploy_role_invokes_only_qualified_api_function_arns() -> None:
+    roles = _infra_source("iam_github_actions.tf")
+    deploy = _module_block(roles, "github_actions_role")
+
+    assert re.search(
+        r'sid\s*=\s*"SmokeInvokeApi"\s*'
+        r'actions\s*=\s*\["lambda:InvokeFunction"\]\s*'
+        r'resources\s*=\s*\["\$\{module\.api_lambda\.function_arn\}:\*"\]',
+        deploy,
+    )
+    assert roles.count("lambda:InvokeFunction") == 1

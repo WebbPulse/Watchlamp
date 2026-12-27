@@ -16,7 +16,7 @@ module "github_actions_role" {
     {
       sid       = "SmokeInvokeApi"
       actions   = ["lambda:InvokeFunction"]
-      resources = [module.api_lambda.alias_arn]
+      resources = ["${module.api_lambda.function_arn}:*"]
     },
   ], local.github_actions_e2e_statements, flatten(module.staging_access_gate[*].ci_reader_policy_statements))
 
