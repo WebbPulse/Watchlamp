@@ -1822,7 +1822,7 @@
       },
       "RecipientState": {
         "additionalProperties": false,
-        "description": "Whether one recipient of an email sink receives its alerts yet.\n\nAttributes:\n    address: The recipient, as the sink's configuration names it.\n    status: `confirmed` once the recipient followed a confirmation link, else `pending`.\n    last_sent_at: When the latest confirmation email went out, None when none has.",
+        "description": "Whether one recipient of an email sink receives its alerts yet.\n\nAttributes:\n    address: The recipient, as the sink's configuration names it.\n    status: `confirmed` once the recipient followed a confirmation link, else `pending`.\n    last_sent_at: When the latest confirmation email went out, None when none has.\n    unconfirmed_reason: Why a pending recipient was taken off alert email: its server\n        refused an email for good (`bounce`) or it reported one as spam (`complaint`).\n        None when neither happened since it last confirmed.\n    unconfirmed_at: When that was reported.",
         "properties": {
           "address": {
             "title": "Address",
@@ -1846,6 +1846,32 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "unconfirmed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unconfirmed At"
+          },
+          "unconfirmed_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bounce",
+                  "complaint"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unconfirmed Reason"
           }
         },
         "required": [

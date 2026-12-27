@@ -64,6 +64,7 @@ jobs:
           DEPLOY_TARGETS=$(jq -cn --arg prefix "$PREFIX" '{
             ($prefix + "-api"): ["live"],
             ($prefix + "-alert-worker"): ["live"],
+            ($prefix + "-email-feedback"): ["live"],
             ($prefix + "-check-worker"): ["live"],
             ($prefix + "-status-renderer"): ["live"]
           }')

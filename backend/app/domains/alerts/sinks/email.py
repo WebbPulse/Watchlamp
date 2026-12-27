@@ -157,6 +157,7 @@ class EmailSink:
             return DeliveryResult(status="dropped_for_cap", detail="the org's daily alert email cap is reached")
         rendered = render_alert_email(delivery.event)
         message = EmailMessage(
+            org_id=org_id,
             sender=self._from,
             recipients=recipients,
             subject=rendered.subject,
