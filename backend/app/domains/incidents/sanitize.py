@@ -18,8 +18,8 @@ MAX_UNESCAPE_ROUNDS: Final = 5
 NEUTRAL_TARGET: Final = "#"
 """What an unsafe link target is replaced with."""
 
-_INLINE_TARGET: Final = re.compile(r"(\]\()\s*(<[^>]*>|[^)\s]*)")
-_REFERENCE_TARGET: Final = re.compile(r"^( {0,3}\[[^\]]+\]:[ \t]*)(<[^>]*>|\S+)", re.MULTILINE)
+_INLINE_TARGET: Final = re.compile(r"(\]\()\s*(<[^<>]*>|[^)\s]*)")
+_REFERENCE_TARGET: Final = re.compile(r"^( {0,3}\[[^\]]+\]:[ \t]*)(<[^<>]*>|\S+)", re.MULTILINE)
 _AUTOLINK: Final = re.compile(r"<([A-Za-z][A-Za-z0-9+.\-]*:[^<>\s]*)>")
 _CONTROL: Final = re.compile(r"[\x00-\x20\x7f]+")
 

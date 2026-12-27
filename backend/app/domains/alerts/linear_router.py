@@ -28,10 +28,10 @@ from app.domains.alerts.linear import (
     LinearTeam,
     build_authorize_url,
     build_teams_request,
-    issue_oauth_state,
+    issue_install_state,
     parse_linear_query,
     teams_from,
-    verify_oauth_state,
+    verify_install_state,
 )
 from app.domains.alerts.linear_client import (
     LinearApp,
@@ -230,7 +230,7 @@ def start_install(org_id: OrgId, app: App, state_key: StateKey) -> LinearInstall
         raise _error(
             status.HTTP_503_SERVICE_UNAVAILABLE, LINEAR_UNAVAILABLE, "The Linear install cannot be signed right now."
         )
-    state = issue_oauth_state(state_key, org_id, _now())
+    state = issue_install_state(state_key, org_id, _now())
     return LinearInstallStart(authorize_url=build_authorize_url(app.client_id, app.redirect_uri, state))
 
 
@@ -297,7 +297,7 @@ async def complete_install(  # noqa: PLR0913
         raise _error(
             status.HTTP_503_SERVICE_UNAVAILABLE, LINEAR_UNAVAILABLE, "The Linear install cannot be verified right now."
         )
-    verification = verify_oauth_state(body.state, state_key, _now())
+    verification = verify_install_state(body.state, state_key, _now())
     if verification.result != "valid" or verification.claims is None or verification.claims.org_id != org_id:
         raise _error(status.HTTP_400_BAD_REQUEST, INVALID_STATE, "The install link is invalid or expired.")
     try:

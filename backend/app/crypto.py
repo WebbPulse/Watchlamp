@@ -69,7 +69,7 @@ class SecretsManagerMasterKey:
             try:
                 response = self._secrets_client().get_secret_value(SecretId=self._secret_id)
             except (BotoCoreError, ClientError):
-                _log.exception("Failed to read the envelope master key from %s", self._secret_id)
+                _log.exception("Failed to read the envelope master key from Secrets Manager")
                 return None
             raw = response.get("SecretString")
             if not isinstance(raw, str) or not raw:

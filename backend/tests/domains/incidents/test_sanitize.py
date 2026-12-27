@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from app.domains.incidents.sanitize import is_safe_target, sanitize_markdown
@@ -98,3 +100,19 @@ def test_ampersands_and_quotes_become_entities() -> None:
 def test_is_safe_target(target: str, *, safe: bool) -> None:
     """Only relative targets and http, https and mailto pass."""
     assert is_safe_target(target) is safe
+
+
+@pytest.mark.parametrize("unit", ["](<", "](<a", "[a]: <", "\n[a]: <x"])
+def test_adversarial_link_targets_finish_quickly(unit: str) -> None:
+    """Long runs of unclosed link targets are sanitized in linear time, not polynomial."""
+    body = unit * 50_000
+    started = time.perf_counter()
+
+    sanitize_markdown(body)
+
+    assert time.perf_counter() - started < 1.0
+
+
+def test_angle_bracketed_script_targets_are_neutralised() -> None:
+    """A script target wrapped in angle brackets is replaced like a bare one."""
+    assert sanitize_markdown("[a](<javascript:alert(1)>)") == "[a](#)"
