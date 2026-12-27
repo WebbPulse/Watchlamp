@@ -35,6 +35,7 @@ from app.domains.alerts.email_confirmations import (
     hash_secret,
     parse_token,
 )
+from app.domains.alerts.email_unsubscribes import EmailUnsubscribeRepository, email_unsubscribe_repository
 from app.domains.alerts.records import (
     AlertSink,
     DeliveryRecord,
@@ -69,6 +70,7 @@ SINK_TYPE_UNAVAILABLE: Final = "SINK_TYPE_UNAVAILABLE"
 SINK_LIMIT: Final = "SINK_LIMIT_EXCEEDED"
 SECRETS_UNAVAILABLE: Final = "SECRETS_UNAVAILABLE"
 RECIPIENT_CONFIRMED: Final = "RECIPIENT_ALREADY_CONFIRMED"
+RECIPIENT_UNSUBSCRIBED: Final = "RECIPIENT_UNSUBSCRIBED"
 RESEND_COOLDOWN_ACTIVE: Final = "RESEND_COOLDOWN"
 EMAIL_CAP_REACHED: Final = "EMAIL_CAP_REACHED"
 EMAIL_SEND_FAILED: Final = "EMAIL_SEND_FAILED"
@@ -172,6 +174,15 @@ def get_recipients() -> EmailRecipientRepository:
     return email_recipient_repository(get_settings())
 
 
+def get_unsubscribes() -> EmailUnsubscribeRepository:
+    """Return the email unsubscribe repository for the process settings.
+
+    Returns:
+        The repository.
+    """
+    return email_unsubscribe_repository(get_settings())
+
+
 def get_mailer() -> ConfirmationMailer:
     """Return the confirmation mailer for the process settings, sending through SES.
 
@@ -196,6 +207,7 @@ Registry = Annotated[SinkRegistry, Depends(get_registry)]
 ResolverDep = Annotated[Resolver, Depends(get_resolver)]
 Mailer = Annotated[ConfirmationMailer, Depends(get_mailer)]
 Recipients = Annotated[EmailRecipientRepository, Depends(get_recipients)]
+Unsubscribes = Annotated[EmailUnsubscribeRepository, Depends(get_unsubscribes)]
 
 
 def _found(repository: AlertSinkRepository, org_id: str, sink_id: str) -> StoredSink:
@@ -218,30 +230,38 @@ def _found(repository: AlertSinkRepository, org_id: str, sink_id: str) -> Stored
     return stored
 
 
-def _recipient_state(record: RecipientRecord) -> RecipientState:
-    """Read a recipient's state from its confirmation record.
+def _recipient_state(address: str, record: RecipientRecord | None, *, unsubscribed: bool) -> RecipientState:
+    """Describe one recipient of one email sink.
 
     Args:
-        record: The record.
+        address: The recipient.
+        record: Its confirmation record in the org, None when it was never mailed.
+        unsubscribed: Whether it unsubscribed from the sink, which outranks its confirmation.
 
     Returns:
-        The state, saying why the recipient was unconfirmed only while it still is.
+        The state, saying why the recipient was unconfirmed only while it is pending.
     """
-    pending = record.status == "pending"
+    if record is None:
+        return RecipientState(address=address, status="unsubscribed" if unsubscribed else "pending")
+    shown = "unsubscribed" if unsubscribed else record.status
+    pending = shown == "pending"
     return RecipientState(
-        address=record.address,
-        status=record.status,
+        address=address,
+        status=shown,
         last_sent_at=record.last_sent_at,
         unconfirmed_reason=record.unconfirmed_reason if pending else None,
         unconfirmed_at=record.unconfirmed_at if pending else None,
     )
 
 
-def _presented(recipients: EmailRecipientRepository, org_id: str, sinks: list[AlertSink]) -> list[AlertSink]:
-    """Add each email sink's recipient confirmation states to it, leaving other types alone.
+def _presented(
+    recipients: EmailRecipientRepository, unsubscribes: EmailUnsubscribeRepository, org_id: str, sinks: list[AlertSink]
+) -> list[AlertSink]:
+    """Add each email sink's recipient states to it, leaving other types alone.
 
     Args:
         recipients: The confirmation repository.
+        unsubscribes: The unsubscribe repository.
         org_id: The org that owns the sinks.
         sinks: The stored sinks.
 
@@ -252,12 +272,12 @@ def _presented(recipients: EmailRecipientRepository, org_id: str, sinks: list[Al
         sink.sink_id: EmailSinkConfig.model_validate(sink.config).recipients for sink in sinks if sink.type == "email"
     }
     records = recipients.records_for(org_id, [address for named in addresses.values() for address in named])
-    states = {address: _recipient_state(record) for address, record in records.items()}
+    left = unsubscribes.unsubscribed_by_sink(org_id) if addresses else {}
     return [
         EmailAlertSink(
             **sink.model_dump(),
             recipient_status=tuple(
-                states.get(address, RecipientState(address=address, status="pending"))
+                _recipient_state(address, records.get(address), unsubscribed=address in left.get(sink.sink_id, ()))
                 for address in addresses[sink.sink_id]
             ),
         )
@@ -418,6 +438,7 @@ async def create_sink(  # noqa: PLR0913
     resolver: ResolverDep,
     mailer: Mailer,
     recipients: Recipients,
+    unsubscribes: Unsubscribes,
 ) -> EmailAlertSink | AlertSink:
     """Add an alert sink to the caller's org, mailing an email sink's confirmation links.
 
@@ -430,6 +451,7 @@ async def create_sink(  # noqa: PLR0913
         resolver: Resolves hostnames for the SSRF guard.
         mailer: Mails confirmation links to an email sink's unconfirmed recipients.
         recipients: The confirmation repository.
+        unsubscribes: The unsubscribe repository.
 
     Returns:
         The sink, without its secrets.
@@ -461,27 +483,30 @@ async def create_sink(  # noqa: PLR0913
     except SinkConflictError:
         raise _error(status.HTTP_409_CONFLICT, VERSION_CONFLICT, "The alert sink already exists.") from None
     await _request_confirmations(mailer, sink)
-    return _presented(recipients, org_id, [sink])[0]
+    return _presented(recipients, unsubscribes, org_id, [sink])[0]
 
 
 @router.get("")
-def list_sinks(org_id: OrgId, repository: Repo, recipients: Recipients) -> AlertSinkList:
+def list_sinks(org_id: OrgId, repository: Repo, recipients: Recipients, unsubscribes: Unsubscribes) -> AlertSinkList:
     """List the caller's alert sinks, oldest first.
 
     Args:
         org_id: The caller's org.
         repository: The sink repository.
         recipients: The confirmation repository.
+        unsubscribes: The unsubscribe repository.
 
     Returns:
         The sinks, without their secrets.
     """
     sinks = [stored.sink for stored in repository.all_for(org_id)]
-    return AlertSinkList(items=[*_presented(recipients, org_id, sinks)])
+    return AlertSinkList(items=[*_presented(recipients, unsubscribes, org_id, sinks)])
 
 
 @router.get("/{sink_id}")
-def get_sink(sink_id: str, org_id: OrgId, repository: Repo, recipients: Recipients) -> EmailAlertSink | AlertSink:
+def get_sink(
+    sink_id: str, org_id: OrgId, repository: Repo, recipients: Recipients, unsubscribes: Unsubscribes
+) -> EmailAlertSink | AlertSink:
     """Read one of the caller's alert sinks.
 
     Args:
@@ -489,11 +514,12 @@ def get_sink(sink_id: str, org_id: OrgId, repository: Repo, recipients: Recipien
         org_id: The caller's org.
         repository: The sink repository.
         recipients: The confirmation repository.
+        unsubscribes: The unsubscribe repository.
 
     Returns:
         The sink, without its secrets.
     """
-    return _presented(recipients, org_id, [_found(repository, org_id, sink_id).sink])[0]
+    return _presented(recipients, unsubscribes, org_id, [_found(repository, org_id, sink_id).sink])[0]
 
 
 @router.patch("/{sink_id}")
@@ -508,6 +534,7 @@ async def update_sink(  # noqa: PLR0913
     resolver: ResolverDep,
     mailer: Mailer,
     recipients: Recipients,
+    unsubscribes: Unsubscribes,
 ) -> EmailAlertSink | AlertSink:
     """Change one of the caller's alert sinks, mailing an email sink's confirmation links.
 
@@ -521,6 +548,7 @@ async def update_sink(  # noqa: PLR0913
         resolver: Resolves hostnames for the SSRF guard.
         mailer: Mails confirmation links to an email sink's unconfirmed recipients.
         recipients: The confirmation repository.
+        unsubscribes: The unsubscribe repository.
 
     Returns:
         The sink as changed, without its secrets.
@@ -557,7 +585,7 @@ async def update_sink(  # noqa: PLR0913
     except SinkConflictError:
         raise _error(status.HTTP_409_CONFLICT, VERSION_CONFLICT, "The alert sink changed since it was read.") from None
     await _request_confirmations(mailer, changed)
-    return _presented(recipients, org_id, [changed])[0]
+    return _presented(recipients, unsubscribes, org_id, [changed])[0]
 
 
 @router.delete("/{sink_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -637,7 +665,14 @@ def _resend_refusal(outcome: ResendOutcome) -> HTTPException | None:
 
 @router.post("/{sink_id}/recipients/resend", status_code=status.HTTP_202_ACCEPTED)
 def resend_confirmation(  # noqa: PLR0913
-    sink_id: str, body: RecipientResend, *, org_id: OrgId, repository: Repo, mailer: Mailer, recipients: Recipients
+    sink_id: str,
+    body: RecipientResend,
+    *,
+    org_id: OrgId,
+    repository: Repo,
+    mailer: Mailer,
+    recipients: Recipients,
+    unsubscribes: Unsubscribes,
 ) -> RecipientState:
     """Mail one recipient of the caller's email sink its confirmation link again.
 
@@ -651,23 +686,25 @@ def resend_confirmation(  # noqa: PLR0913
         repository: The sink repository.
         mailer: Mails the link.
         recipients: The confirmation repository.
+        unsubscribes: The unsubscribe repository.
 
     Returns:
         The recipient's confirmation state after the send.
 
     Raises:
         HTTPException: 404 for an unknown sink or recipient, 409 when the recipient already
-            confirmed, 429 within the cooldown or past the daily allowance, 502 when the
+            confirmed or unsubscribed from the sink, 429 within the cooldown or past the daily allowance, 502 when the
             provider refuses the email, 503 when email is not configured.
     """
     address = _named_recipient(_found(repository, org_id, sink_id).sink, body.address)
+    if address in unsubscribes.unsubscribed(org_id, sink_id):
+        raise _error(
+            status.HTTP_409_CONFLICT, RECIPIENT_UNSUBSCRIBED, "The recipient unsubscribed from this alert sink."
+        )
     refusal = _resend_refusal(mailer.resend(org_id, address))
     if refusal is not None:
         raise refusal
-    record = recipients.find(org_id, address)
-    if record is None:
-        return RecipientState(address=address, status="pending")
-    return RecipientState(address=address, status=record.status, last_sent_at=record.last_sent_at)
+    return _recipient_state(address, recipients.find(org_id, address), unsubscribed=False)
 
 
 @deliveries_router.get("/{incident_id}/deliveries")

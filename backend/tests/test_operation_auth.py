@@ -20,6 +20,10 @@ ANONYMOUS_OPERATIONS: Final = {
     ("POST", "/api/auth/refresh"),
     ("GET", "/v1/email-confirmations"),
     ("POST", "/v1/email-confirmations"),
+    ("GET", "/v1/email-unsubscribes"),
+    ("POST", "/v1/email-unsubscribes"),
+    ("GET", "/v1/email-unsubscribes/one-click"),
+    ("POST", "/v1/email-unsubscribes/one-click"),
     ("GET", "/v1/integrations/linear/callback"),
 }
 """Operations a caller reaches without a token, which must keep declaring no security."""

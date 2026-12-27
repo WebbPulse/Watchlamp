@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from html import escape
 from typing import TYPE_CHECKING, Literal
 
@@ -16,6 +17,21 @@ EmailAction = Literal["trigger", "resolve"]
 
 _SUBJECT_PREFIX: dict[EmailAction, str] = {"trigger": "Down", "resolve": "Resolved"}
 _HEADLINE: dict[EmailAction, str] = {"trigger": "Monitor is down", "resolve": "Monitor has recovered"}
+
+
+@dataclass(frozen=True, slots=True)
+class EmailFooter:
+    """The links every alert email ends with.
+
+    Attributes:
+        unsubscribe_url: The page that unsubscribes this recipient from this sink.
+        privacy_url: The privacy policy.
+        terms_url: The terms of service.
+    """
+
+    unsubscribe_url: str
+    privacy_url: str
+    terms_url: str
 
 
 class AlertEmail(BaseModel):
@@ -60,11 +76,31 @@ def _email_action(event: AlertEvent) -> EmailAction:
     raise ValueError(message)
 
 
-def render_alert_email(event: AlertEvent) -> AlertEmail:
+def _footer_bodies(footer: EmailFooter) -> tuple[str, str]:
+    """Render the footer for each body.
+
+    Args:
+        footer: The footer's links.
+
+    Returns:
+        The plain-text footer and the HTML footer.
+    """
+    links = [
+        ("Unsubscribe from this alert", footer.unsubscribe_url),
+        ("Privacy", footer.privacy_url),
+        ("Terms", footer.terms_url),
+    ]
+    text = "\n".join(f"{label}: {url}" for label, url in links)
+    anchors = " | ".join(f'<a href="{escape(url)}">{escape(label)}</a>' for label, url in links)
+    return text, f"<hr><p>{anchors}</p>"
+
+
+def render_alert_email(event: AlertEvent, footer: EmailFooter) -> AlertEmail:
     """Render the subject and bodies for a trigger or resolve alert.
 
     Args:
         event: The alert to send.
+        footer: The links both bodies end with.
 
     Returns:
         The subject, plain-text body and HTML body; user text in the HTML is escaped.
@@ -88,7 +124,8 @@ def render_alert_email(event: AlertEvent) -> AlertEmail:
     text_lines += [f"{label}: {value}" for label, value in details]
     if event.links:
         text_lines += ["", *(f"{link.text}: {link.href}" for link in event.links)]
-    text = "\n".join(text_lines) + "\n"
+    footer_text, footer_html = _footer_bodies(footer)
+    text = "\n".join([*text_lines, "", "--", footer_text]) + "\n"
 
     rows = "".join(f"<tr><th>{escape(label)}</th><td>{escape(value)}</td></tr>" for label, value in details)
     links = "".join(f'<li><a href="{escape(link.href)}">{escape(link.text)}</a></li>' for link in event.links)
@@ -96,6 +133,6 @@ def render_alert_email(event: AlertEvent) -> AlertEmail:
         "<!DOCTYPE html><html><body>"
         f"<h1>{escape(_HEADLINE[action])}</h1>"
         f"<p>{escape(event.summary)}</p>"
-        f"<table>{rows}</table>" + (f"<ul>{links}</ul>" if links else "") + "</body></html>"
+        f"<table>{rows}</table>" + (f"<ul>{links}</ul>" if links else "") + f"{footer_html}</body></html>"
     )
     return AlertEmail(subject=subject, text=text, html=html)
