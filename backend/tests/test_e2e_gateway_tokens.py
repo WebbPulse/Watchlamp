@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from e2e.gateway_tokens import reach_failure, refusal_failure, tampered
+from e2e.gateway_tokens import UNKNOWN_ID, reach_failure, refusal_failure, refusal_failures, tampered
+from e2e.isolation_tenants import GUARDED_ROUTES
 
 ROUTE = "GET /v1/monitors"
 SERVED = {"X-WebbPulse-Route-Key": ROUTE}
@@ -60,3 +61,55 @@ def test_a_refusal_must_come_from_the_gateway(environment: str, answer: Answer, 
     failure = refusal_failure(answer, ROUTE, "no token", environment)
 
     assert (failure is None) is refused
+
+
+@dataclass
+class OpenGateway:
+    """A gateway that refuses everything except the routes left open.
+
+    Attributes:
+        open_paths: The paths it lets through to the API.
+        sent: Every method and path requested, in order.
+    """
+
+    open_paths: frozenset[str] = frozenset()
+    sent: list[tuple[str, str]] = field(default_factory=list)
+
+    def request(self, method: str, path: str) -> Answer:
+        """Answer one request.
+
+        Args:
+            method: The HTTP method.
+            path: The path.
+
+        Returns:
+            A 404 from the API on an open path, otherwise the gateway's 401.
+        """
+        self.sent.append((method, path))
+        return Answer(404, {"X-WebbPulse-Route-Key": f"{method} {path}"}) if path in self.open_paths else Answer(401)
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/v1/monitors/{monitor_id}"),
+        ("GET", "/v1/monitors/{monitor_id}/uptime"),
+        ("POST", "/v1/alert-sinks/{sink_id}/recipients/resend"),
+    ],
+)
+def test_an_item_or_action_route_open_to_a_bad_token_is_reported(method: str, path: str) -> None:
+    sent_path = path.replace("{monitor_id}", UNKNOWN_ID).replace("{sink_id}", UNKNOWN_ID)
+    gateway = OpenGateway(frozenset({sent_path}))
+
+    failures = refusal_failures(gateway, GUARDED_ROUTES, "a tampered token", "production")
+
+    assert len(failures) == 1
+    assert failures[0].startswith(f"{method} {path} answered 404 to a tampered token")
+
+
+def test_a_gateway_refusing_every_route_passes_without_a_template_left_in_a_path() -> None:
+    gateway = OpenGateway()
+
+    assert refusal_failures(gateway, GUARDED_ROUTES, "no token", "production") == ()
+    assert len(gateway.sent) == len(GUARDED_ROUTES)
+    assert not [path for _method, path in gateway.sent if "{" in path]

@@ -9,13 +9,14 @@ answer 403.
 
 from __future__ import annotations
 
+import re
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Final, Protocol
 
 from webbpulse.http import ROUTE_KEY_HEADER
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 
 PRODUCTION: Final = "production"
 """The environment whose tenant routes sit behind the native JWT authorizer."""
@@ -25,6 +26,10 @@ JWT_REFUSALS: Final = frozenset({int(HTTPStatus.UNAUTHORIZED)})
 
 GATE_REFUSALS: Final = frozenset({int(HTTPStatus.UNAUTHORIZED), int(HTTPStatus.FORBIDDEN)})
 """What a stage's access-gate authorizer may answer."""
+
+
+UNKNOWN_ID: Final = "gateway-probe"
+"""The id sent in a path, naming nothing, so a request that wrongly reaches the API changes nothing."""
 
 
 class GatewayResponse(Protocol):
@@ -45,6 +50,22 @@ class GatewayResponse(Protocol):
 
         Returns:
             The headers.
+        """
+        ...
+
+
+class GatewayClient(Protocol):
+    """The part of an e2e client the checks send with."""
+
+    def request(self, method: str, path: str) -> GatewayResponse:
+        """Send one request without a body.
+
+        Args:
+            method: The HTTP method.
+            path: The path.
+
+        Returns:
+            The response.
         """
         ...
 
@@ -106,4 +127,29 @@ def refusal_failure(response: GatewayResponse, route_key: str, label: str, envir
     return (
         f"{route_key} answered {response.status_code} to {label} with {ROUTE_KEY_HEADER}={served!r}; "
         f"expected {sorted(expected)} from the gateway, before the API."
+    )
+
+
+def refusal_failures(
+    client: GatewayClient, routes: Iterable[tuple[str, str]], label: str, environment: str
+) -> tuple[str, ...]:
+    """Send every route an id that names nothing and no body, and describe each the gateway let through.
+
+    Args:
+        client: Sends the requests, with no token or an invalid one.
+        routes: The method and path template of each route.
+        label: What the requests carry, for the message; never the token itself.
+        environment: The stage under test.
+
+    Returns:
+        The failures, empty when the gateway refused every request.
+    """
+    return tuple(
+        failure
+        for method, path in routes
+        if (
+            failure := refusal_failure(
+                client.request(method, re.sub(r"\{[^}]+\}", UNKNOWN_ID, path)), f"{method} {path}", label, environment
+            )
+        )
     )

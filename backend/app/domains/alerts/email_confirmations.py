@@ -5,8 +5,9 @@ when a sink naming it is saved. Confirmation is per org and address, so one conf
 covers every sink in the org that names the address. The link carries a random secret
 whose SHA-256 alone is stored; it confirms once, within `TOKEN_TTL`, and sits in the URL
 fragment so no request path ever holds it. A fresh one is mailed at most once per
-`RESEND_COOLDOWN`, which a send the provider refused does not start. An address that reported
-the org's email as spam is never mailed another; one that bounced may be.
+`RESEND_COOLDOWN`. A send the provider certainly refused starts no cooldown and leaves the
+link before it working; one that may have gone out, such as a timeout, does neither. An address
+that reported the org's email as spam is never mailed another; one that bounced may be.
 
 Every email Watchlamp sends for an org, confirmations included, counts each recipient
 against the org's daily cap. The counter is one item per org and UTC day, incremented under
@@ -31,8 +32,8 @@ from webbpulse.dynamodb import ConditionFailed, Repository, ttl_at
 
 from app.db import TABLE
 from app.domains.alerts.records import RecipientStatus, UnconfirmedReason  # noqa: TC001
-from app.domains.alerts.registry import DeliveryError
-from app.domains.alerts.ses import EmailMessage
+from app.domains.alerts.registry import DeliveryError, PermanentDeliveryError
+from app.domains.alerts.ses import EmailMessage, TransientRefusalError
 from app.domains.incidents.repository import org_pk
 
 if TYPE_CHECKING:
@@ -112,7 +113,7 @@ class ResendOutcome:
     Attributes:
         status: `sent`, or why nothing was: the address already `confirmed`, it reported the
             org's email as spam (`complained`), the `cooldown` is running, the org's daily
-            allowance is spent (`capped`), the provider refused it (`failed`), or email is
+            allowance is spent (`capped`), the provider refused it or failed (`failed`), or email is
             `unconfigured`.
         retry_after: Whole seconds until the cooldown ends, when it is running.
     """
@@ -382,28 +383,35 @@ class EmailRecipientRepository(Repository):
             return False
         return True
 
-    def mark_unsent(self, org_id: str, address: str, *, token_hash: str, previous: str | None) -> None:
-        """Put back when an address was last mailed after its latest send failed.
+    def mark_unsent(self, org_id: str, address: str, *, token_hash: str, previous: RecipientRecord | None) -> None:
+        """Put back an address's earlier link and send time after its latest send was refused.
 
         A newer link, or a confirmation since, is left alone.
 
         Args:
             org_id: The org.
             address: The address.
-            token_hash: The failed link's secret hash.
-            previous: When the last email before it was sent, None when there was none.
+            token_hash: The refused link's secret hash.
+            previous: The record before that link was stored, None when there was none.
         """
-        names = {"#sent": "last_sent_at", "#hash": "token_hash", "#status": "status"}
-        values = {":hash": token_hash, ":pending": "pending"}
-        if previous is not None:
-            values[":previous"] = previous
+        earlier = {
+            "last_sent_at": previous.last_sent_at if previous is not None else None,
+            "token_hash": previous.token_hash if previous is not None else None,
+            "token_expires_at": previous.token_expires_at if previous is not None else None,
+        }
+        kept = {name: value for name, value in earlier.items() if value is not None}
+        clauses = {
+            "SET": ", ".join(f"#{name} = :{name}" for name in kept),
+            "REMOVE": ", ".join(f"#{name}" for name in earlier if name not in kept),
+        }
         try:
             self.update(
                 recipient_key(org_id, address),
-                update_expression="REMOVE #sent" if previous is None else "SET #sent = :previous",
-                expression_names=names,
-                expression_values=values,
-                condition="#hash = :hash AND #status = :pending",
+                update_expression=" ".join(f"{verb} {names}" for verb, names in clauses.items() if names),
+                expression_names={"#status": "status"} | {f"#{name}": name for name in earlier},
+                expression_values={":refused": token_hash, ":pending": "pending"}
+                | {f":{name}": value for name, value in kept.items()},
+                condition="#token_hash = :refused AND #status = :pending",
             )
         except ConditionFailed:
             return
@@ -595,8 +603,10 @@ class ConfirmationMailer:
     def resend(self, org_id: str, address: str) -> ResendOutcome:
         """Mail one address a fresh confirmation link unless it confirmed, complained or was mailed recently.
 
-        A send the provider refuses is logged without the address and does not start the
-        cooldown; it still spends the org's daily allowance, which bounds retries.
+        A failed send is logged without the address and still spends the org's daily allowance,
+        which bounds retries. Only one the provider certainly refused puts back the earlier link
+        and send time. After any other failure the email may have arrived, so its link stays
+        valid and the cooldown runs.
 
         Args:
             org_id: The org whose sink names the address.
@@ -632,8 +642,8 @@ class ConfirmationMailer:
             self.sender.send(message)
         except DeliveryError as error:
             _log.warning("email confirmation failed", extra={"org_id": org_id, "error": error.detail})
-            previous = record.last_sent_at if record is not None else None
-            self.repository.mark_unsent(org_id, address, token_hash=token_hash, previous=previous)
+            if isinstance(error, PermanentDeliveryError | TransientRefusalError):
+                self.repository.mark_unsent(org_id, address, token_hash=token_hash, previous=record)
             return ResendOutcome("failed")
         return ResendOutcome("sent")
 

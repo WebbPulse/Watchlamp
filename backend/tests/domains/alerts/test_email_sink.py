@@ -6,11 +6,12 @@ from typing import TYPE_CHECKING
 
 import boto3
 import pytest
+from botocore.exceptions import ReadTimeoutError
 from botocore.stub import ANY, Stubber
 from pydantic import ValidationError
 
 from app.domains.alerts.registry import Delivery, PermanentDeliveryError, TransientDeliveryError
-from app.domains.alerts.ses import EmailMessage, SesEmailSender
+from app.domains.alerts.ses import EmailMessage, SesEmailSender, TransientRefusalError
 from app.domains.alerts.sinks.email import DEDUP_HEADER, EmailSink, EmailSinkConfig
 from app.domains.alerts.unsubscribe_links import UnsubscribeLinks, issue_token, unsubscribe_key
 from app.settings import Settings
@@ -29,6 +30,8 @@ from tests.domains.alerts.fakes import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from botocore.awsrequest import AWSPreparedRequest
+    from botocore.httpsession import URLLib3Session
     from mypy_boto3_sesv2 import SESV2Client
 
 pytestmark = pytest.mark.anyio
@@ -392,3 +395,64 @@ def test_ses_throttling_is_transient(ses: tuple[SESV2Client, Stubber]) -> None:
 
     with pytest.raises(TransientDeliveryError):
         SesEmailSender(client).send(MESSAGE)
+
+
+@pytest.mark.parametrize(
+    ("status", "metadata", "refused"),
+    [
+        (429, {}, True),
+        (400, {"RetryAttempts": 0}, True),
+        (429, {"RetryAttempts": 1}, False),
+        (408, {}, False),
+        (500, {}, False),
+        (503, {}, False),
+    ],
+)
+def test_only_an_answer_that_ses_took_nothing_is_a_refusal(
+    ses: tuple[SESV2Client, Stubber],
+    status: int,
+    metadata: dict[str, int],
+    refused: bool,  # noqa: FBT001
+) -> None:
+    """A server error, a request timeout or an earlier attempt may have sent the email."""
+    client, stubber = ses
+    stubber.add_client_error(
+        "send_email", service_error_code="Throttling", http_status_code=status, response_meta=metadata
+    )
+
+    with pytest.raises(TransientDeliveryError) as raised:
+        SesEmailSender(client).send(MESSAGE)
+    assert isinstance(raised.value, TransientRefusalError) is refused
+
+
+@pytest.mark.parametrize("single_attempt", [True, False])
+def test_a_single_attempt_sender_never_retries_a_timeout(
+    aws_credentials: None,
+    monkeypatch: pytest.MonkeyPatch,
+    single_attempt: bool,  # noqa: FBT001
+) -> None:
+    """The SDK repeats a timed-out send by itself unless told not to, and a timeout is no refusal."""
+    _ = aws_credentials
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-west-2")
+    monkeypatch.setattr("time.sleep", lambda _seconds: None)
+    attempts: list[str] = []
+
+    def time_out(_session: URLLib3Session, request: AWSPreparedRequest) -> None:
+        """Lose the answer to a request.
+
+        Args:
+            _session: The HTTP session.
+            request: The request.
+
+        Raises:
+            ReadTimeoutError: Always.
+        """
+        attempts.append(request.url)
+        raise ReadTimeoutError(endpoint_url=request.url)
+
+    monkeypatch.setattr("botocore.httpsession.URLLib3Session.send", time_out)
+
+    with pytest.raises(TransientDeliveryError) as raised:
+        SesEmailSender(single_attempt=single_attempt).send(MESSAGE)
+    assert not isinstance(raised.value, TransientRefusalError)
+    assert (len(attempts) == 1) is single_attempt

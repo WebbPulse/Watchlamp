@@ -93,6 +93,18 @@ RESOURCE_KINDS: Final = (
 )
 """Every tenant read route the gateway serves, grouped by the resource it reads."""
 
+ACTION_PATHS: Final = (
+    "/v1/incidents/{incident_id}/updates",
+    "/v1/alert-sinks/{sink_id}/recipients/resend",
+)
+"""Every tenant route that acts on a resource by id with a POST."""
+
+GUARDED_ROUTES: Final = (
+    *(("GET", path) for kind in RESOURCE_KINDS for path in (kind.list_path, *kind.detail_paths)),
+    *(("POST", path) for path in ACTION_PATHS),
+)
+"""The method and path of every tenant route a request without a valid token must be refused on."""
+
 DENIED_OVERRIDES: Final[Mapping[str, frozenset[int]]] = {
     "/v1/incidents/{incident_id}/deliveries": EMPTY_FOR_A_FOREIGN_INCIDENT
 }

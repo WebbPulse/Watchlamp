@@ -3,8 +3,9 @@
 Each account signs in through the stage's identity issuer and reads what it holds through
 its own token. The other account then sends every tenant read route with those ids and must
 be refused, and must get back none of them. Each token must also pass the gateway's
-authorizer and reach the API, where no token and a tampered one must not. The run only
-reads, because the stages are read-only for e2e. The unit suite's `tests/test_isolation.py`
+authorizer and reach the API, where no token and a tampered one must not. The run changes
+nothing, because the stages are read-only for e2e: the action routes are only sent requests
+without a valid token, a body or a real id. The unit suite's `tests/test_isolation.py`
 probes the write routes against the same code. Until
 `E2E_ISOLATION_ENFORCE` is set, a broken probe is reported as an expected failure rather
 than failing the run.
@@ -21,8 +22,9 @@ import pytest
 from webbpulse.e2e.identity import login
 from webbpulse.e2e.isolation import Tenant, run_isolation
 
-from e2e.gateway_tokens import reach_failure, refusal_failure, tampered
+from e2e.gateway_tokens import reach_failure, refusal_failures, tampered
 from e2e.isolation_tenants import (
+    GUARDED_ROUTES,
     NOT_PROVISIONED_REASON,
     PREFIX_VARIABLE,
     RESOURCE_KINDS,
@@ -129,13 +131,12 @@ def test_a_valid_token_reaches_the_api(probe_accounts: tuple[ProbeAccount, ...])
 def test_a_missing_or_tampered_token_never_reaches_the_api(
     anon: E2EClient, e2e_env: E2EEnvironment, probe_accounts: tuple[ProbeAccount, ...]
 ) -> None:
-    """Every tenant list route refuses no token, and a real token whose signature was altered."""
-    forged = anon.with_token(tampered(probe_accounts[0].access_token)).as_read_only()
+    """Every tenant list, item and action route refuses no token, and a real token whose signature was altered."""
+    forged = anon.with_token(tampered(probe_accounts[0].access_token))
     failures = [
         failure
         for label, client in (("no token", anon), ("a tampered token", forged))
-        for kind in RESOURCE_KINDS
-        if (failure := refusal_failure(client.get(kind.list_path), f"GET {kind.list_path}", label, e2e_env.environment))
+        for failure in refusal_failures(client, GUARDED_ROUTES, label, e2e_env.environment)
     ]
 
     if failures:
