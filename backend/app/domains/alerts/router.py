@@ -7,7 +7,9 @@ set. A webhook URL is vetted by the SSRF guard, DNS included, before it is saved
 
 Saving an enabled email sink mails a confirmation link to each recipient that has not
 confirmed yet. The link opens a public page whose button confirms, so a mail scanner that
-fetches links cannot confirm on the recipient's behalf.
+fetches links cannot confirm on the recipient's behalf. An email sink's read says which of
+its recipients confirmed. Asking for a confirmation again names the recipient in the body,
+never the path, because the gateway's access log records paths.
 """
 
 import asyncio
@@ -25,6 +27,7 @@ from webbpulse.identity.crypto import MasterKeyUnavailable, SealedSecret
 from app.domains.alerts.email_confirmations import (
     ConfirmationMailer,
     EmailRecipientRepository,
+    ResendOutcome,
     daily_email_cap,
     email_recipient_repository,
     hash_secret,
@@ -33,6 +36,9 @@ from app.domains.alerts.email_confirmations import (
 from app.domains.alerts.records import (
     AlertSink,
     DeliveryRecord,
+    EmailAlertSink,
+    RecipientResend,
+    RecipientState,
     SinkConfigBody,
     SinkCreate,
     SinkType,
@@ -48,7 +54,7 @@ from app.domains.alerts.repository import (
 )
 from app.domains.alerts.sealing import SinkSealer, sink_sealer
 from app.domains.alerts.ses import SesEmailSender
-from app.domains.alerts.sinks.email import EmailSinkConfig
+from app.domains.alerts.sinks.email import EmailSinkConfig, validate_address
 from app.domains.checks.ssrf import Resolver, system_resolver
 from app.settings import get_settings
 from app.tenancy import current_org
@@ -60,6 +66,11 @@ TARGET_REJECTED: Final = "TARGET_REJECTED"
 SINK_TYPE_UNAVAILABLE: Final = "SINK_TYPE_UNAVAILABLE"
 SINK_LIMIT: Final = "SINK_LIMIT_EXCEEDED"
 SECRETS_UNAVAILABLE: Final = "SECRETS_UNAVAILABLE"
+RECIPIENT_CONFIRMED: Final = "RECIPIENT_ALREADY_CONFIRMED"
+RESEND_COOLDOWN_ACTIVE: Final = "RESEND_COOLDOWN"
+EMAIL_CAP_REACHED: Final = "EMAIL_CAP_REACHED"
+EMAIL_SEND_FAILED: Final = "EMAIL_SEND_FAILED"
+EMAIL_UNAVAILABLE: Final = "EMAIL_UNAVAILABLE"
 MAX_TOKEN_LENGTH: Final = 1024
 INVALID_LINK_RESPONSES: Final[dict[int | str, dict[str, object]]] = {
     status.HTTP_400_BAD_REQUEST: {
@@ -74,7 +85,7 @@ _log: Final = logging.getLogger(__name__)
 class AlertSinkList(BaseModel):
     """Every sink in the caller's org."""
 
-    items: list[AlertSink]
+    items: list[EmailAlertSink | AlertSink]
 
 
 class DeliveryRecordList(BaseModel):
@@ -191,6 +202,39 @@ def _found(repository: AlertSinkRepository, org_id: str, sink_id: str) -> Stored
     if stored is None:
         raise _error(status.HTTP_404_NOT_FOUND, NOT_FOUND, "Alert sink not found.")
     return stored
+
+
+def _presented(recipients: EmailRecipientRepository, org_id: str, sinks: list[AlertSink]) -> list[AlertSink]:
+    """Add each email sink's recipient confirmation states to it, leaving other types alone.
+
+    Args:
+        recipients: The confirmation repository.
+        org_id: The org that owns the sinks.
+        sinks: The stored sinks.
+
+    Returns:
+        The sinks as reads return them, in the same order.
+    """
+    addresses = {
+        sink.sink_id: EmailSinkConfig.model_validate(sink.config).recipients for sink in sinks if sink.type == "email"
+    }
+    records = recipients.records_for(org_id, [address for named in addresses.values() for address in named])
+    states = {
+        address: RecipientState(address=address, status=record.status, last_sent_at=record.last_sent_at)
+        for address, record in records.items()
+    }
+    return [
+        EmailAlertSink(
+            **sink.model_dump(),
+            recipient_status=tuple(
+                states.get(address, RecipientState(address=address, status="pending"))
+                for address in addresses[sink.sink_id]
+            ),
+        )
+        if sink.sink_id in addresses
+        else sink
+        for sink in sinks
+    ]
 
 
 def _plugin(registry: SinkRegistry, sink_type: SinkType) -> SinkPlugin:
@@ -343,7 +387,8 @@ async def create_sink(  # noqa: PLR0913
     registry: Registry,
     resolver: ResolverDep,
     mailer: Mailer,
-) -> AlertSink:
+    recipients: Recipients,
+) -> EmailAlertSink | AlertSink:
     """Add an alert sink to the caller's org, mailing an email sink's confirmation links.
 
     Args:
@@ -354,6 +399,7 @@ async def create_sink(  # noqa: PLR0913
         registry: The sink types.
         resolver: Resolves hostnames for the SSRF guard.
         mailer: Mails confirmation links to an email sink's unconfirmed recipients.
+        recipients: The confirmation repository.
 
     Returns:
         The sink, without its secrets.
@@ -385,36 +431,39 @@ async def create_sink(  # noqa: PLR0913
     except SinkConflictError:
         raise _error(status.HTTP_409_CONFLICT, VERSION_CONFLICT, "The alert sink already exists.") from None
     await _request_confirmations(mailer, sink)
-    return sink
+    return _presented(recipients, org_id, [sink])[0]
 
 
 @router.get("")
-def list_sinks(org_id: OrgId, repository: Repo) -> AlertSinkList:
+def list_sinks(org_id: OrgId, repository: Repo, recipients: Recipients) -> AlertSinkList:
     """List the caller's alert sinks, oldest first.
 
     Args:
         org_id: The caller's org.
         repository: The sink repository.
+        recipients: The confirmation repository.
 
     Returns:
         The sinks, without their secrets.
     """
-    return AlertSinkList(items=[stored.sink for stored in repository.all_for(org_id)])
+    sinks = [stored.sink for stored in repository.all_for(org_id)]
+    return AlertSinkList(items=[*_presented(recipients, org_id, sinks)])
 
 
 @router.get("/{sink_id}")
-def get_sink(sink_id: str, org_id: OrgId, repository: Repo) -> AlertSink:
+def get_sink(sink_id: str, org_id: OrgId, repository: Repo, recipients: Recipients) -> EmailAlertSink | AlertSink:
     """Read one of the caller's alert sinks.
 
     Args:
         sink_id: The sink.
         org_id: The caller's org.
         repository: The sink repository.
+        recipients: The confirmation repository.
 
     Returns:
         The sink, without its secrets.
     """
-    return _found(repository, org_id, sink_id).sink
+    return _presented(recipients, org_id, [_found(repository, org_id, sink_id).sink])[0]
 
 
 @router.patch("/{sink_id}")
@@ -428,7 +477,8 @@ async def update_sink(  # noqa: PLR0913
     registry: Registry,
     resolver: ResolverDep,
     mailer: Mailer,
-) -> AlertSink:
+    recipients: Recipients,
+) -> EmailAlertSink | AlertSink:
     """Change one of the caller's alert sinks, mailing an email sink's confirmation links.
 
     Args:
@@ -440,6 +490,7 @@ async def update_sink(  # noqa: PLR0913
         registry: The sink types.
         resolver: Resolves hostnames for the SSRF guard.
         mailer: Mails confirmation links to an email sink's unconfirmed recipients.
+        recipients: The confirmation repository.
 
     Returns:
         The sink as changed, without its secrets.
@@ -476,7 +527,7 @@ async def update_sink(  # noqa: PLR0913
     except SinkConflictError:
         raise _error(status.HTTP_409_CONFLICT, VERSION_CONFLICT, "The alert sink changed since it was read.") from None
     await _request_confirmations(mailer, changed)
-    return changed
+    return _presented(recipients, org_id, [changed])[0]
 
 
 @router.delete("/{sink_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -497,6 +548,96 @@ def delete_sink(sink_id: str, org_id: OrgId, repository: Repo) -> Response:
     if not repository.remove(org_id, sink_id):
         raise _error(status.HTTP_404_NOT_FOUND, NOT_FOUND, "Alert sink not found.")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _named_recipient(sink: AlertSink, given: str) -> str:
+    """Find the recipient of an email sink a caller named.
+
+    Args:
+        sink: The sink.
+        given: The address as given.
+
+    Returns:
+        The address as the sink's configuration names it.
+
+    Raises:
+        HTTPException: 404 when the sink is not an email sink or does not name the address.
+    """
+    if sink.type == "email":
+        try:
+            address = validate_address(given)
+        except ValueError:
+            address = None
+        if address in EmailSinkConfig.model_validate(sink.config).recipients:
+            return address
+    raise _error(status.HTTP_404_NOT_FOUND, NOT_FOUND, "The alert sink has no such email recipient.")
+
+
+def _resend_refusal(outcome: ResendOutcome) -> HTTPException | None:
+    """Turn a confirmation that was not sent into its refusal.
+
+    Args:
+        outcome: How the resend ended.
+
+    Returns:
+        The exception to raise, or None when the email was sent.
+    """
+    match outcome.status:
+        case "sent":
+            return None
+        case "confirmed":
+            return _error(status.HTTP_409_CONFLICT, RECIPIENT_CONFIRMED, "The recipient already confirmed.")
+        case "cooldown":
+            refusal = _error(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                RESEND_COOLDOWN_ACTIVE,
+                "A confirmation email was sent to this recipient recently.",
+            )
+            refusal.headers = {"Retry-After": str(outcome.retry_after)}
+            return refusal
+        case "capped":
+            return _error(
+                status.HTTP_429_TOO_MANY_REQUESTS, EMAIL_CAP_REACHED, "The org's daily email allowance is spent."
+            )
+        case "failed":
+            return _error(status.HTTP_502_BAD_GATEWAY, EMAIL_SEND_FAILED, "The confirmation email could not be sent.")
+        case "unconfigured":
+            return _error(status.HTTP_503_SERVICE_UNAVAILABLE, EMAIL_UNAVAILABLE, "Email is not available right now.")
+
+
+@router.post("/{sink_id}/recipients/resend", status_code=status.HTTP_202_ACCEPTED)
+def resend_confirmation(  # noqa: PLR0913
+    sink_id: str, body: RecipientResend, *, org_id: OrgId, repository: Repo, mailer: Mailer, recipients: Recipients
+) -> RecipientState:
+    """Mail one recipient of the caller's email sink its confirmation link again.
+
+    Limited to one email per recipient and cooldown across the org, and by the org's daily
+    email allowance.
+
+    Args:
+        sink_id: The sink.
+        body: The recipient.
+        org_id: The caller's org.
+        repository: The sink repository.
+        mailer: Mails the link.
+        recipients: The confirmation repository.
+
+    Returns:
+        The recipient's confirmation state after the send.
+
+    Raises:
+        HTTPException: 404 for an unknown sink or recipient, 409 when the recipient already
+            confirmed, 429 within the cooldown or past the daily allowance, 502 when the
+            provider refuses the email, 503 when email is not configured.
+    """
+    address = _named_recipient(_found(repository, org_id, sink_id).sink, body.address)
+    refusal = _resend_refusal(mailer.resend(org_id, address))
+    if refusal is not None:
+        raise refusal
+    record = recipients.find(org_id, address)
+    if record is None:
+        return RecipientState(address=address, status="pending")
+    return RecipientState(address=address, status=record.status, last_sent_at=record.last_sent_at)
 
 
 @deliveries_router.get("/{incident_id}/deliveries")

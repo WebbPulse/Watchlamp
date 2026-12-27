@@ -20,6 +20,8 @@ DeliveryKind = Literal["trigger", "update", "resolve"]
 DeliveryStatus = Literal[
     "delivered", "skipped", "dropped_for_cap", "retrying", "rate_limited", "rejected", "sink_disabled"
 ]
+RecipientStatus = Literal["pending", "confirmed"]
+RecipientAddress = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=254)]
 SinkName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 SinkConfigBody = dict[str, JsonValue]
 
@@ -97,6 +99,42 @@ class AlertSink(BaseModel):
     version: int = Field(ge=1)
     created_at: str
     updated_at: str
+
+
+class RecipientState(BaseModel):
+    """Whether one recipient of an email sink receives its alerts yet.
+
+    Attributes:
+        address: The recipient, as the sink's configuration names it.
+        status: `confirmed` once the recipient followed a confirmation link, else `pending`.
+        last_sent_at: When the latest confirmation email went out, None when none has.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    address: str
+    status: RecipientStatus
+    last_sent_at: str | None = None
+
+
+class EmailAlertSink(AlertSink):
+    """An email alert sink, as every read returns it.
+
+    Attributes:
+        recipient_status: Each recipient's confirmation state, in configured order.
+    """
+
+    recipient_status: tuple[RecipientState, ...]
+
+
+class RecipientResend(_Strict):
+    """The body that asks for a recipient's confirmation email again.
+
+    Attributes:
+        address: The recipient, which the sink's configuration must name.
+    """
+
+    address: RecipientAddress
 
 
 @dataclass(frozen=True, slots=True)

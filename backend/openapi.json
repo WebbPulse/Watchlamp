@@ -92,7 +92,14 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/AlertSink"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EmailAlertSink"
+                },
+                {
+                  "$ref": "#/components/schemas/AlertSink"
+                }
+              ]
             },
             "title": "Items",
             "type": "array"
@@ -374,6 +381,100 @@
           "items"
         ],
         "title": "DeliveryRecordList",
+        "type": "object"
+      },
+      "EmailAlertSink": {
+        "additionalProperties": false,
+        "description": "An email alert sink, as every read returns it.\n\nAttributes:\n    recipient_status: Each recipient's confirmation state, in configured order.",
+        "properties": {
+          "config": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Config",
+            "type": "object"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "disabled_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled Reason"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "recipient_status": {
+            "items": {
+              "$ref": "#/components/schemas/RecipientState"
+            },
+            "title": "Recipient Status",
+            "type": "array"
+          },
+          "secrets_set": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Secrets Set",
+            "type": "array"
+          },
+          "sink_id": {
+            "title": "Sink Id",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "email",
+              "webhook",
+              "standupless",
+              "linear"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sink_id",
+          "org_id",
+          "name",
+          "type",
+          "enabled",
+          "config",
+          "secrets_set",
+          "version",
+          "created_at",
+          "updated_at",
+          "recipient_status"
+        ],
+        "title": "EmailAlertSink",
         "type": "object"
       },
       "ErrorResponse": {
@@ -1582,6 +1683,58 @@
         "title": "PostedUpdate",
         "type": "object"
       },
+      "RecipientResend": {
+        "additionalProperties": false,
+        "description": "The body that asks for a recipient's confirmation email again.\n\nAttributes:\n    address: The recipient, which the sink's configuration must name.",
+        "properties": {
+          "address": {
+            "maxLength": 254,
+            "minLength": 1,
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "RecipientResend",
+        "type": "object"
+      },
+      "RecipientState": {
+        "additionalProperties": false,
+        "description": "Whether one recipient of an email sink receives its alerts yet.\n\nAttributes:\n    address: The recipient, as the sink's configuration names it.\n    status: `confirmed` once the recipient followed a confirmation link, else `pending`.\n    last_sent_at: When the latest confirmation email went out, None when none has.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sent At"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "confirmed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "status"
+        ],
+        "title": "RecipientState",
+        "type": "object"
+      },
       "ResultEntry": {
         "additionalProperties": false,
         "description": "One stored check result as the API serves it.\n\nIt carries no response body, header value, error message or final URL, only what the\ncheck found.\n\nAttributes:\n    checked_at: When the check ran.\n    region: The region it ran from.\n    role: `primary` for the monitor's scheduled check, `confirmation` for a second\n        region's confirming check.\n    outcome: What the check found.\n    status_code: The final response's status, None when no response came back.\n    latency_ms: The total response time in milliseconds.\n    timings: Phase timings of the final request.\n    error_kind: Why the check failed, None when it did not.\n    in_maintenance: True when a maintenance window covered the monitor.",
@@ -2643,7 +2796,7 @@
     },
     "/v1/alert-sinks": {
       "get": {
-        "description": "List the caller's alert sinks, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The sink repository.\n\nReturns:\n    The sinks, without their secrets.",
+        "description": "List the caller's alert sinks, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The sink repository.\n    recipients: The confirmation repository.\n\nReturns:\n    The sinks, without their secrets.",
         "operationId": "list_sinks_v1_alert_sinks_get",
         "responses": {
           "200": {
@@ -2678,7 +2831,7 @@
         ]
       },
       "post": {
-        "description": "Add an alert sink to the caller's org, mailing an email sink's confirmation links.\n\nArgs:\n    body: The sink to add, secrets included.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n\nReturns:\n    The sink, without its secrets.\n\nRaises:\n    HTTPException: 422 for an unavailable type, an invalid configuration or a refused\n        target, 409 past the per-org limit, 503 when secrets cannot be sealed.",
+        "description": "Add an alert sink to the caller's org, mailing an email sink's confirmation links.\n\nArgs:\n    body: The sink to add, secrets included.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n    recipients: The confirmation repository.\n\nReturns:\n    The sink, without its secrets.\n\nRaises:\n    HTTPException: 422 for an unavailable type, an invalid configuration or a refused\n        target, 409 past the per-org limit, 503 when secrets cannot be sealed.",
         "operationId": "create_sink_v1_alert_sinks_post",
         "requestBody": {
           "content": {
@@ -2695,7 +2848,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AlertSink"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmailAlertSink"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AlertSink"
+                    }
+                  ],
+                  "title": "Response Create Sink V1 Alert Sinks Post"
                 }
               }
             },
@@ -2764,7 +2925,7 @@
         ]
       },
       "get": {
-        "description": "Read one of the caller's alert sinks.\n\nArgs:\n    sink_id: The sink.\n    org_id: The caller's org.\n    repository: The sink repository.\n\nReturns:\n    The sink, without its secrets.",
+        "description": "Read one of the caller's alert sinks.\n\nArgs:\n    sink_id: The sink.\n    org_id: The caller's org.\n    repository: The sink repository.\n    recipients: The confirmation repository.\n\nReturns:\n    The sink, without its secrets.",
         "operationId": "get_sink_v1_alert_sinks__sink_id__get",
         "parameters": [
           {
@@ -2782,7 +2943,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AlertSink"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmailAlertSink"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AlertSink"
+                    }
+                  ],
+                  "title": "Response Get Sink V1 Alert Sinks  Sink Id  Get"
                 }
               }
             },
@@ -2810,7 +2979,7 @@
         ]
       },
       "patch": {
-        "description": "Change one of the caller's alert sinks, mailing an email sink's confirmation links.\n\nArgs:\n    sink_id: The sink.\n    body: The change; a secret the new configuration leaves out keeps its value.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals and opens the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n\nReturns:\n    The sink as changed, without its secrets.\n\nRaises:\n    HTTPException: 404 for an unknown sink, 409 when it changed since `version`, 422 for\n        an invalid configuration or a refused target, 503 when secrets are unavailable.",
+        "description": "Change one of the caller's alert sinks, mailing an email sink's confirmation links.\n\nArgs:\n    sink_id: The sink.\n    body: The change; a secret the new configuration leaves out keeps its value.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals and opens the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n    recipients: The confirmation repository.\n\nReturns:\n    The sink as changed, without its secrets.\n\nRaises:\n    HTTPException: 404 for an unknown sink, 409 when it changed since `version`, 422 for\n        an invalid configuration or a refused target, 503 when secrets are unavailable.",
         "operationId": "update_sink_v1_alert_sinks__sink_id__patch",
         "parameters": [
           {
@@ -2838,7 +3007,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AlertSink"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmailAlertSink"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AlertSink"
+                    }
+                  ],
+                  "title": "Response Update Sink V1 Alert Sinks  Sink Id  Patch"
                 }
               }
             },
@@ -2861,6 +3038,64 @@
           }
         ],
         "summary": "Update Sink",
+        "tags": [
+          "alert-sinks"
+        ]
+      }
+    },
+    "/v1/alert-sinks/{sink_id}/recipients/resend": {
+      "post": {
+        "description": "Mail one recipient of the caller's email sink its confirmation link again.\n\nLimited to one email per recipient and cooldown across the org, and by the org's daily\nemail allowance.\n\nArgs:\n    sink_id: The sink.\n    body: The recipient.\n    org_id: The caller's org.\n    repository: The sink repository.\n    mailer: Mails the link.\n    recipients: The confirmation repository.\n\nReturns:\n    The recipient's confirmation state after the send.\n\nRaises:\n    HTTPException: 404 for an unknown sink or recipient, 409 when the recipient already\n        confirmed, 429 within the cooldown or past the daily allowance, 502 when the\n        provider refuses the email, 503 when email is not configured.",
+        "operationId": "resend_confirmation_v1_alert_sinks__sink_id__recipients_resend_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sink_id",
+            "required": true,
+            "schema": {
+              "title": "Sink Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientResend"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipientState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "Resend Confirmation",
         "tags": [
           "alert-sinks"
         ]

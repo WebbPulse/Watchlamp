@@ -15,6 +15,7 @@ from app.domains.alerts.email_confirmations import (
     ConfirmationMailer,
     DailyEmailCap,
     EmailRecipientRepository,
+    ResendOutcome,
     email_recipient_repository,
     hash_secret,
     issue_token,
@@ -220,3 +221,59 @@ def test_a_failed_send_is_not_reported_as_mailed(repository: EmailRecipientRepos
     record = repository.find(ORG, ADDRESS)
     assert record is not None
     assert record.status == "pending"
+
+
+def test_records_are_read_for_many_addresses_in_one_org(repository: EmailRecipientRepository) -> None:
+    """A batch read answers each mailed address once, only for the org asked about."""
+    mailer = _mailer(repository, FakeEmailSender())
+    mailer.request(ORG, [ADDRESS, "ops@example.com"])
+    mailer.request("org-b", ["theirs@example.com"])
+
+    records = repository.records_for(ORG, [ADDRESS, ADDRESS, "ops@example.com", "theirs@example.com"])
+
+    assert set(records) == {ADDRESS, "ops@example.com"}
+    assert repository.records_for(ORG, []) == {}
+
+
+def test_a_link_cannot_be_stored_twice_within_the_cooldown(repository: EmailRecipientRepository) -> None:
+    """Of two requests that both saw no recent email, only the first stores a link to send."""
+    assert repository.mark_sent(ORG, ADDRESS, token_hash=hash_secret("first"), sent_at=NOW)
+
+    assert not repository.mark_sent(ORG, ADDRESS, token_hash=hash_secret("second"), sent_at=NOW)
+    assert repository.mark_sent(ORG, ADDRESS, token_hash=hash_secret("third"), sent_at=NOW + RESEND_COOLDOWN)
+
+
+def test_a_resend_reports_how_long_the_cooldown_has_left(repository: EmailRecipientRepository) -> None:
+    """A resend within the cooldown sends and spends nothing, and says when to try again."""
+    sender = FakeEmailSender()
+    cap = FakeSendCap()
+    clock = [NOW]
+    mailer = _mailer(repository, sender, cap=cap, clock=clock)
+    assert mailer.resend(ORG, ADDRESS) == ResendOutcome("sent")
+
+    clock[0] = NOW + timedelta(minutes=20)
+
+    assert mailer.resend(ORG, ADDRESS) == ResendOutcome("cooldown", retry_after=40 * 60)
+    assert len(sender.sent) == 1
+    assert cap.taken == [(ORG, 1)]
+
+
+def test_a_failed_send_keeps_when_the_last_email_really_went_out(repository: EmailRecipientRepository) -> None:
+    """A send SES refuses leaves the earlier send time, and does not start a new cooldown."""
+    sender = FakeEmailSender(error=TransientDeliveryError("SES failed: Throttling"))
+    clock = [NOW]
+    mailer = _mailer(repository, sender, clock=clock)
+
+    assert mailer.resend(ORG, ADDRESS) == ResendOutcome("failed")
+    never = repository.find(ORG, ADDRESS)
+    assert never is not None
+    assert never.last_sent_at is None
+
+    sender.error = None
+    assert mailer.resend(ORG, ADDRESS) == ResendOutcome("sent")
+    sender.error = TransientDeliveryError("SES failed: Throttling")
+    clock[0] = NOW + RESEND_COOLDOWN
+    assert mailer.resend(ORG, ADDRESS) == ResendOutcome("failed")
+    earlier = repository.find(ORG, ADDRESS)
+    assert earlier is not None
+    assert earlier.last_sent_at == "2026-12-09T12:00:00Z"
