@@ -1,11 +1,12 @@
 locals {
-  e2e_isolation_enabled    = var.environment == "staging"
-  e2e_isolation_ssm_prefix = "/${local.prefix}/e2e/isolation"
-  e2e_isolation_fixture    = jsondecode(file("${path.module}/templates/e2e_isolation.json"))
+  e2e_isolation_enabled      = contains(["staging", "production"], var.environment)
+  e2e_isolation_ssm_prefix   = "/${local.prefix}/e2e/isolation"
+  e2e_isolation_fixture      = jsondecode(file("${path.module}/templates/e2e_isolation.json"))
+  e2e_isolation_email_domain = var.environment == "production" ? "isolation.invalid" : local.environment_domain
 
   e2e_isolation_tenants = {
     for name, tenant in local.e2e_isolation_fixture.tenants : name => merge(tenant, {
-      email = "${tenant.email_local_part}@${local.environment_domain}"
+      email = "${tenant.email_local_part}@${local.e2e_isolation_email_domain}"
     }) if local.e2e_isolation_enabled
   }
 
@@ -81,7 +82,7 @@ resource "aws_ssm_parameter" "e2e_isolation" {
   for_each = local.e2e_isolation_tenants
 
   name        = "${local.e2e_isolation_ssm_prefix}/${each.key}"
-  description = "Sign-in of the ${each.key} staging isolation e2e account, as JSON {email, password, user_id}. Written once from an ephemeral password, so it is never in state or a plan; read only by the e2e role at run time."
+  description = "Sign-in of the ${each.key} ${var.environment} isolation e2e account, as JSON {email, password, user_id}. Written once from an ephemeral password, so it is never in state or a plan; read only by the e2e role at run time."
   type        = "SecureString"
   key_id      = data.aws_kms_key.ssm[0].arn
   value_wo = jsonencode({

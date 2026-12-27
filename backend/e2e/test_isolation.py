@@ -2,16 +2,18 @@
 
 Each account signs in through the stage's identity issuer and reads what it holds through
 its own token. The other account then sends every tenant read route with those ids and must
-be refused, and must get back none of them. The run only reads, because the stages are
-read-only for e2e. The unit suite's `tests/test_isolation.py` probes the write routes against
-the same code. Until `E2E_ISOLATION_ENFORCE` is set, a broken probe is reported as an expected
-failure rather than failing the run.
+be refused, and must get back none of them. Each token must also pass the gateway's
+authorizer and reach the API, where no token and a tampered one must not. The run only
+reads, because the stages are read-only for e2e. The unit suite's `tests/test_isolation.py`
+probes the write routes against the same code. Until
+`E2E_ISOLATION_ENFORCE` is set, a broken probe is reported as an expected failure rather
+than failing the run.
 """
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
@@ -19,6 +21,7 @@ import pytest
 from webbpulse.e2e.identity import login
 from webbpulse.e2e.isolation import Tenant, run_isolation
 
+from e2e.gateway_tokens import reach_failure, refusal_failure, tampered
 from e2e.isolation_tenants import (
     NOT_PROVISIONED_REASON,
     PREFIX_VARIABLE,
@@ -36,6 +39,7 @@ from e2e.isolation_tenants import (
 
 if TYPE_CHECKING:
     import boto3
+    from webbpulse.e2e import E2EEnvironment
     from webbpulse.e2e.client import E2EClient
     from webbpulse.tenancy.core import Org
 
@@ -47,10 +51,12 @@ class ProbeAccount:
     Attributes:
         org: The account's org, as the isolation kit's org.
         client: Sends requests with the account's token and refuses every write.
+        access_token: The token the sign-in issued, never printed.
     """
 
     org: Org
     client: E2EClient
+    access_token: str = field(repr=False)
 
 
 def ssm_prefix() -> str:
@@ -100,10 +106,40 @@ def probe_accounts(anon: E2EClient, boto3_session: boto3.session.Session) -> tup
     for parameter in TENANT_PARAMETERS:
         credential = read_credential(ssm, f"{prefix}/{parameter}")
         session = login(anon, credential.email, credential.password.get_secret_value(), read_only=True)
-        accounts.append(ProbeAccount(org=tenant_org(session.claims, parameter), client=session.client))
+        org = tenant_org(session.claims, parameter)
+        accounts.append(ProbeAccount(org=org, client=session.client, access_token=session.access_token))
     if accounts[0].org.org_id == accounts[1].org.org_id:
         pytest.fail("Both isolation test accounts are bound to the same org; bind each to its own (UPTM-90).")
     return tuple(accounts)
+
+
+def test_a_valid_token_reaches_the_api(probe_accounts: tuple[ProbeAccount, ...]) -> None:
+    """Every tenant list route lets each account's own token through the authorizer to the API."""
+    failures = [
+        failure
+        for account in probe_accounts
+        for kind in RESOURCE_KINDS
+        if (failure := reach_failure(account.client.get(kind.list_path), f"GET {kind.list_path}"))
+    ]
+
+    if failures:
+        pytest.fail("\n".join(failures))
+
+
+def test_a_missing_or_tampered_token_never_reaches_the_api(
+    anon: E2EClient, e2e_env: E2EEnvironment, probe_accounts: tuple[ProbeAccount, ...]
+) -> None:
+    """Every tenant list route refuses no token, and a real token whose signature was altered."""
+    forged = anon.with_token(tampered(probe_accounts[0].access_token)).as_read_only()
+    failures = [
+        failure
+        for label, client in (("no token", anon), ("a tampered token", forged))
+        for kind in RESOURCE_KINDS
+        if (failure := refusal_failure(client.get(kind.list_path), f"GET {kind.list_path}", label, e2e_env.environment))
+    ]
+
+    if failures:
+        pytest.fail("\n".join(failures))
 
 
 def test_accounts_read_nothing_of_each_other(probe_accounts: tuple[ProbeAccount, ...]) -> None:

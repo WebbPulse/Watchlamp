@@ -5,8 +5,8 @@ tenant path parameter and the kit's default `org_params` match nothing. Each pro
 owner's resource ids as the intruder instead. Two dedicated test accounts, each bound to an
 org of its own, sign in through the stage's identity issuer. Their credentials are SecureString
 JSON `{"email": ..., "password": ...}` at `<E2E_ISOLATION_SSM_PREFIX>/tenant-a` and `/tenant-b`.
-Each account holds a paused monitor. On staging, `infra/e2e_isolation.tf` generates the
-passwords straight into write-only SSM parameters, and `e2e.seed_isolation` writes each
+Each account holds a paused monitor. On staging and production, `infra/e2e_isolation.tf`
+generates the passwords straight into write-only SSM parameters, and `e2e.seed_isolation` writes each
 account's user, monitor and counter rows from the shared fixture and sets its password
 credential from SSM before the suite. The suite itself only reads, so it grows nothing on the stage.
 """
@@ -38,7 +38,7 @@ TENANT_PARAMETERS: Final = ("tenant-a", "tenant-b")
 """The parameter names under the prefix, one per test account."""
 
 NOT_PROVISIONED_REASON: Final = (
-    f"{PREFIX_VARIABLE} is unset, so this stage has no isolation test accounts. Staging gets "
+    f"{PREFIX_VARIABLE} is unset, so this stage has no isolation test accounts. Deployed stages get "
     "them from infra/e2e_isolation.tf and e2e.seed_isolation: two accounts bound to distinct orgs, "
     'one monitor each, and SecureString JSON {"email": ..., "password": ...} at <prefix>/tenant-a and '
     f"<prefix>/tenant-b, with {PREFIX_VARIABLE} set by e2e.yml (UPTM-91)."
