@@ -162,14 +162,14 @@ Follows the global delivery pipeline. Repo-specific facts:
 - Terraform never ships application code, and a fresh account needs no
   manual upload. Every function, the `lambda-api` ones (api, alert-worker)
   and the `lambda-function` ones (check-worker, status-renderer,
-  check-confirmer), is created from the module's own placeholder package
-  (`bootstrap_package = "placeholder"`, platform modules 2.70.0+), sent with
-  the CreateFunction call, so nothing is uploaded to S3 first. CI publishes
-  the real code; the placeholders refuse every invocation until the first
-  deploy.
+  email-feedback, check-confirmer), is created from the module's own
+  placeholder package (`bootstrap_package = "placeholder"`, platform modules
+  2.70.0+), sent with the CreateFunction call, so nothing is uploaded to S3
+  first. CI publishes the real code; the placeholders refuse every invocation
+  until the first deploy.
 - `deploy-backend.yml` builds the zip through `python-lambda-zip.yml@v3` when
   the Environment sets `LAMBDA_ARTIFACT_BUCKET`, waits for the workspace apply
-  through `plane-apply-wait.yml@v3`, then deploys the four us-west-2 functions
+  through `plane-apply-wait.yml@v3`, then deploys the five us-west-2 functions
   and the us-east-1 `check-confirmer` through `lambda-api-deploy.yml@v3`, which
   publishes, moves `live` and smokes `GET /health` on the api. A last job
   smokes the check worker and the confirmer. Rollback is `update-alias live`
