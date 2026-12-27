@@ -153,7 +153,10 @@ def test_list_pages_with_a_cursor(client: TestClient, repository: StatusPageRepo
     second = client.get("/v1/status-pages", params={"limit": 2, "cursor": first["next_cursor"]}, headers=A).json()
 
     assert len(first["items"]) == 2
+    assert (first["total"], first["total_is_lower_bound"]) == (3, False)
     assert len(second["items"]) == 1
+    assert second["next_cursor"] is None
+    assert second["total"] is None
     assert client.get("/v1/status-pages", params={"cursor": "junk"}, headers=A).status_code == 400
 
 

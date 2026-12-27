@@ -561,7 +561,7 @@
         "type": "object"
       },
       "IncidentPage": {
-        "description": "One page of incidents and the cursor for the next.",
+        "description": "One page of incidents, the cursor for the next and, on the first page, the total.",
         "properties": {
           "items": {
             "items": {
@@ -580,6 +580,23 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "total_is_lower_bound": {
+            "default": false,
+            "title": "Total Is Lower Bound",
+            "type": "boolean"
           }
         },
         "required": [
@@ -670,7 +687,7 @@
         "type": "object"
       },
       "IncidentUpdatePage": {
-        "description": "One page of an incident's updates, newest first, and the cursor for the next.",
+        "description": "One page of an incident's updates, newest first, the next cursor and, on the first page, the total.",
         "properties": {
           "items": {
             "items": {
@@ -689,6 +706,23 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "total_is_lower_bound": {
+            "default": false,
+            "title": "Total Is Lower Bound",
+            "type": "boolean"
           }
         },
         "required": [
@@ -898,7 +932,7 @@
         "type": "object"
       },
       "MaintenancePage": {
-        "description": "One page of maintenance windows and the cursor for the next.",
+        "description": "One page of maintenance windows, the cursor for the next and, on the first page, the total.",
         "properties": {
           "items": {
             "items": {
@@ -917,6 +951,23 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "total_is_lower_bound": {
+            "default": false,
+            "title": "Total Is Lower Bound",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1235,7 +1286,7 @@
         "type": "object"
       },
       "MonitorPage": {
-        "description": "One page of monitors and the cursor for the next.",
+        "description": "One page of monitors, the cursor for the next and, on the first page, the exact total.",
         "properties": {
           "items": {
             "items": {
@@ -1254,6 +1305,23 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "total_is_lower_bound": {
+            "default": false,
+            "title": "Total Is Lower Bound",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1646,7 +1714,7 @@
         "type": "object"
       },
       "StatusPagePage": {
-        "description": "One page of status pages and the cursor for the next.",
+        "description": "One page of status pages, the cursor for the next and, on the first page, the total.",
         "properties": {
           "items": {
             "items": {
@@ -1665,6 +1733,23 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "total_is_lower_bound": {
+            "default": false,
+            "title": "Total Is Lower Bound",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2656,7 +2741,7 @@
     },
     "/v1/incidents": {
       "get": {
-        "description": "List the caller's incidents one page at a time.\n\nArgs:\n    org_id: The caller's org.\n    repository: The incident repository.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of incidents and the next cursor.",
+        "description": "List the caller's incidents one page at a time.\n\nArgs:\n    org_id: The caller's org.\n    repository: The incident repository.\n    include_total: Whether to count the list on the first page, `?include_total`.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of incidents, the next cursor and, on the first page, the list's total.",
         "operationId": "list_incidents_v1_incidents_get",
         "parameters": [
           {
@@ -2686,6 +2771,16 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_total",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Total",
+              "type": "boolean"
             }
           }
         ],
@@ -2865,7 +2960,7 @@
     },
     "/v1/incidents/{incident_id}/updates": {
       "get": {
-        "description": "List one of the caller's incidents' updates, newest first.\n\nArgs:\n    incident_id: The incident.\n    org_id: The caller's org.\n    repository: The incident repository.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of updates and the next cursor.",
+        "description": "List one of the caller's incidents' updates, newest first.\n\nArgs:\n    incident_id: The incident.\n    org_id: The caller's org.\n    repository: The incident repository.\n    include_total: Whether to count the list on the first page, `?include_total`.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of updates, the next cursor and, on the first page, the list's total.",
         "operationId": "list_incident_updates_v1_incidents__incident_id__updates_get",
         "parameters": [
           {
@@ -2904,6 +2999,16 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_total",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Total",
+              "type": "boolean"
             }
           }
         ],
@@ -3208,7 +3313,7 @@
     },
     "/v1/maintenance": {
       "get": {
-        "description": "List the caller's maintenance windows one page at a time, newest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The maintenance repository.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of windows and the next cursor.\n\nRaises:\n    HTTPException: 400 when the cursor is malformed or was issued to another org.",
+        "description": "List the caller's maintenance windows one page at a time, newest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The maintenance repository.\n    include_total: Whether to count the list on the first page, `?include_total`.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of windows, the next cursor and, on the first page, the list's total.\n\nRaises:\n    HTTPException: 400 when the cursor is malformed or was issued to another org.",
         "operationId": "list_maintenance_v1_maintenance_get",
         "parameters": [
           {
@@ -3238,6 +3343,16 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_total",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Total",
+              "type": "boolean"
             }
           }
         ],
@@ -3464,7 +3579,7 @@
     },
     "/v1/monitors": {
       "get": {
-        "description": "List the caller's monitors one page at a time, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The monitor repository.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of monitors, with header values redacted, and the next cursor.\n\nRaises:\n    HTTPException: 400 when the cursor is malformed or was issued to another org.",
+        "description": "List the caller's monitors one page at a time, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The monitor repository.\n    include_total: Whether to count the list on the first page, `?include_total`.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of monitors, with header values redacted, the next cursor and, on the first page, the list's total.\n\nRaises:\n    HTTPException: 400 when the cursor is malformed or was issued to another org.",
         "operationId": "list_monitors_v1_monitors_get",
         "parameters": [
           {
@@ -3494,6 +3609,16 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_total",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Total",
+              "type": "boolean"
             }
           }
         ],
@@ -3720,7 +3845,7 @@
     },
     "/v1/status-pages": {
       "get": {
-        "description": "List the caller's status pages one page at a time, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The status page repository.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of status pages and the next cursor.\n\nRaises:\n    HTTPException: 400 when the cursor is malformed or was issued to another org.",
+        "description": "List the caller's status pages one page at a time, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The status page repository.\n    include_total: Whether to count the list on the first page, `?include_total`.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of status pages, the next cursor and, on the first page, the list's total.\n\nRaises:\n    HTTPException: 400 when the cursor is malformed or was issued to another org.",
         "operationId": "list_status_pages_v1_status_pages_get",
         "parameters": [
           {
@@ -3750,6 +3875,16 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_total",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Total",
+              "type": "boolean"
             }
           }
         ],

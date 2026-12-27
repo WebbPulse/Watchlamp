@@ -5,11 +5,13 @@ client names, so a window id from another org reads as not found.
 """
 
 from datetime import UTC, datetime
+from functools import partial
 from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_key, new_ulid
-from webbpulse.http import CursorPage
+from webbpulse.listing import PagedResponse, include_total_query
+from webbpulse.pagination import PageResult
 
 from app.domains.incidents.sanitize import sanitize_markdown
 from app.domains.maintenance.models import (
@@ -34,8 +36,8 @@ INVALID_CURSOR: Final = "INVALID_CURSOR"
 INVALID_WINDOW: Final = "INVALID_WINDOW"
 
 
-class MaintenancePage(CursorPage[MaintenanceWindow]):
-    """One page of maintenance windows and the cursor for the next."""
+class MaintenancePage(PagedResponse[MaintenanceWindow]):
+    """One page of maintenance windows, the cursor for the next and, on the first page, the total."""
 
 
 router = APIRouter(prefix="/v1/maintenance", tags=["maintenance"])
@@ -74,6 +76,7 @@ def get_clock() -> datetime:
 
 
 OrgId = Annotated[str, Depends(current_org)]
+IncludeTotal = Annotated[bool, Depends(include_total_query)]
 Repo = Annotated[MaintenanceRepository, Depends(get_repository)]
 Now = Annotated[datetime, Depends(get_clock)]
 
@@ -140,6 +143,7 @@ def schedule_maintenance(body: MaintenanceCreate, org_id: OrgId, repository: Rep
 def list_maintenance(
     org_id: OrgId,
     repository: Repo,
+    include_total: IncludeTotal,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     cursor: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> MaintenancePage:
@@ -148,11 +152,12 @@ def list_maintenance(
     Args:
         org_id: The caller's org.
         repository: The maintenance repository.
+        include_total: Whether to count the list on the first page, `?include_total`.
         limit: The page size.
         cursor: The `next_cursor` of the previous page, or None for the first.
 
     Returns:
-        One page of windows and the next cursor.
+        One page of windows, the next cursor and, on the first page, the list's total.
 
     Raises:
         HTTPException: 400 when the cursor is malformed or was issued to another org.
@@ -162,7 +167,10 @@ def list_maintenance(
     except InvalidStartKey as error:
         raise _error(status.HTTP_400_BAD_REQUEST, INVALID_CURSOR, str(error)) from error
     windows, last_key = repository.list_page(org_id, limit=limit, start_key=start_key)
-    return MaintenancePage(items=windows, next_cursor=encode_start_key(last_key, scope=org_id))
+    page = PageResult(items=windows, next_cursor=encode_start_key(last_key, scope=org_id))
+    return MaintenancePage.from_result(
+        page, request_cursor=cursor, total=partial(repository.total, org_id), include_total=include_total
+    )
 
 
 @router.get("/{maintenance_id}")

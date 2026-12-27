@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from boto3.dynamodb.conditions import Attr, Key
 from webbpulse.dynamodb import Repository, TransactionCanceled
+from webbpulse.listing import count_within_budget
 
 from app.db import TABLE
 from app.domains.incidents.models import MonitorState
@@ -24,6 +25,8 @@ from app.domains.incidents.records import Incident, IncidentUpdate
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+
+    from webbpulse.listing import ListTotal
 
     from app.settings import Settings
 
@@ -215,6 +218,22 @@ class IncidentRepository(Repository):
         )
         return [_incident_from_item(item) for item in page.items], page.last_evaluated_key
 
+    def total(self, org_id: str) -> ListTotal:
+        """Count the org's incidents, within the shared page budget.
+
+        A bounded `Select=COUNT` query on the list's own key condition, so it is exact for
+        any list the budget reaches the end of and a lower bound past it.
+
+        Args:
+            org_id: The org.
+
+        Returns:
+            The count, exact when every page was read and a lower bound otherwise.
+        """
+        return count_within_budget(
+            self.count_pages(Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(INCIDENT_PREFIX))
+        )
+
     def updates_page(
         self, org_id: str, incident_id: str, *, limit: int, start_key: dict[str, Any] | None
     ) -> tuple[list[IncidentUpdate], dict[str, Any] | None]:
@@ -236,6 +255,23 @@ class IncidentRepository(Repository):
             ascending=False,
         )
         return [_update_from_item(item) for item in page.items], page.last_evaluated_key
+
+    def updates_total(self, org_id: str, incident_id: str) -> ListTotal:
+        """Count an incident's updates, within the shared page budget.
+
+        A bounded `Select=COUNT` query on the list's own key condition, so it is exact for
+        any list the budget reaches the end of and a lower bound past it.
+
+        Args:
+            org_id: The org.
+            incident_id: The incident.
+
+        Returns:
+            The count, exact when every page was read and a lower bound otherwise.
+        """
+        return count_within_budget(
+            self.count_pages(Key("PK").eq(updates_pk(org_id, incident_id)) & Key("SK").begins_with(UPDATE_PREFIX))
+        )
 
     def monitor_state(self, org_id: str, monitor_id: str) -> StoredMonitorState:
         """Read a monitor's incident state, or its initial state when none is stored.
