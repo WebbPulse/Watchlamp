@@ -23,8 +23,8 @@ from app.domains.alerts.email_confirmations import (
     parse_token,
 )
 from app.domains.alerts.email_feedback import email_feedback_repository
-from app.domains.alerts.registry import TransientDeliveryError
 from app.domains.alerts.router import get_mailer
+from app.domains.alerts.ses import TransientRefusalError
 from app.settings import get_settings, reset_settings_cache
 from app.wiring import build_app
 from tests.domains.alerts.fakes import WEBHOOK_SECRET, FakeEmailSender, FakeSendCap
@@ -554,7 +554,7 @@ def test_only_the_sinks_own_recipients_can_be_mailed(api: TestClient, sender: Fa
     [
         ({"cap": FakeSendCap(remaining=0)}, None, 429, "EMAIL_CAP_REACHED"),
         ({"from_address": ""}, None, 503, "EMAIL_UNAVAILABLE"),
-        ({}, TransientDeliveryError("SES failed: Throttling"), 502, "EMAIL_SEND_FAILED"),
+        ({}, TransientRefusalError("SES failed: Throttling"), 502, "EMAIL_SEND_FAILED"),
     ],
 )
 def test_a_resend_that_cannot_send_says_why(  # noqa: PLR0913
@@ -581,7 +581,7 @@ def test_a_resend_that_cannot_send_says_why(  # noqa: PLR0913
 def test_no_log_line_names_a_recipient(api: TestClient, sender: FakeEmailSender, service_logs: io.StringIO) -> None:
     """Reads, resends, refusals and provider failures log nothing that identifies the address."""
     sink_id = _create(api, enabled=False)["sink_id"]
-    sender.error = TransientDeliveryError("SES failed: Throttling")
+    sender.error = TransientRefusalError("SES failed: Throttling")
     _resend(api, sink_id)
     sender.error = None
     _resend(api, sink_id)

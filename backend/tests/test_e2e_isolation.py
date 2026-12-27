@@ -14,6 +14,7 @@ from webbpulse.tenancy.core import Org, parse_org_id
 
 from app.wiring import build_app
 from e2e.isolation_tenants import (
+    ACTION_PATHS,
     EMPTY_FOR_A_FOREIGN_INCIDENT,
     RESOURCE_KINDS,
     HeldResources,
@@ -231,6 +232,12 @@ def test_every_tenant_read_route_with_an_id_is_covered() -> None:
     covered = {path for kind in RESOURCE_KINDS for path in kind.detail_paths}
 
     assert covered == reads_by_id
+
+
+def test_every_tenant_action_with_an_id_is_covered() -> None:
+    paths = build_app().openapi()["paths"]
+
+    assert set(ACTION_PATHS) == {path for path, item in paths.items() if "post" in item and "{" in path}
 
 
 def test_no_route_names_the_tenant_in_its_path() -> None:

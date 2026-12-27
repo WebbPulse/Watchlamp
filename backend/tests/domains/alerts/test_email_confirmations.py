@@ -16,13 +16,15 @@ from app.domains.alerts.email_confirmations import (
     ConfirmationMailer,
     DailyEmailCap,
     EmailRecipientRepository,
+    RecipientRecord,
     ResendOutcome,
     email_recipient_repository,
     hash_secret,
     issue_token,
     parse_token,
 )
-from app.domains.alerts.registry import TransientDeliveryError
+from app.domains.alerts.registry import DeliveryError, PermanentDeliveryError, TransientDeliveryError
+from app.domains.alerts.ses import EmailMessage, TransientRefusalError
 from app.settings import get_settings
 from tests.domains.alerts.fakes import ORG, FakeEmailSender, FakeSendCap
 
@@ -222,7 +224,7 @@ def test_nothing_is_mailed_without_a_from_address(repository: EmailRecipientRepo
 
 def test_a_failed_send_is_not_reported_as_mailed(repository: EmailRecipientRepository) -> None:
     """When SES fails, the address is left pending for a later save."""
-    sender = FakeEmailSender(error=TransientDeliveryError("SES failed: Throttling"))
+    sender = FakeEmailSender(error=TransientRefusalError("SES failed: Throttling"))
 
     assert _mailer(repository, sender).request(ORG, [ADDRESS]) == []
     record = repository.find(ORG, ADDRESS)
@@ -267,7 +269,7 @@ def test_a_resend_reports_how_long_the_cooldown_has_left(repository: EmailRecipi
 
 def test_a_failed_send_keeps_when_the_last_email_really_went_out(repository: EmailRecipientRepository) -> None:
     """A send SES refuses leaves the earlier send time, and does not start a new cooldown."""
-    sender = FakeEmailSender(error=TransientDeliveryError("SES failed: Throttling"))
+    sender = FakeEmailSender(error=TransientRefusalError("SES failed: Throttling"))
     clock = [NOW]
     mailer = _mailer(repository, sender, clock=clock)
 
@@ -278,9 +280,90 @@ def test_a_failed_send_keeps_when_the_last_email_really_went_out(repository: Ema
 
     sender.error = None
     assert mailer.resend(ORG, ADDRESS) == ResendOutcome("sent")
-    sender.error = TransientDeliveryError("SES failed: Throttling")
+    sender.error = TransientRefusalError("SES failed: Throttling")
     clock[0] = NOW + RESEND_COOLDOWN
     assert mailer.resend(ORG, ADDRESS) == ResendOutcome("failed")
     earlier = repository.find(ORG, ADDRESS)
     assert earlier is not None
     assert earlier.last_sent_at == "2026-12-09T12:00:00Z"
+
+
+def _mailed_token(sender: FakeEmailSender) -> str:
+    """Read the token out of the last confirmation email sent.
+
+    Args:
+        sender: The fake sender.
+
+    Returns:
+        The token in its link.
+    """
+    text = sender.sent[-1].text
+    link = next(line for line in text.splitlines() if line.startswith(f"{API}{CONFIRMATION_PATH}#"))
+    return urlsplit(link).fragment
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        TransientRefusalError("SES failed: Throttling"),
+        PermanentDeliveryError("SES rejected the message: MessageRejected", disable_sink=False),
+    ],
+)
+def test_a_refused_resend_leaves_the_earlier_link_working(
+    repository: EmailRecipientRepository, refusal: DeliveryError
+) -> None:
+    """The link already in the recipient's inbox survives a resend that sent nothing."""
+    sender = FakeEmailSender()
+    clock = [NOW]
+    mailer = _mailer(repository, sender, clock=clock)
+    assert mailer.resend(ORG, ADDRESS) == ResendOutcome("sent")
+    before = repository.find(ORG, ADDRESS)
+    token = _mailed_token(sender)
+
+    sender.error = refusal
+    clock[0] = NOW + RESEND_COOLDOWN
+    assert mailer.resend(ORG, ADDRESS) == ResendOutcome("failed")
+
+    assert repository.find(ORG, ADDRESS) == before
+    assert repository.confirm(ORG, ADDRESS, token_hash=hash_secret(_secret(token)), now=clock[0])
+
+
+def test_a_refused_first_send_leaves_no_link(repository: EmailRecipientRepository) -> None:
+    """With no earlier link to put back, a refused send leaves none behind."""
+    sender = FakeEmailSender(error=TransientRefusalError("SES failed: Throttling"))
+
+    assert _mailer(repository, sender).resend(ORG, ADDRESS) == ResendOutcome("failed")
+
+    assert repository.find(ORG, ADDRESS) == RecipientRecord(address=ADDRESS, status="pending")
+
+
+def test_a_send_that_may_have_gone_out_keeps_the_cooldown_and_its_link(repository: EmailRecipientRepository) -> None:
+    """After a timeout the email may have arrived, so it counts as sent and its link confirms."""
+    sent: list[EmailMessage] = []
+
+    class TimingOut(FakeEmailSender):
+        """Takes the message, then loses the answer."""
+
+        def send(self, message: EmailMessage) -> str:
+            """Record the message and time out.
+
+            Args:
+                message: The message.
+
+            Returns:
+                Never.
+
+            Raises:
+                TransientDeliveryError: Always.
+            """
+            sent.append(message)
+            msg = "SES unreachable: ReadTimeoutError"
+            raise TransientDeliveryError(msg)
+
+    mailer = _mailer(repository, TimingOut())
+
+    assert mailer.resend(ORG, ADDRESS) == ResendOutcome("failed")
+    assert mailer.resend(ORG, ADDRESS) == ResendOutcome("cooldown", retry_after=60 * 60)
+    assert len(sent) == 1
+    token = _mailed_token(FakeEmailSender(sent=sent))
+    assert repository.confirm(ORG, ADDRESS, token_hash=hash_secret(_secret(token)), now=NOW)

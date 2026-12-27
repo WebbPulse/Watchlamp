@@ -195,7 +195,7 @@ def get_mailer() -> ConfirmationMailer:
     recipients = email_recipient_repository(settings)
     return ConfirmationMailer(
         repository=recipients,
-        sender=SesEmailSender(configuration_set=settings.alert_email_configuration_set),
+        sender=SesEmailSender(configuration_set=settings.alert_email_configuration_set, single_attempt=True),
         from_address=settings.alert_email_from,
         api_url=settings.api_url,
         cap=daily_email_cap(settings, recipients),

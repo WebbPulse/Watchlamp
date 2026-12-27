@@ -22,8 +22,8 @@ from app.domains.alerts.email_confirmations import (
     issue_token,
     recipient_key,
 )
-from app.domains.alerts.registry import TransientDeliveryError
 from app.domains.alerts.router import get_mailer
+from app.domains.alerts.ses import TransientRefusalError
 from app.settings import get_settings, reset_settings_cache
 from app.wiring import build_app
 from tests.domains.alerts.fakes import FakeEmailSender, FakeSendCap
@@ -210,7 +210,7 @@ def test_a_failed_confirmation_mail_leaves_no_address_in_logs_or_spans(
     api: TestClient, sender: FakeEmailSender, logs: io.StringIO, spans: InMemorySpanExporter
 ) -> None:
     """A send the provider refuses is logged without naming the recipient."""
-    sender.error = TransientDeliveryError("SES failed: Throttling")
+    sender.error = TransientRefusalError("SES failed: Throttling")
 
     _create_sink(api)
 
