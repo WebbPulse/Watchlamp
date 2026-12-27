@@ -1822,7 +1822,7 @@
       },
       "RecipientState": {
         "additionalProperties": false,
-        "description": "Whether one recipient of an email sink receives its alerts yet.\n\nAttributes:\n    address: The recipient, as the sink's configuration names it.\n    status: `unsubscribed` once the recipient left this sink, else `confirmed` once they\n        followed a confirmation link, else `pending`.\n    last_sent_at: When the latest confirmation email went out, None when none has.\n    unconfirmed_reason: Why a pending recipient was taken off alert email: its server\n        refused an email for good (`bounce`) or it reported one as spam (`complaint`).\n        None when neither happened since it last confirmed.\n    unconfirmed_at: When that was reported.",
+        "description": "Whether one recipient of an email sink receives its alerts yet.\n\nAttributes:\n    address: The recipient, as the sink's configuration names it.\n    status: `unsubscribed` once the recipient left the org's alert email, else `confirmed` once they\n        followed a confirmation link, else `pending`.\n    last_sent_at: When the latest confirmation email went out, None when none has.\n    unconfirmed_reason: Why a pending recipient was taken off alert email: its server\n        refused an email for good (`bounce`) or it reported one as spam (`complaint`).\n        None when neither happened since it last confirmed.\n    unconfirmed_at: When that was reported.",
         "properties": {
           "address": {
             "title": "Address",
@@ -2331,6 +2331,35 @@
         "title": "StatusRange",
         "type": "object"
       },
+      "SubscriptionAnswer": {
+        "description": "The answer to the unsubscribe page.\n\nAttributes:\n    unsubscribed: Whether the address is now unsubscribed. Null for `email_link`, which\n        answers the same whatever the token names and whether or not anything was mailed.\n    resubscribe_token: Undoes the unsubscribe, when it is recent enough to undo here.",
+        "properties": {
+          "resubscribe_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resubscribe Token"
+          },
+          "unsubscribed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unsubscribed"
+          }
+        },
+        "title": "SubscriptionAnswer",
+        "type": "object"
+      },
       "Theme": {
         "additionalProperties": false,
         "description": "How a page looks.\n\nAttributes:\n    mode: Light, dark, or following the visitor's preference.\n    accent_color: A `#rrggbb` accent.",
@@ -2408,8 +2437,18 @@
       },
       "UnsubscribeRequest": {
         "additionalProperties": false,
-        "description": "The body the unsubscribe page posts.\n\nAttributes:\n    token: The token from the link.",
+        "description": "The body the unsubscribe page posts.\n\nAttributes:\n    token: The token from the link: a resubscribe token for `resubscribe`, else an\n        unsubscribe token.\n    action: What to do: stop the org's alert email, start it again, or mail the\n        unsubscribed address a link that starts it again.",
         "properties": {
+          "action": {
+            "default": "unsubscribe",
+            "enum": [
+              "unsubscribe",
+              "resubscribe",
+              "email_link"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
           "token": {
             "format": "password",
             "title": "Token",
@@ -2427,6 +2466,7 @@
         "description": "The answer to an unsubscribe that took effect, now or earlier.\n\nAttributes:\n    unsubscribed: Always true.",
         "properties": {
           "unsubscribed": {
+            "const": true,
             "default": true,
             "title": "Unsubscribed",
             "type": "boolean"
@@ -3221,7 +3261,7 @@
     },
     "/v1/alert-sinks/{sink_id}/recipients/resend": {
       "post": {
-        "description": "Mail one recipient of the caller's email sink its confirmation link again.\n\nLimited to one email per recipient and cooldown across the org, and by the org's daily\nemail allowance.\n\nArgs:\n    sink_id: The sink.\n    body: The recipient.\n    org_id: The caller's org.\n    repository: The sink repository.\n    mailer: Mails the link.\n    recipients: The confirmation repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The recipient's confirmation state after the send.\n\nRaises:\n    HTTPException: 404 for an unknown sink or recipient, 409 when the recipient already\n        confirmed, reported the email as spam or unsubscribed from the sink, 429 within the\n        cooldown or past the daily allowance, 502 when the provider refuses the email, 503\n        when email is not configured.",
+        "description": "Mail one recipient of the caller's email sink its confirmation link again.\n\nLimited to one email per recipient and cooldown across the org, and by the org's daily\nemail allowance.\n\nArgs:\n    sink_id: The sink.\n    body: The recipient.\n    org_id: The caller's org.\n    repository: The sink repository.\n    mailer: Mails the link.\n    recipients: The confirmation repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The recipient's confirmation state after the send.\n\nRaises:\n    HTTPException: 404 for an unknown sink or recipient, 409 when the recipient already\n        confirmed, reported the email as spam or unsubscribed from the org, 429 within the\n        cooldown or past the daily allowance, 502 when the provider refuses the email, 503\n        when email is not configured.",
         "operationId": "resend_confirmation_v1_alert_sinks__sink_id__recipients_resend_post",
         "parameters": [
           {
@@ -3384,7 +3424,7 @@
         ]
       },
       "post": {
-        "description": "Unsubscribe a recipient who confirmed on the page.\n\nArgs:\n    body: The token from the link.\n    sinks: The sink repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The answer.",
+        "description": "Unsubscribe a recipient who confirmed on the page, or let one that left opt back in.\n\nArgs:\n    body: The token from the link and what to do.\n    sinks: The sink repository.\n    unsubscribes: The unsubscribe repository.\n    mailer: Mails the link that opts back in.\n\nReturns:\n    The answer.",
         "operationId": "unsubscribe_v1_email_unsubscribes_post",
         "requestBody": {
           "content": {
@@ -3401,14 +3441,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unsubscribed"
+                  "$ref": "#/components/schemas/SubscriptionAnswer"
                 }
               }
             },
             "description": "Successful Response"
           },
           "400": {
-            "description": "The link is malformed, forged or no longer names a recipient."
+            "description": "The link is malformed, forged, expired, used or names nobody."
           },
           "422": {
             "content": {
@@ -3487,7 +3527,7 @@
             "description": "Successful Response"
           },
           "400": {
-            "description": "The link is malformed, forged or no longer names a recipient."
+            "description": "The link is malformed, forged, expired, used or names nobody."
           },
           "422": {
             "content": {

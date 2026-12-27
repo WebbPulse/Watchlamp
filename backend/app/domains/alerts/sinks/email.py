@@ -3,7 +3,7 @@
 Email sends an incident's opening and its resolution. It has no secrets, and nothing it
 sends can be edited later, so an update is skipped rather than sent as a fresh email.
 Only recipients that confirmed they want alert email, and have not unsubscribed from the
-sink since, are sent to. Each gets a message of their own, carrying their own one-click
+org's alerts since, are sent to. Each gets a message of their own, carrying their own one-click
 unsubscribe headers and link, and none is ever sent without them. Each send spends the
 org's daily allowance; one the allowance cannot cover is dropped, not retried.
 """
@@ -142,7 +142,7 @@ class Audience:
         pending: The recipients to mail now, in configured order.
         reached: How many an earlier attempt already mailed.
         unconfirmed: How many never confirmed.
-        unsubscribed: How many confirmed but left the sink.
+        unsubscribed: How many confirmed but left the org's alert email.
     """
 
     pending: tuple[str, ...]
@@ -213,7 +213,8 @@ class EmailSink:
         confirmed = self._recipients.confirmed(org_id, addresses) if self._recipients is not None else frozenset()
         if not confirmed:
             return Audience(pending=(), reached=0, unconfirmed=len(addresses), unsubscribed=0)
-        subscribed = confirmed - ledger.unsubscribed(org_id, sink_id)
+        left = ledger.unsubscribed(org_id)
+        subscribed = frozenset(address for address in confirmed if address.lower() not in left)
         reached = subscribed & ledger.reached(org_id, sink_id, _change(delivery))
         return Audience(
             pending=tuple(address for address in addresses if address in subscribed - reached),

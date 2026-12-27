@@ -346,7 +346,7 @@ def test_a_confirmation_cannot_be_resent_to_someone_who_left(api: TestClient) ->
 
 @pytest.mark.parametrize(("reason", "refusal"), [("bounce", "RESEND_COOLDOWN"), ("complaint", "RECIPIENT_COMPLAINED")])
 def test_unsubscribing_outranks_a_bounce_or_complaint(api: TestClient, reason: UnconfirmedReason, refusal: str) -> None:
-    """An unconfirmed recipient shows why, and a resend says so, until it leaves the sink and only that counts."""
+    """An unconfirmed recipient shows why, and a resend says so, until it leaves the org and only that counts."""
     sink_id, other_id = _create_sink(api), _create_sink(api)
     now = datetime.now(UTC)
     assert email_recipient_repository(get_settings()).mark_sent(
@@ -365,13 +365,13 @@ def test_unsubscribing_outranks_a_bounce_or_complaint(api: TestClient, reason: U
     after = _state(api, sink_id)
     assert (after["status"], after["unconfirmed_reason"], after["unconfirmed_at"]) == ("unsubscribed", None, None)
     assert _resend_refusal(api, sink_id) == "RECIPIENT_UNSUBSCRIBED"
-    assert _state(api, other_id) == before
-    assert _resend_refusal(api, other_id) == refusal
+    assert _state(api, other_id) == after
+    assert _resend_refusal(api, other_id) == "RECIPIENT_UNSUBSCRIBED"
     assert sender.sent == []
 
 
 def test_a_bounce_after_a_complaint_and_an_unsubscribe_changes_neither(api: TestClient) -> None:
-    """The complaint still stands for the org's other sinks, and the recipient stays unsubscribed from this one."""
+    """The recipient stays unsubscribed, and the complaint still stands once it opts back in."""
     sink_id, other_id = _create_sink(api), _create_sink(api)
     now = datetime.now(UTC)
     feedback = email_feedback_repository(get_settings())
@@ -379,12 +379,15 @@ def test_a_bounce_after_a_complaint_and_an_unsubscribe_changes_neither(api: Test
         ORG_A, ADDRESS, token_hash=hash_secret("secret"), sent_at=now
     )
     assert feedback.unconfirm(ORG_A, ADDRESS, reason="complaint", reported_at=now)
-    api.post(f"{ONE_CLICK_PATH}?token={_token(ORG_A, sink_id)}")
+    _fake_confirmation_mail(api)
+    undo = api.post(UNSUBSCRIBE_PATH, json={"token": _token(ORG_A, sink_id)}).json()["resubscribe_token"]
 
     assert not feedback.unconfirm(ORG_A, ADDRESS, reason="bounce", reported_at=now + timedelta(hours=1))
 
     assert _state(api, sink_id)["status"] == "unsubscribed"
+    assert api.post(UNSUBSCRIBE_PATH, json={"token": undo, "action": "resubscribe"}).status_code == 200
     assert _state(api, other_id)["unconfirmed_reason"] == "complaint"
+    assert _resend_refusal(api, other_id) == "RECIPIENT_COMPLAINED"
 
 
 def test_without_a_master_key_links_are_refused_for_now(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -441,17 +444,15 @@ def test_a_fault_while_unsubscribing_leaves_no_token_in_logs_or_spans(
 
 
 def test_the_ledger_keeps_sinks_and_changes_apart(table: Table) -> None:
-    """Unsubscribes belong to one sink, and reached recipients to one change, which expires."""
+    """Unsubscribes cover the whole org, and reached recipients one change, which expires."""
     _ = table
     ledger = email_unsubscribe_repository(get_settings())
     ledger.unsubscribe(ORG_A, "s1", ADDRESS, "one_click")
     ledger.mark_reached(ORG_A, "s1", "trigger#k", ADDRESS)
     ledger.mark_reached(ORG_A, "s1", "trigger#k", OTHER)
 
-    assert ledger.unsubscribed(ORG_A, "s1") == {ADDRESS}
-    assert ledger.unsubscribed(ORG_A, "s10") == frozenset()
-    assert ledger.unsubscribed(ORG_B, "s1") == frozenset()
-    assert ledger.unsubscribed_by_sink(ORG_A) == {"s1": {ADDRESS}}
+    assert ledger.unsubscribed(ORG_A) == {ADDRESS}
+    assert ledger.unsubscribed(ORG_B) == frozenset()
     assert ledger.reached(ORG_A, "s1", "trigger#k") == {ADDRESS, OTHER}
     assert ledger.reached(ORG_A, "s1", "resolve#k") == frozenset()
     reached = [item for item in table.scan()["Items"] if "addresses" in item]

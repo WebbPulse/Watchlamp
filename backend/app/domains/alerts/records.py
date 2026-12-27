@@ -108,7 +108,7 @@ class RecipientState(BaseModel):
 
     Attributes:
         address: The recipient, as the sink's configuration names it.
-        status: `unsubscribed` once the recipient left this sink, else `confirmed` once they
+        status: `unsubscribed` once the recipient left the org's alert email, else `confirmed` once they
             followed a confirmation link, else `pending`.
         last_sent_at: When the latest confirmation email went out, None when none has.
         unconfirmed_reason: Why a pending recipient was taken off alert email: its server

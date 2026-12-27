@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import boto3
@@ -146,6 +147,18 @@ async def test_unsubscribed_recipients_are_left_out() -> None:
     assert (result.status, result.detail) == ("delivered", "1 unsubscribed recipients left out")
     assert [message.recipients for message in sender.sent] == [("oncall@example.com",)]
     assert cap.taken == [("org-a", 1)]
+
+
+async def test_respelling_someone_who_left_does_not_reach_them() -> None:
+    """A confirmed recipient that differs only in case from one that left is left out."""
+    sender = FakeEmailSender()
+    recipients = ["OnCall@example.com", "ops@example.com"]
+    delivery = replace(_delivery(), config=EmailSinkConfig(recipients=recipients))
+    ledger = FakeLedger(left=frozenset({"oncall@example.com"}))
+
+    await _sink(sender, confirmed=frozenset(recipients), ledger=ledger).trigger(delivery)
+
+    assert [message.recipients for message in sender.sent] == [("ops@example.com",)]
 
 
 async def test_a_sink_everyone_left_is_skipped() -> None:

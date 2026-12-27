@@ -24,7 +24,7 @@ class EmailFooter:
     """The links every alert email ends with.
 
     Attributes:
-        unsubscribe_url: The page that unsubscribes this recipient from this sink.
+        unsubscribe_url: The page that unsubscribes this recipient from the org's alert email.
         privacy_url: The privacy policy.
         terms_url: The terms of service.
     """
@@ -86,7 +86,7 @@ def _footer_bodies(footer: EmailFooter) -> tuple[str, str]:
         The plain-text footer and the HTML footer.
     """
     links = [
-        ("Unsubscribe from this alert", footer.unsubscribe_url),
+        ("Unsubscribe from this organization's alerts", footer.unsubscribe_url),
         ("Privacy", footer.privacy_url),
         ("Terms", footer.terms_url),
     ]
