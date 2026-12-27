@@ -51,6 +51,10 @@ resource "aws_sesv2_configuration_set" "alert_email" {
     suppressed_reasons = []
   }
 
+  lifecycle {
+    ignore_changes = [delivery_options]
+  }
+
   depends_on = [module.alert_email]
 }
 
