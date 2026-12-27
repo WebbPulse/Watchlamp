@@ -3,11 +3,11 @@
 Importing every domain and constructing its routes was most of the API function's cold
 start. The application here is built from domain shells instead: the same middleware,
 repository scope, lifespan, root routes and instrumentation that `build_app` gives the
-full application, with no domain routers. An outermost middleware reads the request path,
-looks it up in `ROUTE_TEMPLATES`, and includes the domain that serves it before the request
-is routed. A path no domain claims, and the OpenAPI document and its viewers, include every
-domain still pending, so a 404, a 405, a trailing slash miss and the schema answer exactly
-as the full application would.
+full application, with no domain routers. A wrapper outside the tracing middleware reads the
+request path, looks it up in `ROUTE_TEMPLATES`, and includes the domain that serves it before
+the request's server span is named and before it is routed. A path no domain claims, and the
+OpenAPI document and its viewers, include every domain still pending, so a 404, a 405, a
+trailing slash miss and the schema answer exactly as the full application would.
 
 Routes are kept in the full application's order after every inclusion, so matching never
 depends on which domain a sandbox happened to load first. The pattern is the one
@@ -16,6 +16,7 @@ Standupless proved in STUP-981.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 from typing import TYPE_CHECKING, Final
 
@@ -286,7 +287,11 @@ class DomainLoader:
 
 
 class LazyDomainRoutes:
-    """Outermost middleware that includes the domains a request needs before it is routed."""
+    """Middleware that includes the domains a request needs before it is routed.
+
+    `LazyDomainPreload` has normally included them already. This one runs inside tracing and
+    error handling, so a domain that fails to build is raised where it becomes a traced 500.
+    """
 
     def __init__(self, app: ASGIApp, loader: DomainLoader) -> None:
         """Wrap the application's middleware stack.
@@ -311,6 +316,62 @@ class LazyDomainRoutes:
         await self.app(scope, receive, send)
 
 
+class LazyDomainPreload:
+    """Includes the domains a request needs before its server span starts.
+
+    The tracing middleware resolves `http.route` as it opens the span, so a domain included any
+    later leaves the first request to it with no route.
+    """
+
+    def __init__(self, app: ASGIApp, loader: DomainLoader) -> None:
+        """Wrap an application.
+
+        Args:
+            app: The next ASGI application, tracing included.
+            loader: The loader that owns the application's pending domains.
+        """
+        self.app: ASGIApp = app
+        self.loader: DomainLoader = loader
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Include what an HTTP or WebSocket request needs, then pass it on.
+
+        A failure is left for `LazyDomainRoutes`, which retries the domain and raises inside
+        the application's own error handling.
+
+        Args:
+            scope: The ASGI connection scope.
+            receive: The ASGI receive channel.
+            send: The ASGI send channel.
+        """
+        if scope["type"] in {"http", "websocket"} and self.loader.pending:
+            with contextlib.suppress(Exception):
+                self.loader.load(self.loader.domains_for(route_path(scope)))
+        await self.app(scope, receive, send)
+
+
+def _preload_outside_tracing(app: FastAPI, loader: DomainLoader) -> None:
+    """Put the preload outside everything in the application, its server span included.
+
+    `add_middleware` would land inside the tracing middleware, so this wraps the built stack.
+
+    Args:
+        app: The instrumented application, before its first request.
+        loader: The loader that owns the application's pending domains.
+    """
+    built = app.build_middleware_stack
+
+    def build_middleware_stack() -> ASGIApp:
+        """Build the application's stack and wrap it in the preload.
+
+        Returns:
+            The wrapped stack.
+        """
+        return LazyDomainPreload(built(), loader)
+
+    app.build_middleware_stack = build_middleware_stack
+
+
 def build_lazy_app(domains: Sequence[composition.Domain], settings: Settings) -> FastAPI:
     """Build the full application for these domains, with each domain's routers built on first use.
 
@@ -329,4 +390,5 @@ def build_lazy_app(domains: Sequence[composition.Domain], settings: Settings) ->
     loader = DomainLoader(app, domains, settings)
     app.state.domain_loader = loader
     app.add_middleware(LazyDomainRoutes, loader=loader)
+    _preload_outside_tracing(app, loader)
     return app
