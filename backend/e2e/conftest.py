@@ -47,9 +47,6 @@ SIGN_IN_FIXTURES: Final = frozenset(
 )
 """Plugin fixtures that sign in or mint."""
 
-E2E_USER_GROUPS: Final = frozenset({"TestIdentity"})
-"""Plugin groups skipped whole, because they exercise identity as the e2e user."""
-
 SCHEMA_ONLY_PATHS: Final = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
 """Paths FastAPI adds for its own documentation, which the gateway does not route."""
 
@@ -115,9 +112,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     _ = config
     skip = pytest.mark.skip(reason=NO_E2E_USER_REASON)
     for item in items:
-        group = getattr(getattr(item, "cls", None), "__name__", "")
         fixtures = set(getattr(item, "fixturenames", ()))
-        if group in E2E_USER_GROUPS or fixtures & SIGN_IN_FIXTURES or item.get_closest_marker("e2e_writes"):
+        if fixtures & SIGN_IN_FIXTURES or item.get_closest_marker("e2e_writes"):
             item.add_marker(skip)
 
 
