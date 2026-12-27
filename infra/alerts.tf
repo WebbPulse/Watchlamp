@@ -26,12 +26,7 @@ locals {
         Action   = ["sqs:SendMessage"]
         Resource = local.alert_queue_arns
       },
-      {
-        Sid      = "SendConfirmationEmail"
-        Effect   = "Allow"
-        Action   = ["ses:SendEmail"]
-        Resource = ["arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*"]
-      },
+      local.alert_email_send_statement,
     ]
   })
 
@@ -54,12 +49,7 @@ locals {
         Action   = ["sqs:ChangeMessageVisibility"]
         Resource = local.alert_queue_arns
       },
-      {
-        Sid      = "SendAlertEmail"
-        Effect   = "Allow"
-        Action   = ["ses:SendEmail"]
-        Resource = ["arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*"]
-      },
+      local.alert_email_send_statement,
     ]
   })
 }
