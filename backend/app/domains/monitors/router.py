@@ -9,15 +9,18 @@ request, and no response ever carries one: every read shows them redacted.
 """
 
 from functools import partial
-from typing import Annotated, Final
+from typing import Annotated, Final, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_key, new_ulid, now_iso
 from webbpulse.identity.crypto import MasterKeyUnavailable, SealedSecret, SecretEnvelope
 from webbpulse.listing import PagedResponse, include_total_query
 from webbpulse.pagination import PageResult
 
 from app.crypto import master_key_source
+from app.domains.checks.models import Outcome
+from app.domains.checks.results import ResultEntry, ResultQuery, ResultRepository, result_repository
 from app.domains.monitors.models import Monitor, MonitorCreate, MonitorUpdate, StoredMonitor
 from app.domains.monitors.plans import PLAN_LIMITS, PlanLimitExceededError, check_interval
 from app.domains.monitors.repository import (
@@ -43,6 +46,57 @@ SECRETS_UNAVAILABLE: Final = "SECRETS_UNAVAILABLE"
 
 class MonitorPage(PagedResponse[Monitor]):
     """One page of monitors, the cursor for the next and, on the first page, the exact total."""
+
+
+class CheckResultPage(PagedResponse[ResultEntry]):
+    """One page of check results, the cursor for the next and, on the first page, the total."""
+
+
+class ResultListParams(BaseModel):
+    """The query parameters that choose which of a monitor's results to list.
+
+    Attributes:
+        outcome: Only results with this outcome.
+        region: Only results from this region.
+        since: Only checks that ran at or after this moment, sent as `from`.
+        until: Only checks that ran at or before this moment, sent as `to`.
+        limit: The page size.
+        cursor: The `next_cursor` of the previous page, or None for the first.
+        include_total: Whether to count the results on the first page.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    outcome: Outcome | None = None
+    region: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,32}$")
+    since: AwareDatetime | None = Field(default=None, alias="from")
+    until: AwareDatetime | None = Field(default=None, alias="to")
+    limit: int = Field(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE)
+    cursor: str | None = Field(default=None, max_length=4096)
+    include_total: bool = True
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        """Reject a window whose bounds are reversed.
+
+        Returns:
+            The validated parameters.
+
+        Raises:
+            ValueError: When `from` is after `to`.
+        """
+        if self.since is not None and self.until is not None and self.since > self.until:
+            msg = "from must not be after to"
+            raise ValueError(msg)
+        return self
+
+    def query(self) -> ResultQuery:
+        """Return the window and filters to read.
+
+        Returns:
+            The result query.
+        """
+        return ResultQuery(outcome=self.outcome, region=self.region, since=self.since, until=self.until)
 
 
 router = APIRouter(prefix="/v1/monitors", tags=["monitors"])
@@ -71,6 +125,15 @@ def get_repository() -> MonitorRepository:
     return monitor_repository(get_settings())
 
 
+def get_result_repository() -> ResultRepository:
+    """Return the check result repository for the process settings.
+
+    Returns:
+        The repository.
+    """
+    return result_repository(get_settings())
+
+
 def get_shard_membership() -> ShardMembership:
     """Return the shard membership the write path notifies.
 
@@ -91,6 +154,7 @@ def get_header_envelope() -> SecretEnvelope:
 
 OrgId = Annotated[str, Depends(current_org)]
 Repo = Annotated[MonitorRepository, Depends(get_repository)]
+Results = Annotated[ResultRepository, Depends(get_result_repository)]
 Shards = Annotated[ShardMembership, Depends(get_shard_membership)]
 Envelope = Annotated[SecretEnvelope, Depends(get_header_envelope)]
 IncludeTotal = Annotated[bool, Depends(include_total_query)]
@@ -264,6 +328,56 @@ def get_monitor(monitor_id: str, org_id: OrgId, repository: Repo) -> Monitor:
         The monitor, with its header values redacted.
     """
     return _found(repository, org_id, monitor_id).monitor
+
+
+@router.get("/{monitor_id}/results")
+def list_monitor_results(
+    monitor_id: str,
+    params: Annotated[ResultListParams, Query()],
+    *,
+    org_id: OrgId,
+    repository: Repo,
+    results: Results,
+) -> CheckResultPage:
+    """List one monitor's stored check results one page at a time, newest first.
+
+    Results are kept for 30 days. An outcome or region filter can answer a page shorter than
+    `limit`, even an empty one, that still carries a `next_cursor`: keep following it until
+    it is null.
+
+    Args:
+        monitor_id: The monitor.
+        params: The filters, the time window and the page to read.
+        org_id: The caller's org.
+        repository: The monitor repository.
+        results: The check result repository.
+
+    Returns:
+        One page of results, the next cursor and, on the first page, the total, a lower
+        bound when there are too many to count.
+
+    Raises:
+        HTTPException: 404 when the org holds no monitor by that id, 400 when the cursor is
+            malformed or was issued for another org, monitor, window or filter.
+    """
+    _found(repository, org_id, monitor_id)
+    query = params.query()
+    scope = f"{org_id}#{monitor_id}#{query.scope()}"
+    try:
+        start_key = decode_start_key(params.cursor, scope=scope)
+    except InvalidStartKey as error:
+        raise _error(status.HTTP_400_BAD_REQUEST, INVALID_CURSOR, str(error)) from error
+    stored, last_key = results.page(org_id, monitor_id, query, limit=params.limit, start_key=start_key)
+    page = PageResult(
+        items=[ResultEntry.from_stored(entry) for entry in stored],
+        next_cursor=encode_start_key(last_key, scope=scope),
+    )
+    return CheckResultPage.from_result(
+        page,
+        request_cursor=params.cursor,
+        total=partial(results.total, org_id, monitor_id, query),
+        include_total=params.include_total,
+    )
 
 
 @router.patch("/{monitor_id}")
