@@ -74,7 +74,9 @@ def test_a_token_names_its_org_and_address_and_stores_only_a_hash() -> None:
     assert claim.secret not in token_hash
 
 
-@pytest.mark.parametrize("token", ["", "nodot", ".secret", "c3ViamVjdA.", "!!!.secret", "b25lbGluZQ.secret"])
+@pytest.mark.parametrize(
+    "token", ["", "nodot", ".secret", "c3ViamVjdA.", "!!!.secret", "b25lbGluZQ.secret", "\u00e9.x"]
+)
 def test_malformed_tokens_are_refused(token: str) -> None:
     """A token without both parts, or whose subject is not an org and address, names nothing."""
     assert parse_token(token) is None
