@@ -368,14 +368,19 @@ export function parseStatusDocument(value: unknown): StatusDocument {
 /**
  * Fetches and validates the page's `status.json`, relative to the page's own origin.
  *
+ * @param signal - Aborts the request when the caller no longer needs it.
  * @param fetcher - The fetch implementation.
  * @returns The document.
  * @throws {Error} When the request fails or the document is invalid.
  */
 export async function fetchStatusDocument(
+  signal?: AbortSignal,
   fetcher: typeof fetch = fetch
 ): Promise<StatusDocument> {
-  const response = await fetcher('status.json', { cache: 'no-cache' });
+  const response = await fetcher('status.json', {
+    cache: 'no-cache',
+    ...(signal === undefined ? {} : { signal }),
+  });
   if (!response.ok) {
     throw new Error(`status.json returned ${response.status}.`);
   }

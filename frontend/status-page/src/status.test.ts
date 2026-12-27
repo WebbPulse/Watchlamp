@@ -73,10 +73,24 @@ describe('fetchStatusDocument', () => {
       Promise.resolve(Response.json(statusFixture()))
     );
 
-    await expect(fetchStatusDocument(fetcher)).resolves.toEqual(
+    await expect(fetchStatusDocument(undefined, fetcher)).resolves.toEqual(
       statusFixture()
     );
     expect(fetcher).toHaveBeenCalledWith('status.json', { cache: 'no-cache' });
+  });
+
+  it('passes the abort signal through to the request', async () => {
+    const fetcher = vi.fn<typeof fetch>(() =>
+      Promise.resolve(Response.json(statusFixture()))
+    );
+    const controller = new AbortController();
+
+    await fetchStatusDocument(controller.signal, fetcher);
+
+    expect(fetcher).toHaveBeenCalledWith('status.json', {
+      cache: 'no-cache',
+      signal: controller.signal,
+    });
   });
 
   it('fails on an error response', async () => {
@@ -84,6 +98,8 @@ describe('fetchStatusDocument', () => {
       Promise.resolve(new Response('missing', { status: 404 }))
     );
 
-    await expect(fetchStatusDocument(fetcher)).rejects.toThrow('404');
+    await expect(fetchStatusDocument(undefined, fetcher)).rejects.toThrow(
+      '404'
+    );
   });
 });

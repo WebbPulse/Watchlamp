@@ -1,6 +1,13 @@
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, render, screen, within } from '@testing-library/react';
+import { clearPolledQueryCache } from '@webbpulse/api-client/react';
+import {
+  createPendingGate,
+  expectNoPlaceholderWhilePending,
+} from '@webbpulse/vitest-config/pending';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { STATUS_POLL_INTERVAL_MS } from './query';
+import type { StatusDocument } from './status';
 import { groupComponents } from './grouping';
 import { statusFixture } from './fixtures';
 
@@ -15,22 +22,70 @@ async function renderLoaded(): Promise<HTMLElement> {
   return screen.getByTestId('page-status');
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+  clearPolledQueryCache();
+});
+
 describe('App', () => {
-  it('renders the heading and a loading state first', () => {
+  it('renders the heading at once and no loading state before the show delay', () => {
     render(<App load={() => new Promise(() => undefined)} />);
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
       'System status'
     );
     expect(screen.getByTestId('page-status')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Loading');
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('shows a skeleton once the load outlasts the show delay', async () => {
+    render(<App load={() => new Promise(() => undefined)} />);
+
+    const skeleton = await screen.findByRole('status', {
+      name: 'Loading status',
+    });
+    expect(skeleton).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('shows no empty-value text while the document is pending', async () => {
+    const gate = createPendingGate<StatusDocument>();
+
+    await expectNoPlaceholderWhilePending(<App load={() => gate.promise} />, {
+      pending: gate,
+    });
+    gate.release(statusFixture());
+  });
+
+  it('re-reads the document on the poll interval', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const load = vi.fn(() => Promise.resolve(statusFixture()));
+    render(<App load={load} />);
+    await screen.findByTestId('overall-status');
+    expect(load).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STATUS_POLL_INTERVAL_MS + 1_000);
+    });
+
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('passes an abort signal to the loader', async () => {
+    const load = vi.fn((signal: AbortSignal) => {
+      expect(signal).toBeInstanceOf(AbortSignal);
+      return Promise.resolve(statusFixture());
+    });
+    render(<App load={load} />);
+
+    await screen.findByTestId('overall-status');
+    expect(load).toHaveBeenCalled();
   });
 
   it('shows an error when the document cannot be loaded', async () => {
     render(<App load={() => Promise.reject(new Error('down'))} />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'could not be loaded'
+      /^This status page could not be loaded\. Try again shortly\.$/
     );
   });
 
