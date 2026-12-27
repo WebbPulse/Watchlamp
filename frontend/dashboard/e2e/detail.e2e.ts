@@ -15,7 +15,7 @@ test('opens a monitor from the list and shows its configuration', async ({
     page.getByRole('heading', { name: 'Checkout API', level: 1 })
   ).toBeVisible();
   await expect(page.getByText('200–299, 304')).toBeVisible();
-  await expect(page.getByText('No check history yet')).toBeVisible();
+  await expect(page.getByText('Coming soon')).toBeVisible();
   expect(errors).toEqual([]);
 });
 

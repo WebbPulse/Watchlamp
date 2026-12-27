@@ -29,7 +29,16 @@ describe('displayState', () => {
   it('reads a monitor waiting on its first check as unknown', () => {
     expect(displayState({ paused: false, state: 'pending' })).toBe('unknown');
     expect(hasBeenChecked({ state: 'pending' })).toBe(false);
+    expect(hasBeenChecked({ state: 'pending', last_checked_at: null })).toBe(
+      false
+    );
     expect(hasBeenChecked({ state: 'up' })).toBe(true);
+    expect(
+      hasBeenChecked({
+        state: 'pending',
+        last_checked_at: '2026-12-27T08:00:00Z',
+      })
+    ).toBe(true);
   });
 });
 

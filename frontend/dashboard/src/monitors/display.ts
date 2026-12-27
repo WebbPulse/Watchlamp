@@ -41,13 +41,17 @@ export function displayState(
 }
 
 /**
- * Whether the monitor has been checked at least once.
+ * Whether the monitor may have been checked at least once. Resuming a paused
+ * monitor puts it back to `pending` and keeps its last check time, so only a
+ * pending monitor with no such time is known to be unchecked.
  *
  * @param monitor - The monitor.
- * @returns False while it waits on its first check.
+ * @returns False only while it waits on its first check.
  */
-export function hasBeenChecked(monitor: Pick<Monitor, 'state'>): boolean {
-  return monitor.state !== 'pending';
+export function hasBeenChecked(
+  monitor: Pick<Monitor, 'state' | 'last_checked_at'>
+): boolean {
+  return monitor.state !== 'pending' || lastCheckedAt(monitor) !== null;
 }
 
 /**
