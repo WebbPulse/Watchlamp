@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 
 import { FixtureBanner } from '../components/FixtureBanner';
 import { ProductMark } from '../components/ProductMark';
+import { StreetScene } from '../components/StreetScene';
 import type { DataSource } from '../config';
 import { themeStore } from '../theme';
 import {
@@ -21,7 +22,7 @@ export interface SignInPageProps {
 }
 
 /**
- * The sign-in page: an email and password form. The guest guard around it
+ * The sign-in page: an email and password form beside the night street. The guest guard around it
  * leaves the page once a session exists. Accounts are not opened here, so it
  * offers no sign-up.
  *
@@ -41,7 +42,7 @@ export function SignInPage({ source, apiBaseUrl }: SignInPageProps) {
         <div className="wl-header-inner">
           <span className="wl-brand">
             <ProductMark />
-            <span className="wl-wordmark">Watchlamp</span>
+            <span className="wl-wordmark">watchlamp</span>
           </span>
           <div className="wl-header-tools wl-header-tools-end">
             <ThemeToggle store={themeStore} className="wl-theme-toggle" />
@@ -54,6 +55,10 @@ export function SignInPage({ source, apiBaseUrl }: SignInPageProps) {
           <h1 className="wl-page-title">Sign in</h1>
           <SignInForm />
         </section>
+        <div className="wl-night">
+          <StreetScene />
+          <p className="wl-night-line">The night shift for your endpoints.</p>
+        </div>
       </main>
     </div>
   );
