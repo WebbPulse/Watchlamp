@@ -1,85 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import fontsCss from './fonts.css?raw';
-import themeCss from './theme.css?raw';
+import { colour, contrast, readThemes, readTokens } from '../../brand/contrast';
+import fontsCss from '../../brand/fonts.css?raw';
+import themeCss from '../../brand/theme.css?raw';
 
-/** A theme's tokens, by name without the leading dashes. */
-type Tokens = ReadonlyMap<string, string>;
-
-/**
- * Reads the declarations of the first rule that starts with a selector.
- *
- * @param selector - The text the rule starts with.
- * @returns Every `--wl-*` token the rule sets.
- * @throws Error When the stylesheet has no such rule.
- */
-function readTokens(selector: string): Tokens {
-  const start = themeCss.indexOf(selector);
-  if (start === -1) {
-    throw new Error(`theme.css has no rule for ${selector}.`);
-  }
-  const block = themeCss.slice(start, themeCss.indexOf('}', start));
-  const tokens = new Map<string, string>();
-  for (const match of block.matchAll(/--(wl-[\w-]+):\s*([^;]+);/g)) {
-    const [, name, value] = match;
-    if (name !== undefined && value !== undefined) {
-      tokens.set(name, value.replace(/\s+/g, ' ').trim());
-    }
-  }
-  return tokens;
-}
-
-/**
- * Resolves a colour token through the tokens it points at.
- *
- * @param tokens - The theme.
- * @param name - The token.
- * @returns The colour as `#rrggbb`.
- * @throws Error When the token is missing or is not a hex colour.
- */
-function colour(tokens: Tokens, name: string): string {
-  const value = tokens.get(name) ?? '';
-  const alias = /^var\(--([\w-]+)\)$/.exec(value)?.[1];
-  if (alias !== undefined) {
-    return colour(tokens, alias);
-  }
-  if (!/^#[\da-f]{6}$/.test(value)) {
-    throw new Error(`--${name} is not a colour: "${value}".`);
-  }
-  return value;
-}
-
-/**
- * The WCAG relative luminance of a colour.
- *
- * @param hex - The colour as `#rrggbb`.
- * @returns Its luminance from 0 to 1.
- */
-function luminance(hex: string): number {
-  const linear = (start: number): number => {
-    const v = Number.parseInt(hex.slice(start, start + 2), 16) / 255;
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5);
-}
-
-/**
- * The WCAG contrast ratio between two of a theme's colours.
- *
- * @param tokens - The theme.
- * @param a - One colour token.
- * @param b - The other.
- * @returns The ratio, from 1 to 21.
- */
-function contrast(tokens: Tokens, a: string, b: string): number {
-  const first = luminance(colour(tokens, a));
-  const second = luminance(colour(tokens, b));
-  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
-}
-
-const light = readTokens(':root,');
-const darkRule = readTokens("[data-theme='dark'] {");
-const dark: Tokens = new Map([...light, ...darkRule]);
+const { light, dark } = readThemes(themeCss);
 
 /** The brand's colours: token, light value and dark value. */
 const COLOURS: readonly (readonly [string, string, string])[] = [
@@ -105,6 +30,8 @@ const COLOURS: readonly (readonly [string, string, string])[] = [
   ['wl-state-unknown-soft', '#eeeaf2', '#2a2238'],
   ['wl-state-paused', '#5d5270', '#baafcb'],
   ['wl-state-paused-soft', '#f3ecdf', '#120b1d'],
+  ['wl-state-maintenance', '#5b3a9a', '#d6c9ff'],
+  ['wl-state-maintenance-soft', '#f3ecdf', '#120b1d'],
 ];
 
 /** The ratios the brand spec lists: text, background, light and dark. */
@@ -175,10 +102,12 @@ describe.each([
 describe('the stylesheets', () => {
   it('paints the same dark theme before the theme store has run', () => {
     expect(themeCss).toContain('@media (prefers-color-scheme: dark)');
-    expect(readTokens(':root:not([data-theme]) {')).toEqual(darkRule);
+    expect(readTokens(themeCss, ':root:not([data-theme]) {')).toEqual(
+      readTokens(themeCss, "[data-theme='dark'] {")
+    );
   });
 
-  it('serves every font from the dashboard itself', () => {
+  it('serves every font from the app itself', () => {
     const sources = [...fontsCss.matchAll(/url\('([^']+)'\)/g)].map(
       ([, source]) => source
     );

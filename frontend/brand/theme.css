@@ -29,6 +29,8 @@
     --wl-state-unknown-soft: #eeeaf2;
     --wl-state-paused: var(--wl-muted);
     --wl-state-paused-soft: var(--wl-sunk);
+    --wl-state-maintenance: var(--wl-link);
+    --wl-state-maintenance-soft: var(--wl-sunk);
 
     --wl-night: #170f25;
     --wl-night-ink: #f6f0e6;

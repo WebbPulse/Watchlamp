@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 
 /** The states Watchlamp draws, each with a shape of its own. */
-export type StatusShape = 'up' | 'down' | 'degraded' | 'unknown' | 'paused';
+export type StatusShape =
+  'up' | 'down' | 'degraded' | 'unknown' | 'paused' | 'maintenance';
 
 /** Props for {@link StatusGlyph}. */
 export interface StatusGlyphProps {
@@ -47,13 +48,15 @@ const SHAPES: Readonly<Record<StatusShape, ReactNode>> = {
       strokeWidth="2.2"
     />
   ),
+  maintenance: <path d="M6 0.6 L11.4 6 L6 11.4 L0.6 6 Z" fill="currentColor" />,
 };
 
 /**
  * A state's shape: a filled circle for up, a triangle for down, a half circle
- * for degraded, a dashed ring for unknown and two bars for paused. No two
- * states share a shape, so state never depends on hue alone. It is hidden from
- * assistive technology: the word beside it names the state.
+ * for degraded, a dashed ring for unknown, two bars for paused and a diamond
+ * for maintenance. No two states share a shape, so state never depends on hue
+ * alone. It is hidden from assistive technology: the word beside it names the
+ * state.
  *
  * @param props - The state and the glyph's size.
  * @returns The glyph as an inline SVG.

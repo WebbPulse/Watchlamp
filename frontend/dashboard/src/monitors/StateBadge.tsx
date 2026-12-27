@@ -1,5 +1,5 @@
 import type { Monitor } from '../api/schemas';
-import { StatusGlyph } from '../components/StatusGlyph';
+import { StatusGlyph } from '../../../brand/StatusGlyph';
 import { displayState, hasBeenChecked, STATE_LABELS } from './display';
 
 /** Props for {@link StateBadge}. */
