@@ -8,6 +8,13 @@ import {
   maintenanceUpdateSchema,
   maintenanceWindowSchema,
 } from '../maintenance/schemas';
+import { ALERT_ROUTES } from '../alerts/api';
+import {
+  alertSinkListSchema,
+  alertSinkSchema,
+  emailAlertSinkSchema,
+  recipientStateSchema,
+} from '../alerts/schemas';
 import { API_ROUTES } from './client';
 import {
   checkConfigSchema,
@@ -87,6 +94,10 @@ describe('the dashboard schemas match backend/openapi.json', () => {
     ['MaintenanceWindow', maintenanceWindowSchema],
     ['MaintenanceCreate', maintenanceCreateSchema],
     ['MaintenanceUpdate', maintenanceUpdateSchema],
+    ['AlertSink', alertSinkSchema],
+    ['EmailAlertSink', emailAlertSinkSchema],
+    ['AlertSinkList', alertSinkListSchema],
+    ['RecipientState', recipientStateSchema],
   ] as const)('%s', (name, schema) => {
     expect(dashboardShape(schema, AHEAD_OF_API[name] ?? [])).toEqual(
       backendShape(name)
@@ -96,6 +107,7 @@ describe('the dashboard schemas match backend/openapi.json', () => {
   it.each(
     Object.entries({
       ...API_ROUTES,
+      ...ALERT_ROUTES,
       ...STATUS_PAGE_ROUTES,
       ...MAINTENANCE_ROUTES,
     })

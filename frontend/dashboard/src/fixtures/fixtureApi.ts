@@ -5,17 +5,17 @@
  * like the API's, and it offers nothing the API does not.
  */
 
-import { ApiError } from '@webbpulse/api-client';
-
 import {
   MONITOR_PAGE_SIZE,
   type ListOptions,
   type ReadOptions,
   type WatchlampApi,
 } from '../api/client';
+import { createFixtureAlertsApi } from '../alerts/fixtureAlerts';
 import { monitorSchema, type Monitor, type MonitorPage } from '../api/schemas';
 import { createFixtureStatusPages } from './fixtureStatusPages';
 import { createFixtureMaintenance } from './fixtureMaintenance';
+import { fixtureError, settle } from './answers';
 
 /** Which canned situation the fixture source plays. */
 export type FixtureScenario = 'default' | 'quiet' | 'empty' | 'error';
@@ -255,57 +255,6 @@ function monitorsFor(scenario: FixtureScenario): readonly Monitor[] {
 }
 
 /**
- * Waits before a fixture answers, and rejects if the caller aborts first.
- *
- * @param delayMs - How long to wait.
- * @param signal - Aborts the wait.
- * @returns A promise that settles after the delay.
- */
-export function settle(delayMs: number, signal: AbortSignal | undefined) {
-  return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted === true) {
-      reject(new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-    const timer = setTimeout(resolve, delayMs);
-    signal?.addEventListener('abort', () => {
-      clearTimeout(timer);
-      reject(new DOMException('Aborted', 'AbortError'));
-    });
-  });
-}
-
-/**
- * Builds the error the API returns, in its `ErrorResponse` envelope.
- *
- * @param status - The HTTP status.
- * @param code - The error code.
- * @param message - The human readable message.
- * @param path - The path that failed.
- * @returns The error.
- */
-export function fixtureError(
-  status: number,
-  code: string,
-  message: string,
-  path: string
-): ApiError {
-  return new ApiError({
-    status,
-    statusText: code,
-    method: 'GET',
-    url: `fixture:${path}`,
-    body: {
-      success: false,
-      status,
-      error_code: code,
-      message,
-      request_id: 'fixture',
-    },
-  });
-}
-
-/**
  * Builds the fixture data source.
  *
  * @param options - The scenario and the answer delay.
@@ -322,28 +271,30 @@ export function createFixtureApi(
     source: 'fixture',
     statusPages: createFixtureStatusPages({ scenario, delayMs }),
     maintenance: createFixtureMaintenance({
-      refuse: fixtureError,
+      refuse: (status, code, message, path) =>
+        fixtureError({ status, code, message, path }),
       answer: async (path, signal) => {
         await settle(delayMs, signal);
         if (scenario === 'error') {
-          throw fixtureError(
-            503,
-            'SERVICE_UNAVAILABLE',
-            'Maintenance is unavailable right now.',
-            path
-          );
+          throw fixtureError({
+            status: 503,
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'Maintenance is unavailable right now.',
+            path,
+          });
         }
       },
     }),
+    alerts: createFixtureAlertsApi({ scenario, delayMs }),
     async listMonitors(list: ListOptions = {}): Promise<MonitorPage> {
       await settle(delayMs, list.signal);
       if (scenario === 'error') {
-        throw fixtureError(
-          503,
-          'SERVICE_UNAVAILABLE',
-          'Monitors are unavailable right now.',
-          '/v1/monitors'
-        );
+        throw fixtureError({
+          status: 503,
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Monitors are unavailable right now.',
+          path: '/v1/monitors',
+        });
       }
       const start = list.cursor === undefined ? 0 : Number(list.cursor);
       const limit = list.limit ?? MONITOR_PAGE_SIZE;
@@ -360,16 +311,21 @@ export function createFixtureApi(
       await settle(delayMs, read.signal);
       const path = `/v1/monitors/${monitorId}`;
       if (scenario === 'error') {
-        throw fixtureError(
-          503,
-          'SERVICE_UNAVAILABLE',
-          'This monitor is unavailable right now.',
-          path
-        );
+        throw fixtureError({
+          status: 503,
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'This monitor is unavailable right now.',
+          path,
+        });
       }
       const monitor = monitors.find((item) => item.monitor_id === monitorId);
       if (monitor === undefined) {
-        throw fixtureError(404, 'NOT_FOUND', 'Monitor not found.', path);
+        throw fixtureError({
+          status: 404,
+          code: 'NOT_FOUND',
+          message: 'Monitor not found.',
+          path,
+        });
       }
       return monitor;
     },

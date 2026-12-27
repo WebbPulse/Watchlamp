@@ -6,6 +6,7 @@
 
 import type { ApiClient } from '@webbpulse/api-client';
 
+import { createLiveAlertsApi, type AlertsApi } from '../alerts/api';
 import type { DataSource } from '../config';
 import {
   createLiveMaintenanceApi,
@@ -56,6 +57,8 @@ export interface ReadOptions {
 export interface WatchlampApi {
   /** Where the data comes from, so the frame can mark fixture data. */
   readonly source: DataSource;
+  /** The channels alerts go to. */
+  readonly alerts: AlertsApi;
   /** Lists one page of the org's monitors. */
   listMonitors(options?: ListOptions): Promise<MonitorPage>;
   /** Reads one monitor. */
@@ -83,6 +86,7 @@ export function createLiveApi({ http }: LiveApiOptions): WatchlampApi {
     source: 'live',
     statusPages: createStatusPagesApi(http),
     maintenance: createLiveMaintenanceApi(http),
+    alerts: createLiveAlertsApi(http),
     async listMonitors(options: ListOptions = {}): Promise<MonitorPage> {
       const response = await http.get(API_ROUTES.listMonitors.path, {
         parse: monitorPageSchema,

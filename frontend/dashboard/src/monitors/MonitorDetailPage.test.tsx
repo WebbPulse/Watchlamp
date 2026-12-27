@@ -11,6 +11,7 @@ import { createFixtureApi, fixtureMonitors } from '../fixtures/fixtureApi';
 import {
   dashboardAt,
   renderDashboard,
+  unreadAlertsApi,
   unreadStatusPages,
   unusedMaintenanceApi,
 } from '../test-utils';
@@ -42,6 +43,7 @@ function apiReading(answers: readonly (Monitor | Error)[]) {
     source: 'live',
     statusPages: unreadStatusPages(),
     maintenance: unusedMaintenanceApi,
+    alerts: unreadAlertsApi(),
     listMonitors: () => Promise.reject(new Error('not used')),
     getMonitor: (monitorId) => {
       reads.push(monitorId);
@@ -178,6 +180,7 @@ describe('MonitorDetailPage', () => {
       source: 'live',
       statusPages: unreadStatusPages(),
       maintenance: unusedMaintenanceApi,
+      alerts: unreadAlertsApi(),
       listMonitors: () => Promise.reject(new Error('not used')),
       getMonitor: () => gate.promise,
     };

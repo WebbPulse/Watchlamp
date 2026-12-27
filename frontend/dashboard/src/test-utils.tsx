@@ -4,6 +4,7 @@ import { createStubAuthClient } from '@webbpulse/auth/testing';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 
+import type { AlertsApi } from './alerts/api';
 import type { WatchlampApi } from './api/client';
 import type { StatusPagesApi } from './api/statusPages';
 import { App } from './App';
@@ -78,4 +79,18 @@ export function unreadStatusPages(): StatusPagesApi {
  */
 function signedInStub(): AuthClient<unknown> {
   return createStubAuthClient<unknown>({ user: null });
+}
+
+/**
+ * An alerts client that refuses every call, for tests of the other pages.
+ *
+ * @returns The client.
+ */
+export function unreadAlertsApi(): AlertsApi {
+  const refuse = () => Promise.reject(new Error('not used'));
+  return {
+    listChannels: refuse,
+    updateChannel: refuse,
+    deleteChannel: refuse,
+  };
 }
