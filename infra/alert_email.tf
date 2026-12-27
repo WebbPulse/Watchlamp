@@ -14,6 +14,7 @@ locals {
     Resource = concat(
       ["${local.alert_email_ses_arn_prefix}:identity/${local.environment_domain}", local.alert_email_configuration_set_arn],
       [for address in sort(distinct(var.alert_email_verified_recipients)) : "${local.alert_email_ses_arn_prefix}:identity/${address}"],
+      local.inbound_mail_recipient_identity_arns,
     )
   }
 }
