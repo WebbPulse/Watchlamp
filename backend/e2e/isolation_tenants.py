@@ -6,8 +6,9 @@ owner's resource ids as the intruder instead. Two dedicated test accounts, each 
 org of its own, sign in through the stage's identity issuer. Their credentials are SecureString
 JSON `{"email": ..., "password": ...}` at `<E2E_ISOLATION_SSM_PREFIX>/tenant-a` and `/tenant-b`.
 Each account holds a paused monitor. On staging, `infra/e2e_isolation.tf` writes the accounts,
-their orgs and their monitors and generates the passwords straight into SSM; the suite only
-reads, so it grows nothing on the stage.
+their orgs and their monitors and generates the passwords straight into write-only SSM
+parameters, and `e2e.seed_isolation` sets each password credential from SSM before the
+suite. The suite itself only reads, so it grows nothing on the stage.
 """
 
 from __future__ import annotations
@@ -96,12 +97,14 @@ class TenantCredential(BaseModel):
     Attributes:
         email: The account's email.
         password: The account's password, never printed.
+        user_id: The account's user id, which keys its credential row for the seeder.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     email: str
     password: SecretStr
+    user_id: str | None = None
 
 
 class SsmReader(Protocol):

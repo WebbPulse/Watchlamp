@@ -57,7 +57,9 @@ jobs:
       read-only-environments: "production,staging"
       pre-suite-command: >-
         if [ "$E2E_ENVIRONMENT" = staging ]; then
-        echo "E2E_ISOLATION_SSM_PREFIX=/watchlamp-staging/e2e/isolation" >> "$GITHUB_ENV";
+        export E2E_ISOLATION_SSM_PREFIX=/watchlamp-staging/e2e/isolation;
+        E2E_ISOLATION_CREDENTIALS_TABLE=watchlamp-staging-credentials python -m e2e.seed_isolation;
+        echo "E2E_ISOLATION_SSM_PREFIX=$E2E_ISOLATION_SSM_PREFIX" >> "$GITHUB_ENV";
         fi
       terraform-workspaces: ${{ (github.event.workflow_run.head_branch || github.ref_name) == 'main' && 'Watchlamp' || 'Watchlamp-staging' }}
       terraform-timeout-minutes: ${{ (github.event.workflow_run.head_branch || github.ref_name) == 'main' && 45 || 20 }}
