@@ -79,6 +79,8 @@ def _iso(moment: datetime) -> str:
 class RecipientRecord(BaseModel):
     """Whether one address in one org has confirmed it wants alert email.
 
+    A validation error omits the stored values, so a logged traceback never names the address.
+
     Attributes:
         address: The address, as sink configurations normalize it.
         status: `pending` until the link is followed, then `confirmed`.
@@ -88,7 +90,7 @@ class RecipientRecord(BaseModel):
         confirmed_at: When the address confirmed, if it has.
     """
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
 
     address: str
     status: RecipientStatus
