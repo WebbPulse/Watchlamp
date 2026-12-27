@@ -291,6 +291,24 @@ class IncidentRepository(Repository):
             version=int(item["version"]),
         )
 
+    def monitor_states(self, org_id: str) -> dict[str, MonitorState]:
+        """Read the incident state of every monitor in the org that has one stored.
+
+        Args:
+            org_id: The org.
+
+        Returns:
+            Each stored state by monitor id.
+        """
+        pages = self.query_pages(
+            Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(STATE_PREFIX), page_size=None, consistent=True
+        )
+        states = (
+            MonitorState.model_validate_json(str(item[STATE_ATTRIBUTE]))
+            for item in self.iter_all(pages, reason="completeness-check")
+        )
+        return {state.monitor_id: state for state in states}
+
     def state_action(self, state: MonitorState, *, expected_version: int) -> dict[str, Any]:
         """Build the write of a monitor's next state, if it is still at the version read.
 

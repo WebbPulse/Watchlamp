@@ -21,6 +21,8 @@ from webbpulse.pagination import PageResult
 from app.crypto import master_key_source
 from app.domains.checks.models import Outcome
 from app.domains.checks.results import ResultEntry, ResultQuery, ResultRepository, result_repository
+from app.domains.incidents.repository import incident_repository
+from app.domains.monitors.listing import MonitorListing, MonitorPosition
 from app.domains.monitors.models import Monitor, MonitorCreate, MonitorUpdate, StoredMonitor
 from app.domains.monitors.plans import PLAN_LIMITS, PlanLimitExceededError, check_interval
 from app.domains.monitors.repository import (
@@ -125,6 +127,16 @@ def get_repository() -> MonitorRepository:
     return monitor_repository(get_settings())
 
 
+def get_listing() -> MonitorListing:
+    """Return the monitor listing for the process settings.
+
+    Returns:
+        The listing over the stored monitors and their recorded health.
+    """
+    settings = get_settings()
+    return MonitorListing(monitor_repository(settings), incident_repository(settings))
+
+
 def get_result_repository() -> ResultRepository:
     """Return the check result repository for the process settings.
 
@@ -154,6 +166,7 @@ def get_header_envelope() -> SecretEnvelope:
 
 OrgId = Annotated[str, Depends(current_org)]
 Repo = Annotated[MonitorRepository, Depends(get_repository)]
+Listing = Annotated[MonitorListing, Depends(get_listing)]
 Results = Annotated[ResultRepository, Depends(get_result_repository)]
 Shards = Annotated[ShardMembership, Depends(get_shard_membership)]
 Envelope = Annotated[SecretEnvelope, Depends(get_header_envelope)]
@@ -281,16 +294,21 @@ def create_monitor(body: MonitorCreate, org_id: OrgId, repository: Repo, shards:
 @router.get("")
 def list_monitors(
     org_id: OrgId,
-    repository: Repo,
+    listing: Listing,
     include_total: IncludeTotal,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     cursor: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> MonitorPage:
-    """List the caller's monitors one page at a time, oldest first.
+    """List the caller's monitors one page at a time, problems first.
+
+    Down monitors come first, then degraded, then up, then paused ones and those waiting on
+    their first check, each group by name without case. Following the cursor returns every
+    monitor that keeps its state and name exactly once. One that goes down after the first
+    page was read moves ahead of the cursor, so read the first page again to see it.
 
     Args:
         org_id: The caller's org.
-        repository: The monitor repository.
+        listing: The monitors with their current state, in order, and their count.
         include_total: Whether to count the list on the first page, `?include_total`.
         limit: The page size.
         cursor: The `next_cursor` of the previous page, or None for the first.
@@ -303,31 +321,33 @@ def list_monitors(
     """
     try:
         start_key = decode_start_key(cursor, scope=org_id)
+        after = MonitorPosition.from_key(start_key) if start_key is not None else None
     except InvalidStartKey as error:
         raise _error(status.HTTP_400_BAD_REQUEST, INVALID_CURSOR, str(error)) from error
-    monitors, last_key = repository.list_page(org_id, limit=limit, start_key=start_key)
+    monitors, last = listing.page(org_id, limit=limit, after=after)
     page = PageResult(
         items=[monitor.redacted() for monitor in monitors],
-        next_cursor=encode_start_key(last_key, scope=org_id),
+        next_cursor=encode_start_key(last.to_key() if last is not None else None, scope=org_id),
     )
     return MonitorPage.from_result(
-        page, request_cursor=cursor, total=partial(repository.total, org_id), include_total=include_total
+        page, request_cursor=cursor, total=partial(listing.total, org_id), include_total=include_total
     )
 
 
 @router.get("/{monitor_id}")
-def get_monitor(monitor_id: str, org_id: OrgId, repository: Repo) -> Monitor:
+def get_monitor(monitor_id: str, org_id: OrgId, repository: Repo, listing: Listing) -> Monitor:
     """Read one of the caller's monitors.
 
     Args:
         monitor_id: The monitor.
         org_id: The caller's org.
         repository: The monitor repository.
+        listing: Reads the monitor's current state.
 
     Returns:
         The monitor, with its header values redacted.
     """
-    return _found(repository, org_id, monitor_id).monitor
+    return listing.with_status(_found(repository, org_id, monitor_id).monitor)
 
 
 @router.get("/{monitor_id}/results")
@@ -382,7 +402,14 @@ def list_monitor_results(
 
 @router.patch("/{monitor_id}")
 def update_monitor(  # noqa: PLR0913
-    monitor_id: str, body: MonitorUpdate, *, org_id: OrgId, repository: Repo, shards: Shards, envelope: Envelope
+    monitor_id: str,
+    body: MonitorUpdate,
+    *,
+    org_id: OrgId,
+    repository: Repo,
+    listing: Listing,
+    shards: Shards,
+    envelope: Envelope,
 ) -> Monitor:
     """Change a monitor, provided it is still at the version the caller read.
 
@@ -394,6 +421,7 @@ def update_monitor(  # noqa: PLR0913
         body: The fields to change and the version they were based on.
         org_id: The caller's org.
         repository: The monitor repository.
+        listing: Reads the updated monitor's current state.
         shards: The shard membership to notify on pause, resume and interval changes.
         envelope: The envelope sealing replacement header values.
 
@@ -436,7 +464,7 @@ def update_monitor(  # noqa: PLR0913
     elif not paused and updated.interval_s != current.interval_s:
         shards.leave(current)
         shards.join(updated)
-    return updated.redacted()
+    return listing.with_status(updated).redacted()
 
 
 @router.delete("/{monitor_id}", status_code=status.HTTP_204_NO_CONTENT)
