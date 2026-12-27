@@ -16,7 +16,6 @@ a condition, so concurrent senders cannot overshoot it, and DynamoDB expires it 
 from __future__ import annotations
 
 import base64
-import binascii
 import hashlib
 import hmac
 import logging
@@ -231,7 +230,7 @@ def parse_token(token: str) -> ConfirmationClaim | None:
         return None
     try:
         decoded = base64.urlsafe_b64decode(subject + "=" * (-len(subject) % 4)).decode()
-    except (binascii.Error, UnicodeDecodeError):
+    except ValueError:
         return None
     org_id, newline, address = decoded.partition("\n")
     if not newline or not org_id or not address:

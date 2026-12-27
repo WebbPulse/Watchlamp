@@ -255,7 +255,7 @@ def test_only_the_hash_of_the_secret_is_stored(api: TestClient, sender: FakeEmai
     assert hash_secret(claim.secret) in stored
 
 
-@pytest.mark.parametrize("token", ["garbage", "b3JnLWEKb25jYWxsQGV4YW1wbGUuY29t.wrong-secret", "x" * 2000])
+@pytest.mark.parametrize("token", ["garbage", "\u00e9.x", "b3JnLWEKb25jYWxsQGV4YW1wbGUuY29t.wrong-secret", "x" * 2000])
 def test_a_bad_link_confirms_nothing(api: TestClient, recipients: EmailRecipientRepository, token: str) -> None:
     """A malformed, forged or oversized token answers 400, is not echoed and confirms nobody."""
     _create(api)

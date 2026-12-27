@@ -216,4 +216,7 @@ def test_a_failed_confirmation_mail_leaves_no_address_in_logs_or_spans(
 
     assert "email confirmation failed" in logs.getvalue()
     assert ADDRESS not in logs.getvalue()
-    assert ADDRESS not in "\n".join(span.to_json() for span in spans.get_finished_spans())
+    traced = [span.to_json() for span in spans.get_finished_spans()]
+    assert any(SINKS in span for span in traced)
+    assert any("DynamoDB" in span for span in traced)
+    assert ADDRESS not in "\n".join(traced)
