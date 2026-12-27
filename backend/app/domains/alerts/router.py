@@ -7,23 +7,24 @@ set. A webhook URL is vetted by the SSRF guard, DNS included, before it is saved
 
 Saving an enabled email sink mails a confirmation link to each recipient that has not
 confirmed yet. The link opens a public page whose button confirms, so a mail scanner that
-fetches links cannot confirm on the recipient's behalf. An email sink's read says which of
-its recipients confirmed. Asking for a confirmation again names the recipient in the body,
-never the path, because the gateway's access log records paths.
+fetches links cannot confirm on the recipient's behalf. The page posts the token in the
+body, never a path or query, because access logs and traces record those. An email sink's
+read says which of its recipients confirmed, and asking for a confirmation again names the
+recipient in the body for the same reason.
 """
 
 import asyncio
 import logging
 from datetime import UTC, datetime
-from html import escape
 from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, SecretStr, ValidationError
 from webbpulse.dynamodb import new_ulid, now_iso
 from webbpulse.identity.crypto import MasterKeyUnavailable, SealedSecret
 
+from app.domains.alerts.confirmation_page import PAGE, PAGE_HEADERS
 from app.domains.alerts.email_confirmations import (
     ConfirmationMailer,
     EmailRecipientRepository,
@@ -71,11 +72,11 @@ RESEND_COOLDOWN_ACTIVE: Final = "RESEND_COOLDOWN"
 EMAIL_CAP_REACHED: Final = "EMAIL_CAP_REACHED"
 EMAIL_SEND_FAILED: Final = "EMAIL_SEND_FAILED"
 EMAIL_UNAVAILABLE: Final = "EMAIL_UNAVAILABLE"
+INVALID_LINK: Final = "INVALID_LINK"
 MAX_TOKEN_LENGTH: Final = 1024
 INVALID_LINK_RESPONSES: Final[dict[int | str, dict[str, object]]] = {
     status.HTTP_400_BAD_REQUEST: {
-        "description": "The link is malformed, unknown or expired.",
-        "content": {"text/html": {}},
+        "description": "The link is malformed, unknown, used or expired.",
     },
 }
 
@@ -92,6 +93,18 @@ class DeliveryRecordList(BaseModel):
     """Every delivery record of one incident."""
 
     items: list[DeliveryRecord]
+
+
+class ConfirmationRequest(BaseModel):
+    """The token a confirmation page read from its URL fragment."""
+
+    token: SecretStr
+
+
+class ConfirmedRecipient(BaseModel):
+    """An address that now receives Watchlamp alert email."""
+
+    address: str
 
 
 router = APIRouter(prefix="/v1/alert-sinks", tags=["alert-sinks"])
@@ -656,79 +669,36 @@ def list_deliveries(incident_id: str, org_id: OrgId, repository: Repo) -> Delive
     return DeliveryRecordList(items=repository.deliveries(org_id, incident_id))
 
 
-def _page(title: str, body: str, status_code: int = status.HTTP_200_OK) -> HTMLResponse:
-    """Render a minimal confirmation page that no other site may frame.
+@confirmations_router.get("", response_class=HTMLResponse)
+def confirmation_page() -> HTMLResponse:
+    """Serve the page a confirmation link opens, which holds the token in its URL fragment.
 
-    Args:
-        title: The heading, plain text.
-        body: The page body, already escaped HTML.
-        status_code: The HTTP status.
+    Opening it changes nothing, so a mail scanner that fetches the link confirms nothing.
 
     Returns:
-        The page.
+        The page, the same for every link.
     """
-    html = (
-        '<!DOCTYPE html><html><head><meta charset="utf-8">'
-        f"<title>{escape(title)}</title></head><body><h1>{escape(title)}</h1>{body}</body></html>"
-    )
-    headers = {
-        "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
-        "Cache-Control": "no-store",
-        "Referrer-Policy": "no-referrer",
-    }
-    return HTMLResponse(html, status_code=status_code, headers=headers)
+    return HTMLResponse(PAGE, headers=PAGE_HEADERS)
 
 
-def _invalid_link() -> HTMLResponse:
-    """Render the page for a malformed, unknown or expired link.
-
-    Returns:
-        A 400 page.
-    """
-    return _page(
-        "This link is not valid",
-        "<p>It may have expired. Ask the person who set up the alert to save it again for a new link.</p>",
-        status.HTTP_400_BAD_REQUEST,
-    )
-
-
-@confirmations_router.get("/{token}", response_class=HTMLResponse, responses=INVALID_LINK_RESPONSES)
-def confirmation_page(token: str) -> HTMLResponse:
-    """Show the button that confirms an address wants Watchlamp alert email.
-
-    Following the link changes nothing, so a mail scanner that fetches it confirms nothing.
+@confirmations_router.post("", responses=INVALID_LINK_RESPONSES)
+def confirm_recipient(body: ConfirmationRequest, recipients: Recipients) -> ConfirmedRecipient:
+    """Confirm that an address wants Watchlamp alert email, once per link.
 
     Args:
-        token: The token from the confirmation link.
-
-    Returns:
-        The page, or a 400 page for a malformed token.
-    """
-    claim = parse_token(token) if len(token) <= MAX_TOKEN_LENGTH else None
-    if claim is None:
-        return _invalid_link()
-    return _page(
-        "Confirm Watchlamp alert email",
-        f"<p>Send Watchlamp alert email to {escape(claim.address)}?</p>"
-        '<form method="post"><button type="submit">Confirm</button></form>',
-    )
-
-
-@confirmations_router.post("/{token}", response_class=HTMLResponse, responses=INVALID_LINK_RESPONSES)
-def confirm_recipient(token: str, recipients: Recipients) -> HTMLResponse:
-    """Confirm that an address wants Watchlamp alert email.
-
-    Args:
-        token: The token from the confirmation link.
+        body: The token from the confirmation link.
         recipients: The confirmation repository.
 
     Returns:
-        A confirmation page, or a 400 page for a malformed, unknown or expired link.
+        The confirmed address.
+
+    Raises:
+        HTTPException: 400 for a malformed, unknown, used or expired link.
     """
+    token = body.token.get_secret_value()
     claim = parse_token(token) if len(token) <= MAX_TOKEN_LENGTH else None
-    if claim is None:
-        return _invalid_link()
-    now = datetime.now(UTC)
-    if not recipients.confirm(claim.org_id, claim.address, token_hash=hash_secret(claim.secret), now=now):
-        return _invalid_link()
-    return _page("Confirmed", f"<p>{escape(claim.address)} will now receive Watchlamp alert email.</p>")
+    if claim is None or not recipients.confirm(
+        claim.org_id, claim.address, token_hash=hash_secret(claim.secret), now=datetime.now(UTC)
+    ):
+        raise _error(status.HTTP_400_BAD_REQUEST, INVALID_LINK, "The link is not valid. It may have expired.")
+    return ConfirmedRecipient(address=claim.address)

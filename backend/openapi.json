@@ -278,6 +278,36 @@
         "title": "CheckResultPage",
         "type": "object"
       },
+      "ConfirmationRequest": {
+        "description": "The token a confirmation page read from its URL fragment.",
+        "properties": {
+          "token": {
+            "format": "password",
+            "title": "Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "ConfirmationRequest",
+        "type": "object"
+      },
+      "ConfirmedRecipient": {
+        "description": "An address that now receives Watchlamp alert email.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "ConfirmedRecipient",
+        "type": "object"
+      },
       "DailyUptime": {
         "additionalProperties": false,
         "description": "One UTC day of a monitor's scheduled checks, outside maintenance.\n\nAttributes:\n    day: The UTC day.\n    partial: True for today, whose checks are still running.\n    checks: How many checks ran.\n    failures: How many of them failed.\n    uptime: The percentage that passed, floored to two decimals, None when none ran.\n    response_samples: How many checks got a response and so a response time.\n    response_p50_ms: The estimated median response time, None without samples.\n    response_p95_ms: The estimated 95th percentile response time, None without samples.",
@@ -3191,21 +3221,10 @@
         ]
       }
     },
-    "/v1/email-confirmations/{token}": {
+    "/v1/email-confirmations": {
       "get": {
-        "description": "Show the button that confirms an address wants Watchlamp alert email.\n\nFollowing the link changes nothing, so a mail scanner that fetches it confirms nothing.\n\nArgs:\n    token: The token from the confirmation link.\n\nReturns:\n    The page, or a 400 page for a malformed token.",
-        "operationId": "confirmation_page_v1_email_confirmations__token__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "title": "Token",
-              "type": "string"
-            }
-          }
-        ],
+        "description": "Serve the page a confirmation link opens, which holds the token in its URL fragment.\n\nOpening it changes nothing, so a mail scanner that fetches the link confirms nothing.\n\nReturns:\n    The page, the same for every link.",
+        "operationId": "confirmation_page_v1_email_confirmations_get",
         "responses": {
           "200": {
             "content": {
@@ -3216,12 +3235,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "text/html": {}
-            },
-            "description": "The link is malformed, unknown or expired."
           },
           "422": {
             "content": {
@@ -3240,39 +3253,35 @@
         ]
       },
       "post": {
-        "description": "Confirm that an address wants Watchlamp alert email.\n\nArgs:\n    token: The token from the confirmation link.\n    recipients: The confirmation repository.\n\nReturns:\n    A confirmation page, or a 400 page for a malformed, unknown or expired link.",
-        "operationId": "confirm_recipient_v1_email_confirmations__token__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "title": "Token",
-              "type": "string"
+        "description": "Confirm that an address wants Watchlamp alert email, once per link.\n\nArgs:\n    body: The token from the confirmation link.\n    recipients: The confirmation repository.\n\nReturns:\n    The confirmed address.\n\nRaises:\n    HTTPException: 400 for a malformed, unknown, used or expired link.",
+        "operationId": "confirm_recipient_v1_email_confirmations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationRequest"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
-              "text/html": {
+              "application/json": {
                 "schema": {
-                  "type": "string"
+                  "$ref": "#/components/schemas/ConfirmedRecipient"
                 }
               }
             },
             "description": "Successful Response"
           },
           "400": {
-            "content": {
-              "text/html": {}
-            },
-            "description": "The link is malformed, unknown or expired."
+            "description": "The link is malformed, unknown, used or expired."
           },
           "422": {
             "content": {
-              "text/html": {
+              "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
@@ -3651,7 +3660,7 @@
     },
     "/v1/integrations/linear/callback": {
       "get": {
-        "description": "Take Linear's redirect and forward it, unredeemed, to the dashboard.\n\nArgs:\n    dashboard_url: The dashboard origin.\n    code: The authorization code, when the tenant consented.\n    state: The signed `state` the install started with.\n    error: Linear's error, when the tenant declined or Linear failed.\n\nReturns:\n    A 303 to the dashboard's Linear callback page carrying the same parameters.\n\nRaises:\n    HTTPException: 503 when no dashboard URL is configured.",
+        "description": "Take Linear's redirect and forward it, unredeemed, to the dashboard.\n\nArgs:\n    dashboard_url: The dashboard origin.\n    code: The authorization code, when the tenant consented.\n    state: The signed `state` the install started with.\n    error: Linear's error, when the tenant declined or Linear failed.\n\nReturns:\n    A 303 to the dashboard's Linear callback page carrying the same parameters in the URL\n    fragment, so the code never reaches the dashboard's host or its logs.\n\nRaises:\n    HTTPException: 503 when no dashboard URL is configured.",
         "operationId": "install_callback_v1_integrations_linear_callback_get",
         "parameters": [
           {

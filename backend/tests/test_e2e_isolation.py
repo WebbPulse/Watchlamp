@@ -37,9 +37,6 @@ ORG_A: Final = "01JB0000000000000000000AAA"
 ORG_B: Final = "01JB0000000000000000000BBB"
 """The second test org."""
 
-UNROUTED_READS: Final = frozenset({"/v1/email-confirmations/{token}"})
-"""Read routes with a path parameter that take no tenant token and so have no place in the suite."""
-
 
 @dataclass(frozen=True)
 class FakeResponse:
@@ -229,7 +226,7 @@ def test_only_the_delivery_list_may_answer_a_foreign_incident_with_200() -> None
 
 def test_every_tenant_read_route_with_an_id_is_covered() -> None:
     paths = build_app().openapi()["paths"]
-    reads_by_id = {path for path, item in paths.items() if "get" in item and "{" in path} - UNROUTED_READS
+    reads_by_id = {path for path, item in paths.items() if "get" in item and "{" in path}
 
     covered = {path for kind in RESOURCE_KINDS for path in kind.detail_paths}
 

@@ -57,8 +57,8 @@ module "api" {
 
     "POST /v1/alert-sinks/{sink_id}/recipients/resend" = local.tenant_route
 
-    "GET /v1/email-confirmations/{token}"  = { integration = "api" }
-    "POST /v1/email-confirmations/{token}" = { integration = "api" }
+    "GET /v1/email-confirmations"  = { integration = "api" }
+    "POST /v1/email-confirmations" = { integration = "api" }
 
     "POST /v1/integrations/linear/install"              = local.tenant_route
     "POST /v1/integrations/linear/complete"             = local.tenant_route
@@ -94,7 +94,6 @@ module "api" {
     requestTime             = "$context.requestTime"
     httpMethod              = "$context.httpMethod"
     routeKey                = "$context.routeKey"
-    path                    = "$context.path"
     status                  = "$context.status"
     responseLength          = "$context.responseLength"
     integrationErrorMessage = "$context.integrationErrorMessage"

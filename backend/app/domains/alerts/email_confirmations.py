@@ -3,8 +3,9 @@
 An address receives Watchlamp alert email only after it confirms, through a link mailed
 when a sink naming it is saved. Confirmation is per org and address, so one confirmation
 covers every sink in the org that names the address. The link carries a random secret
-whose SHA-256 alone is stored; it stays valid for `TOKEN_TTL` and a fresh one is mailed at
-most once per `RESEND_COOLDOWN`, which a send the provider refused does not start.
+whose SHA-256 alone is stored; it confirms once, within `TOKEN_TTL`, and sits in the URL
+fragment so no request path ever holds it. A fresh one is mailed at most once per
+`RESEND_COOLDOWN`, which a send the provider refused does not start.
 
 Every email Watchlamp sends for an org, confirmations included, counts each recipient
 against the org's daily cap. The counter is one item per org and UTC day, incremented under
@@ -81,7 +82,7 @@ class RecipientRecord(BaseModel):
     Attributes:
         address: The address, as sink configurations normalize it.
         status: `pending` until the link is followed, then `confirmed`.
-        token_hash: The SHA-256 of the latest link's secret.
+        token_hash: The SHA-256 of the latest link's secret, until it is used.
         token_expires_at: When the latest link stops confirming a pending address.
         last_sent_at: When the latest confirmation email was sent.
         confirmed_at: When the address confirmed, if it has.
@@ -190,6 +191,21 @@ def issue_token(org_id: str, address: str) -> tuple[str, str]:
     secret = secrets.token_urlsafe(SECRET_BYTES)
     subject = _b64url_encode(f"{org_id}\n{address}".encode())
     return f"{subject}.{secret}", hash_secret(secret)
+
+
+def confirmation_link(api_url: str, token: str) -> str:
+    """Build the link that opens the confirmation page with a token.
+
+    The token goes in the fragment, which browsers never send to a server.
+
+    Args:
+        api_url: The public API origin.
+        token: The token.
+
+    Returns:
+        The link.
+    """
+    return f"{api_url.rstrip('/')}{CONFIRMATION_PATH}#{token}"
 
 
 def parse_token(token: str) -> ConfirmationClaim | None:
@@ -380,9 +396,10 @@ class EmailRecipientRepository(Repository):
             return
 
     def confirm(self, org_id: str, address: str, *, token_hash: str, now: datetime) -> bool:
-        """Confirm an address if the link's secret matches and has not expired.
+        """Confirm an address if the link's secret matches, is unused and has not expired.
 
-        Following a link again after the address confirmed succeeds without a change.
+        The conditional write that confirms also removes the hash, so a link works once even
+        when two requests race.
 
         Args:
             org_id: The org.
@@ -391,28 +408,31 @@ class EmailRecipientRepository(Repository):
             now: The current time.
 
         Returns:
-            True when the address is now confirmed, False for an unknown, mismatched or
-            expired link.
+            True when this link confirmed the address, False for an unknown, mismatched, used
+            or expired link.
         """
         record = self.find(org_id, address)
         if record is None or record.token_hash is None:
             return False
         if not hmac.compare_digest(record.token_hash, token_hash):
             return False
-        if record.status == "confirmed":
-            return True
         try:
             self.update(
                 recipient_key(org_id, address),
-                update_expression="SET #status = :confirmed, #at = :now",
+                update_expression="SET #status = :confirmed, #at = :now REMOVE #hash, #expires",
                 expression_names={
                     "#status": "status",
                     "#at": "confirmed_at",
                     "#hash": "token_hash",
                     "#expires": "token_expires_at",
                 },
-                expression_values={":confirmed": "confirmed", ":now": _iso(now), ":hash": token_hash},
-                condition="#hash = :hash AND #expires > :now",
+                expression_values={
+                    ":confirmed": "confirmed",
+                    ":pending": "pending",
+                    ":now": _iso(now),
+                    ":hash": token_hash,
+                },
+                condition="#status = :pending AND #hash = :hash AND #expires > :now",
             )
         except ConditionFailed:
             return False
@@ -583,7 +603,7 @@ class ConfirmationMailer:
         token, token_hash = issue_token(org_id, address)
         if not self.repository.mark_sent(org_id, address, token_hash=token_hash, sent_at=now):
             return self._refusal(self.repository.find(org_id, address), now) or ResendOutcome("failed")
-        text, html = render_confirmation_email(address, f"{self.api_url.rstrip('/')}{CONFIRMATION_PATH}/{token}")
+        text, html = render_confirmation_email(address, confirmation_link(self.api_url, token))
         message = EmailMessage(
             sender=self.from_address, recipients=(address,), subject=CONFIRMATION_SUBJECT, text=text, html=html
         )
