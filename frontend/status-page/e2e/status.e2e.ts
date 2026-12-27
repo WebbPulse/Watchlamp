@@ -117,3 +117,53 @@ test('warns when the published status is stale', async ({ page }) => {
     'This status may be out of date: it was last published 3 days ago.'
   );
 });
+
+test('walks the uptime days with the keyboard on desktop', async ({ page }) => {
+  await page.route('**/status.json', (route) =>
+    route.fulfill({ json: statusFixture() })
+  );
+  await page.goto('/');
+  const api = page.getByTestId('component-mon-api');
+  const detail = page.getByTestId('day-detail-mon-api');
+
+  await api.getByRole('button', { name: '2026-12-09: 98.50%' }).focus();
+  await expect(detail).toContainText('98.50% uptime');
+  await expect(detail).toContainText('Elevated API errors');
+
+  await page.keyboard.press('ArrowLeft');
+  await expect(
+    api.getByRole('button', { name: '2026-12-08: 100.00%' })
+  ).toBeFocused();
+  await expect(detail).toContainText('No incidents');
+
+  await page.keyboard.press('Home');
+  await expect(detail).toContainText('No data recorded');
+  await expect(detail).toContainText('are not published on this page.');
+
+  await page.keyboard.press('Escape');
+  await expect(detail).toHaveCount(0);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
+
+  test('taps a day to read its detail', async ({ page }) => {
+    await page.route('**/status.json', (route) =>
+      route.fulfill({ json: statusFixture() })
+    );
+    await page.goto('/');
+    const web = page.getByTestId('component-mon-web');
+
+    await web.getByRole('button', { name: '2026-12-01: 100.00%' }).tap();
+
+    const detail = page.getByTestId('day-detail-mon-web');
+    await expect(detail).toContainText('Website slow');
+    const box = await detail.boundingBox();
+    expect(box).not.toBeNull();
+    expect((box?.x ?? -1) >= 0).toBe(true);
+    expect((box?.x ?? 0) + (box?.width ?? 0) <= 375).toBe(true);
+
+    await page.getByRole('heading', { name: 'Components' }).tap();
+    await expect(detail).toHaveCount(0);
+  });
+});
