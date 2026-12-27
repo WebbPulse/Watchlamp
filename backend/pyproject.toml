@@ -22,6 +22,7 @@ e2e = [
   "pytest-xdist>=3.8.0",
 ]
 dev = [
+  { include-group = "e2e" },
   "webbpulse[testing]==0.242.0",
   "moto[dynamodb]>=5.2.4",
   "pytest>=9.2.0",
