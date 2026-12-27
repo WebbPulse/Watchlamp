@@ -77,7 +77,7 @@ resource "aws_sns_topic_subscription" "email_feedback" {
 
 resource "aws_cloudwatch_metric_alarm" "email_feedback_dead_letters" {
   alarm_name        = "${local.prefix}-email-feedback-dead-letters"
-  alarm_description = "Watchlamp could not process an SES bounce or complaint, waiting in ${module.email_feedback_queue.dead_letter_queue_name}, so its address may still be mailed."
+  alarm_description = "Watchlamp could not process an SES bounce or complaint, so it may keep emailing an address that rejected us."
 
   namespace           = "AWS/SQS"
   metric_name         = "ApproximateNumberOfMessagesVisible"
@@ -88,6 +88,9 @@ resource "aws_cloudwatch_metric_alarm" "email_feedback_dead_letters" {
   threshold           = 0
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
+
+  alarm_actions = [module.alarms.sns_topic_arn]
+  ok_actions    = [module.alarms.sns_topic_arn]
 }
 
 module "email_feedback" {

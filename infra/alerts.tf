@@ -70,7 +70,7 @@ resource "aws_cloudwatch_metric_alarm" "alert_dead_letters" {
   for_each = local.alert_sink_types
 
   alarm_name        = "${local.prefix}-alerts-${each.key}-dead-letters"
-  alarm_description = "Watchlamp ${each.key} alerts exhausted their retries and are waiting in ${module.alert_queue[each.key].dead_letter_queue_name}."
+  alarm_description = "Watchlamp gave up delivering a ${each.key} alert after every retry, so a customer may not know about an incident."
 
   namespace           = "AWS/SQS"
   metric_name         = "ApproximateNumberOfMessagesVisible"
@@ -81,6 +81,9 @@ resource "aws_cloudwatch_metric_alarm" "alert_dead_letters" {
   threshold           = 0
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
+
+  alarm_actions = [module.alarms.sns_topic_arn]
+  ok_actions    = [module.alarms.sns_topic_arn]
 }
 
 module "alert_worker_events" {
