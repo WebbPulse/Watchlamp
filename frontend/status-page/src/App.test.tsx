@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import { clearPolledQueryCache } from '@webbpulse/api-client/react';
 import {
   createPendingGate,
@@ -40,6 +47,7 @@ async function renderLoaded(): Promise<HTMLElement> {
 }
 
 afterEach(() => {
+  cleanup();
   vi.useRealTimers();
   clearPolledQueryCache();
 });
