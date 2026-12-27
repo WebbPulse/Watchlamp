@@ -55,6 +55,10 @@ jobs:
       pytest-args: ${{ (github.event.workflow_run.head_branch || github.ref_name) == 'main' && '-o addopts=' || '-o addopts= -n 2 --dist loadgroup' }}
       codeartifact-domain: webbpulse
       read-only-environments: "production,staging"
+      pre-suite-command: >-
+        if [ "$E2E_ENVIRONMENT" = staging ]; then
+        echo "E2E_ISOLATION_SSM_PREFIX=/watchlamp-staging/e2e/isolation" >> "$GITHUB_ENV";
+        fi
       terraform-workspaces: ${{ (github.event.workflow_run.head_branch || github.ref_name) == 'main' && 'Watchlamp' || 'Watchlamp-staging' }}
       terraform-timeout-minutes: ${{ (github.event.workflow_run.head_branch || github.ref_name) == 'main' && 45 || 20 }}
       live-alias-targets: ${{ (github.event.workflow_run.head_branch || github.ref_name) == 'main' && '{"watchlamp-production-alert-worker":["live"]}' || '{"watchlamp-staging-alert-worker":["live"]}' }}

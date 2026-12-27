@@ -5,7 +5,8 @@ tenant path parameter and the kit's default `org_params` match nothing. Each pro
 owner's resource ids as the intruder instead. Two dedicated test accounts, each bound to an
 org of its own, sign in through the stage's identity issuer. Their credentials are SecureString
 JSON `{"email": ..., "password": ...}` at `<E2E_ISOLATION_SSM_PREFIX>/tenant-a` and `/tenant-b`.
-Each account holds at least one monitor, created once when it was provisioned; the suite only
+Each account holds a paused monitor. On staging, `infra/e2e_isolation.tf` writes the accounts,
+their orgs and their monitors and generates the passwords straight into SSM; the suite only
 reads, so it grows nothing on the stage.
 """
 
@@ -36,10 +37,10 @@ TENANT_PARAMETERS: Final = ("tenant-a", "tenant-b")
 """The parameter names under the prefix, one per test account."""
 
 NOT_PROVISIONED_REASON: Final = (
-    f"{PREFIX_VARIABLE} is unset, so this stage has no isolation test accounts. Provision two "
-    "accounts bound to distinct orgs, store each as SecureString JSON "
-    '{"email": ..., "password": ...} at <prefix>/tenant-a and <prefix>/tenant-b, create one '
-    f"monitor per account, and set {PREFIX_VARIABLE} (UPTM-90)."
+    f"{PREFIX_VARIABLE} is unset, so this stage has no isolation test accounts. Staging gets "
+    "them from infra/e2e_isolation.tf: two accounts bound to distinct orgs, one monitor each, "
+    'and SecureString JSON {"email": ..., "password": ...} at <prefix>/tenant-a and '
+    f"<prefix>/tenant-b, with {PREFIX_VARIABLE} set by e2e.yml (UPTM-91)."
 )
 """Why the suite skips when no test accounts are provisioned."""
 

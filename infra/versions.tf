@@ -7,6 +7,11 @@ terraform {
       version = "~> 6.46"
     }
 
+    random = {
+      source  = "hashicorp/random"
+      version = ">= 3.9.0, < 4.0.0"
+    }
+
     stripe = {
       source  = "stripe/stripe"
       version = "0.4.0"
