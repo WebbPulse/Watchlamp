@@ -1,14 +1,14 @@
-"""The single DynamoDB table this backend owns, and its CreateTable spec.
+"""The single DynamoDB table this backend owns, declared once as a shared `TableSpec`.
 
-One definition, so the test suite, the local table script and Terraform describe the
+One declaration, so the test suite, the local table script and Terraform describe the
 same shape: string `PK` and `SK` keys, on-demand billing and a TTL on `expires_at`.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final, Literal, TypedDict
+from typing import TYPE_CHECKING, Final
 
-from webbpulse.dynamodb import Repository, table_name
+from webbpulse.dynamodb import KeyAttribute, Repository, TableSpec
 
 if TYPE_CHECKING:
     from app.settings import Settings
@@ -19,51 +19,16 @@ TABLE: Final = "main"
 TTL_ATTRIBUTE: Final = "expires_at"
 """The attribute DynamoDB reads as each item's expiry, in epoch seconds."""
 
+MAIN_TABLE: Final = TableSpec(
+    TABLE,
+    partition_key=KeyAttribute("PK"),
+    sort_key=KeyAttribute("SK"),
+    ttl_attribute=TTL_ATTRIBUTE,
+)
+"""The single table's keys, TTL and on-demand billing."""
 
-class KeySchemaElement(TypedDict):
-    """One key of the table's primary key."""
-
-    AttributeName: str
-    KeyType: Literal["HASH", "RANGE"]
-
-
-class AttributeDefinition(TypedDict):
-    """The type of one key attribute."""
-
-    AttributeName: str
-    AttributeType: Literal["S", "N", "B"]
-
-
-class TableDefinition(TypedDict):
-    """The CreateTable request for the single table."""
-
-    TableName: str
-    BillingMode: Literal["PAY_PER_REQUEST"]
-    KeySchema: list[KeySchemaElement]
-    AttributeDefinitions: list[AttributeDefinition]
-
-
-def table_definition(prefix: str) -> TableDefinition:
-    """Build the CreateTable request for the single table under one prefix.
-
-    Args:
-        prefix: The environment's table prefix, such as `watchlamp-staging`.
-
-    Returns:
-        The request, with `TableName` set to the physical name.
-    """
-    return {
-        "TableName": table_name(TABLE, prefix),
-        "BillingMode": "PAY_PER_REQUEST",
-        "KeySchema": [
-            {"AttributeName": "PK", "KeyType": "HASH"},
-            {"AttributeName": "SK", "KeyType": "RANGE"},
-        ],
-        "AttributeDefinitions": [
-            {"AttributeName": "PK", "AttributeType": "S"},
-            {"AttributeName": "SK", "AttributeType": "S"},
-        ],
-    }
+ALL_TABLES: Final[tuple[TableSpec, ...]] = (MAIN_TABLE,)
+"""Every table this backend owns, for the local script and the test suite."""
 
 
 def repository(settings: Settings) -> Repository:

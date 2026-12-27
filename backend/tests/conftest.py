@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
-from webbpulse.testing import create_table
+from webbpulse.dynamodb import create_tables
 
-from app.db import TTL_ATTRIBUTE, table_definition
+from app.db import ALL_TABLES, MAIN_TABLE
 from app.settings import get_settings, reset_settings_cache
 from app.wiring import build_app
 
@@ -56,13 +56,9 @@ def table(dynamodb_resource: DynamoDBServiceResource) -> Table:
     Returns:
         The created table resource.
     """
-    definition = table_definition(get_settings().dynamodb_table_prefix)
-    return create_table(
-        dynamodb_resource,
-        definition["TableName"],
-        ttl_attribute=TTL_ATTRIBUTE,
-        request=dict(definition),
-    )
+    prefix = get_settings().dynamodb_table_prefix
+    create_tables(dynamodb_resource.meta.client, ALL_TABLES, prefix, wait=False, allow_aws=True)
+    return dynamodb_resource.Table(MAIN_TABLE.table_name(prefix))
 
 
 @pytest.fixture
