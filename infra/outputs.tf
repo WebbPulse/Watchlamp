@@ -99,8 +99,13 @@ output "identity_audience" {
 }
 
 output "identity_issuer" {
-  description = "The issuer Watchlamp's own identity function signs as and serves discovery under. Set identity_issuer in the env tfvars to exactly this value to turn the gateway's JWT authorizer on."
+  description = "The issuer Watchlamp's own identity function signs as and serves discovery under. identity_issuer in the env tfvars must be exactly this value, or the gateway would verify tokens against an issuer that never signs them."
   value       = module.identity.issuer
+
+  precondition {
+    condition     = var.identity_issuer == null || var.identity_issuer == local.identity_issuer
+    error_message = "identity_issuer (${coalesce(var.identity_issuer, "null")}) must be byte-identical to the issuer the identity function signs as (${local.identity_issuer}), or every tenant token would fail the gateway's iss check."
+  }
 }
 
 output "identity_signing_key_arns" {
