@@ -14,7 +14,7 @@ from typing import Annotated, Final, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
-from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_key, new_ulid, now_iso
+from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_key, now_iso
 from webbpulse.identity.crypto import MasterKeyUnavailable, SealedSecret, SecretEnvelope
 from webbpulse.listing import PagedResponse, include_total_query
 from webbpulse.pagination import PageResult
@@ -23,12 +23,12 @@ from app.crypto import master_key_source
 from app.domains.checks.models import Outcome
 from app.domains.checks.results import ResultEntry, ResultQuery, ResultRepository, result_repository
 from app.domains.incidents.repository import incident_repository
+from app.domains.monitors import service
 from app.domains.monitors.listing import MonitorListing, MonitorPosition
 from app.domains.monitors.models import Monitor, MonitorCreate, MonitorUpdate, StoredMonitor
-from app.domains.monitors.plans import PLAN_LIMITS, PlanLimitExceededError, check_interval
+from app.domains.monitors.plans import PlanLimitExceededError, check_interval
 from app.domains.monitors.repository import (
     MonitorConflictError,
-    MonitorQuotaExceededError,
     MonitorRepository,
     monitor_repository,
 )
@@ -217,6 +217,21 @@ def _found(repository: MonitorRepository, org_id: str, monitor_id: str) -> Store
     return stored
 
 
+def _header_refusal(error: MissingHeaderValueError | MasterKeyUnavailable) -> HTTPException:
+    """Turn a header value that cannot be sealed into its refusal.
+
+    Args:
+        error: Why it cannot be sealed.
+
+    Returns:
+        A 422 for a redacted header with no stored value, a 503 when no master key is available.
+    """
+    if isinstance(error, MissingHeaderValueError):
+        return _error(status.HTTP_422_UNPROCESSABLE_CONTENT, INVALID_HEADERS, str(error))
+    message = "Header values cannot be stored right now."
+    return _error(status.HTTP_503_SERVICE_UNAVAILABLE, SECRETS_UNAVAILABLE, message)
+
+
 def _sealed(
     envelope: SecretEnvelope,
     headers: dict[str, str],
@@ -243,11 +258,8 @@ def _sealed(
     """
     try:
         return seal_headers(envelope, headers, org_id=org_id, monitor_id=monitor_id, stored=stored)
-    except MissingHeaderValueError as error:
-        raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, INVALID_HEADERS, str(error)) from error
-    except MasterKeyUnavailable as error:
-        message = "Header values cannot be stored right now."
-        raise _error(status.HTTP_503_SERVICE_UNAVAILABLE, SECRETS_UNAVAILABLE, message) from error
+    except (MissingHeaderValueError, MasterKeyUnavailable) as error:
+        raise _header_refusal(error) from error
 
 
 def _plan_refusal(error: Exception) -> HTTPException:
@@ -280,39 +292,12 @@ def create_monitor(body: MonitorCreate, org_id: OrgId, repository: Repo, shards:
         HTTPException: 403 when the plan's quota or minimum interval refuses it, 422 for a
             redacted header value, and 503 when header values cannot be sealed.
     """
-    plan = repository.plan(org_id)
     try:
-        check_interval(plan, body.interval_s)
+        return service.create_monitor(repository, shards, envelope, org_id=org_id, body=body)
     except PlanLimitExceededError as error:
         raise _plan_refusal(error) from error
-    monitor_id = new_ulid()
-    sealed = _sealed(envelope, body.check.headers, org_id=org_id, monitor_id=monitor_id, stored={})
-    created_at = now_iso()
-    monitor = Monitor(
-        monitor_id=monitor_id,
-        org_id=org_id,
-        name=body.name,
-        type=body.type,
-        check=body.check,
-        interval_s=body.interval_s,
-        threshold=body.threshold,
-        state="paused" if body.paused else "pending",
-        consecutive_failures=0,
-        shard_id=None,
-        paused=body.paused,
-        version=1,
-        created_at=created_at,
-        updated_at=created_at,
-    )
-    limit = PLAN_LIMITS[plan].max_monitors
-    try:
-        repository.create(monitor, sealed, max_monitors=limit)
-    except MonitorQuotaExceededError as error:
-        message = f"The {plan} plan allows {limit} monitors."
-        raise _error(status.HTTP_403_FORBIDDEN, PLAN_LIMIT, message) from error
-    if not monitor.paused:
-        shards.join(monitor)
-    return monitor.redacted()
+    except (MissingHeaderValueError, MasterKeyUnavailable) as error:
+        raise _header_refusal(error) from error
 
 
 @router.get("")
