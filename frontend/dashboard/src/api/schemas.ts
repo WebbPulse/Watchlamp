@@ -87,9 +87,9 @@ export const monitorSchema = z.object({
 });
 
 /**
- * One page of monitors and the cursor for the next. `total` and
- * `total_is_lower_bound` are read ahead of the API, which adds them with
- * UPTM-78; until then they are absent and the list shows only what it loaded.
+ * One page of monitors and the cursor for the next. The API reports `total`
+ * on the first page only; `total_is_lower_bound` marks a count that stopped
+ * at its budget.
  */
 export const monitorPageSchema = z.object({
   items: z.array(monitorSchema),

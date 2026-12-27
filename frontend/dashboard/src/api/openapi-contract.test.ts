@@ -28,7 +28,6 @@ const document = documentShape.parse(openapi);
 
 /** Fields the dashboard reads ahead of the API, with the ticket adding them. */
 const AHEAD_OF_API: Readonly<Record<string, readonly string[]>> = {
-  MonitorPage: ['total', 'total_is_lower_bound'],
   Monitor: ['last_checked_at'],
 };
 
