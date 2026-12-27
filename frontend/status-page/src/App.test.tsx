@@ -241,7 +241,8 @@ describe('App', () => {
     await renderLoaded();
 
     const api = screen.getByTestId('component-mon-api');
-    const bars = within(api).getAllByRole('listitem');
+    expect(within(api).getAllByRole('listitem')).toHaveLength(90);
+    const bars = within(api).getAllByRole('button');
     expect(bars).toHaveLength(90);
     expect(bars[0]).toHaveAccessibleName('2026-09-11: no data');
     expect(bars[0]).toHaveClass('bar-no_data');

@@ -1,9 +1,19 @@
-import type { CSSProperties } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type FocusEvent,
+} from 'react';
+import { incidentsOnDay } from './dayDetail';
 import {
   COMPONENT_LABELS,
   INCIDENT_LABELS,
   OVERALL_LABELS,
   describeBar,
+  formatDay,
   formatTime,
   formatUptime,
 } from './format';
@@ -11,19 +21,148 @@ import { groupComponents } from './grouping';
 import { Markdown } from './markdown';
 import type {
   Component,
+  DailyBar,
   Incident,
   Maintenance,
   StatusDocument,
 } from './status';
 
+/** The keys that move between days, and where each one goes. */
+const DAY_KEYS: Readonly<
+  Record<string, (index: number, last: number) => number>
+> = {
+  ArrowLeft: (index) => Math.max(0, index - 1),
+  ArrowRight: (index, last) => Math.min(last, index + 1),
+  Home: () => 0,
+  End: (_index, last) => last,
+};
+
 /**
- * Renders one component with its 90-day uptime bars.
+ * The detail of one day: its date, uptime, and the incidents that touched the
+ * component that day, or why they are not listed.
+ *
+ * @param props - The component's props.
+ * @param props.bar - The day.
+ * @param props.componentId - The component the day belongs to.
+ * @param props.document - The status document the incidents come from.
+ * @returns The day's detail.
+ */
+function DayDetail({
+  bar,
+  componentId,
+  document,
+}: {
+  bar: DailyBar;
+  componentId: string;
+  document: StatusDocument;
+}) {
+  const incidents = incidentsOnDay(document, componentId, bar.day);
+  return (
+    <>
+      <p className="day-date">
+        <time dateTime={bar.day}>{formatDay(bar.day)}</time>
+      </p>
+      <p className="day-uptime">
+        {bar.status === 'no_data'
+          ? 'No data recorded'
+          : `${formatUptime(bar.uptime)} uptime`}
+      </p>
+      {incidents.kind === 'unpublished' ? (
+        <p className="day-incidents-none">
+          {incidents.since === null
+            ? 'Incidents for this day are not published on this page.'
+            : `Incidents before ${formatDay(incidents.since)} are not published on this page.`}
+        </p>
+      ) : incidents.incidents.length === 0 ? (
+        <p className="day-incidents-none">No incidents</p>
+      ) : (
+        <ul className="day-incidents">
+          {incidents.incidents.map((incident) => (
+            <li key={incident.id}>{incident.title}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/**
+ * Renders one component with its 90-day uptime bars. Each day is a button:
+ * hovering, focusing or tapping it opens that day's detail, the arrow keys,
+ * Home and End move between days, and Escape or a tap elsewhere closes it.
  *
  * @param props - The component's props.
  * @param props.component - The component.
+ * @param props.document - The status document, for the incidents on each day.
  * @returns The rendered component.
  */
-function ComponentRow({ component }: { component: Component }) {
+function ComponentRow({
+  component,
+  document,
+}: {
+  component: Component;
+  document: StatusDocument;
+}) {
+  const last = component.bars.length - 1;
+  const [focusIndex, setFocusIndex] = useState(last);
+  const [active, setActive] = useState<number | null>(null);
+  const days = useRef<(HTMLButtonElement | null)[]>([]);
+  const row = useRef<HTMLDivElement>(null);
+  const detailId = useId();
+  const activeBar = active === null ? undefined : component.bars[active];
+
+  useEffect(() => {
+    if (active === null) {
+      return undefined;
+    }
+    const close = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        row.current?.contains(event.target) !== true
+      ) {
+        setActive(null);
+      }
+    };
+    window.document.addEventListener('pointerdown', close);
+    return () => {
+      window.document.removeEventListener('pointerdown', close);
+    };
+  }, [active]);
+
+  const open = (index: number) => {
+    setFocusIndex(index);
+    setActive(index);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLOListElement>) => {
+    if (event.key === 'Escape') {
+      setActive(null);
+      return;
+    }
+    const move = DAY_KEYS[event.key];
+    if (move === undefined || last < 0) {
+      return;
+    }
+    event.preventDefault();
+    const next = move(focusIndex, last);
+    open(next);
+    days.current[next]?.focus();
+  };
+
+  const onBlur = (event: FocusEvent<HTMLOListElement>) => {
+    if (
+      !(event.relatedTarget instanceof Node) ||
+      !event.currentTarget.contains(event.relatedTarget)
+    ) {
+      setActive(null);
+    }
+  };
+
+  const position = active === null || last <= 0 ? 0 : (active / last) * 100;
+  const detailStyle: CSSProperties & Record<'--day-position', string> = {
+    '--day-position': `${position}%`,
+  };
+
   return (
     <li className="component" data-testid={`component-${component.id}`}>
       <div className="component-header">
@@ -32,19 +171,60 @@ function ComponentRow({ component }: { component: Component }) {
           {COMPONENT_LABELS[component.status]}
         </span>
       </div>
-      <ol className="bars" aria-label={`${component.name} uptime history`}>
-        {component.bars.map((bar) => {
-          const label = describeBar(bar.day, bar.uptime, bar.status);
-          return (
-            <li
-              key={bar.day}
-              className={`bar bar-${bar.status}`}
-              title={label}
-              aria-label={label}
+      <div className="bars-row" ref={row}>
+        <ol
+          className="bars"
+          aria-label={`${component.name} uptime history`}
+          onKeyDown={onKeyDown}
+          onBlur={onBlur}
+          onMouseLeave={() => {
+            if (!(
+              row.current?.contains(window.document.activeElement) ?? false
+            )) {
+              setActive(null);
+            }
+          }}
+        >
+          {component.bars.map((bar, index) => (
+            <li key={bar.day}>
+              <button
+                type="button"
+                ref={(element) => {
+                  days.current[index] = element;
+                }}
+                className={`bar bar-${bar.status}`}
+                aria-label={describeBar(bar.day, bar.uptime, bar.status)}
+                aria-describedby={active === index ? detailId : undefined}
+                tabIndex={index === focusIndex ? 0 : -1}
+                onMouseEnter={() => {
+                  setActive(index);
+                }}
+                onFocus={() => {
+                  open(index);
+                }}
+                onClick={() => {
+                  open(index);
+                }}
+              />
+            </li>
+          ))}
+        </ol>
+        {activeBar !== undefined && (
+          <div
+            id={detailId}
+            role="tooltip"
+            className="day-detail"
+            data-testid={`day-detail-${component.id}`}
+            style={detailStyle}
+          >
+            <DayDetail
+              bar={activeBar}
+              componentId={component.id}
+              document={document}
             />
-          );
-        })}
-      </ol>
+          </div>
+        )}
+      </div>
       <div className="component-uptime">
         {formatUptime(component.uptime_90d)} uptime over 90 days
       </div>
@@ -202,7 +382,11 @@ export function StatusView({ document }: { document: StatusDocument }) {
             {section.name !== null && <h3>{section.name}</h3>}
             <ul className="components">
               {section.components.map((component) => (
-                <ComponentRow key={component.id} component={component} />
+                <ComponentRow
+                  key={component.id}
+                  component={component}
+                  document={document}
+                />
               ))}
             </ul>
           </div>

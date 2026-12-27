@@ -106,3 +106,23 @@ export function formatAge(ageMs: number): string {
   }
   return `${plural(Math.floor(ageMs / DAY_MS), 'day')} ago`;
 }
+
+/**
+ * Formats an ISO date for a day's detail, in UTC so every viewer reads the same day.
+ *
+ * @param day - The ISO date, such as `2026-12-09`.
+ * @returns The date with its weekday, or the input when it is not a date.
+ */
+export function formatDay(day: string): string {
+  const at = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(at.getTime())) {
+    return day;
+  }
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(at);
+}
