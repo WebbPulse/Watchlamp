@@ -6,8 +6,8 @@
 import { createApiClient } from '@webbpulse/api-client';
 import { createAuthClient, type AuthClient } from '@webbpulse/auth';
 import '@webbpulse/ui/styles.css';
-import './fonts.css';
-import './theme.css';
+import '../../brand/fonts.css';
+import '../../brand/theme.css';
 import './app.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

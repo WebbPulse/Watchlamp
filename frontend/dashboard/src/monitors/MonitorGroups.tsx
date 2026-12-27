@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 
 import type { Monitor } from '../api/schemas';
 import { ProductMark } from '../components/ProductMark';
-import { StatusGlyph } from '../components/StatusGlyph';
+import { StatusGlyph } from '../../../brand/StatusGlyph';
 import { StreetScene } from '../components/StreetScene';
 import {
   describeGroupCount,

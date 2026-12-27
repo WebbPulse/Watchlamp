@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type FocusEvent,
 } from 'react';
+import { StatusGlyph } from '../../brand/StatusGlyph';
 import { incidentsOnDay } from './dayDetail';
 import {
   COMPONENT_LABELS,
@@ -19,6 +20,7 @@ import {
 } from './format';
 import { groupComponents } from './grouping';
 import { Markdown } from './markdown';
+import { STATUS_SHAPES } from './shapes';
 import type {
   Component,
   DailyBar,
@@ -62,7 +64,8 @@ function DayDetail({
       <p className="day-date">
         <time dateTime={bar.day}>{formatDay(bar.day)}</time>
       </p>
-      <p className="day-uptime">
+      <p className={`day-uptime status-${bar.status}`}>
+        <StatusGlyph status={STATUS_SHAPES[bar.status]} />
         {bar.status === 'no_data'
           ? 'No data recorded'
           : `${formatUptime(bar.uptime)} uptime`}
@@ -168,6 +171,7 @@ function ComponentRow({
       <div className="component-header">
         <span className="component-name">{component.name}</span>
         <span className={`badge status-${component.status}`}>
+          <StatusGlyph status={STATUS_SHAPES[component.status]} />
           {COMPONENT_LABELS[component.status]}
         </span>
       </div>
@@ -316,6 +320,7 @@ function MaintenanceCard({
       <h3>
         {window.title}{' '}
         <span className="badge status-maintenance">
+          <StatusGlyph status={STATUS_SHAPES.maintenance} />
           {window.phase === 'in_progress' ? 'In progress' : 'Scheduled'}
         </span>
       </h3>
@@ -346,16 +351,14 @@ export function StatusView({ document }: { document: StatusDocument }) {
     '--accent': document.page.theme.accent_color,
   };
   return (
-    <div
-      className={`status-page theme-${document.page.theme.mode}`}
-      style={style}
-    >
+    <div className="status-page" style={style}>
       <header>
         <p className="page-title">{document.page.title}</p>
         <p
           className={`overall status-${document.status}`}
           data-testid="overall-status"
         >
+          <StatusGlyph status={STATUS_SHAPES[document.status]} size={20} />
           {OVERALL_LABELS[document.status]}
         </p>
       </header>

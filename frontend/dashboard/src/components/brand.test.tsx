@@ -2,11 +2,11 @@ import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
+import { StatusGlyph, type StatusShape } from '../../../brand/StatusGlyph';
 import type { Monitor } from '../api/schemas';
 import { StateBadge } from '../monitors/StateBadge';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { ProductMark } from './ProductMark';
-import { StatusGlyph, type StatusShape } from './StatusGlyph';
 import { StreetScene } from './StreetScene';
 
 const SHAPES: readonly StatusShape[] = [
@@ -15,6 +15,7 @@ const SHAPES: readonly StatusShape[] = [
   'degraded',
   'unknown',
   'paused',
+  'maintenance',
 ];
 
 describe('StatusGlyph', () => {

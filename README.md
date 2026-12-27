@@ -8,6 +8,7 @@ serverless on AWS: Lambda, DynamoDB, EventBridge, S3 and CloudFront.
 | `backend/` | FastAPI on Lambda through the Lambda Web Adapter |
 | `frontend/dashboard/` | The signed-in dashboard, React and Vite |
 | `frontend/status-page/` | The public status page, React and Vite |
+| `frontend/brand/` | The Night Shift theme, fonts, icons and status shapes both frontends import |
 | `infra/` | Terraform for both environments |
 
 See `CLAUDE.md` for commands, architecture and the delivery pipeline.

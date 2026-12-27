@@ -37,9 +37,11 @@ jobs:
               - '.github/workflows/e2e.yml'
             dashboard:
               - 'frontend/dashboard/**'
+              - 'frontend/brand/**'
               - '.github/workflows/ci.yml'
             status-page:
               - 'frontend/status-page/**'
+              - 'frontend/brand/**'
               - '.github/workflows/ci.yml'
             infra:
               - 'infra/**'
