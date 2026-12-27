@@ -66,6 +66,8 @@ jobs:
         uv export --frozen --no-dev --no-emit-project --no-hashes --no-emit-package webbpulse -o /tmp/requirements-audit.txt && pip-audit --no-deps -r /tmp/requirements-audit.txt
       coverage-source: app
       pytest-args: ""
+      test-groups: single
+      summary-job: false
       codeartifact-domain: webbpulse
       aws-region: us-west-2
     secrets:
@@ -91,6 +93,7 @@ jobs:
       build-command: npm run build
       run-playwright: true
       playwright-command: npm run test:e2e
+      summary-job: false
       codeartifact-domain: webbpulse
       codeartifact-repository: npm
       codeartifact-namespace: "@webbpulse"
@@ -118,6 +121,7 @@ jobs:
       build-command: npm run build
       run-playwright: true
       playwright-command: npm run test:e2e -- --reporter=list
+      summary-job: false
       codeartifact-domain: webbpulse
       codeartifact-repository: npm
       codeartifact-namespace: "@webbpulse"
