@@ -27,7 +27,7 @@ resource "aws_sns_topic" "email_feedback" {
         Condition = {
           StringEquals = {
             "aws:SourceAccount" = data.aws_caller_identity.current.account_id
-            "aws:SourceArn"     = "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:configuration-set/${local.alert_email_configuration_set_name}"
+            "aws:SourceArn"     = local.alert_email_configuration_set_arn
           }
         }
       },

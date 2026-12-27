@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from urllib.parse import SplitResult, urlsplit
 
@@ -13,6 +13,7 @@ import pytest
 
 from app.domains.alerts.email_confirmations import (
     CONFIRMATION_PATH,
+    RESEND_COOLDOWN,
     TOKEN_TTL,
     ConfirmationMailer,
     EmailRecipientRepository,
@@ -21,6 +22,7 @@ from app.domains.alerts.email_confirmations import (
     issue_token,
     parse_token,
 )
+from app.domains.alerts.email_feedback import email_feedback_repository
 from app.domains.alerts.registry import TransientDeliveryError
 from app.domains.alerts.router import get_mailer
 from app.settings import get_settings, reset_settings_cache
@@ -35,6 +37,8 @@ if TYPE_CHECKING:
     from fastapi.testclient import TestClient
     from httpx2 import Response
     from mypy_boto3_dynamodb.service_resource import Table
+
+    from app.domains.alerts.records import UnconfirmedReason
 
 
 A = auth_headers(ORG_A)
@@ -435,6 +439,103 @@ def test_a_confirmed_recipient_is_not_mailed_again(api: TestClient, sender: Fake
     assert response.status_code == 409
     assert response.json()["error_code"] == "RECIPIENT_ALREADY_CONFIRMED"
     assert sender.sent == []
+
+
+def _report(org_id: str, reason: UnconfirmedReason) -> None:
+    """Unconfirm the address in one org, as a bounce or complaint reported just now does.
+
+    Args:
+        org_id: The org whose email was reported.
+        reason: What was reported.
+    """
+    reported_at = datetime.now(UTC) + timedelta(seconds=5)
+    assert email_feedback_repository(get_settings()).unconfirm(org_id, ADDRESS, reason=reason, reported_at=reported_at)
+
+
+def _after_cooldown() -> datetime:
+    """Return a time at which an address mailed now is outside its resend cooldown.
+
+    Returns:
+        The time.
+    """
+    return datetime.now(UTC) + RESEND_COOLDOWN + timedelta(minutes=1)
+
+
+def test_a_recipient_that_complained_is_never_mailed_again(
+    api: TestClient, sender: FakeEmailSender, recipients: EmailRecipientRepository
+) -> None:
+    """Resending answers 409 and re-saving mails nobody, in or out of the cooldown."""
+    sink = _create(api)
+    _confirm(api, sender)
+    _report(ORG_A, "complaint")
+    sender.sent.clear()
+
+    during = _resend(api, sink["sink_id"])
+    _set_mailer(api, recipients, sender, clock=_after_cooldown)
+    after = _resend(api, sink["sink_id"])
+    saved = api.patch(
+        f"{SINKS}/{sink['sink_id']}",
+        json={"version": 1, "config": {"recipients": [ADDRESS, "new@example.com"]}},
+        headers=A,
+    )
+
+    for response in (during, after):
+        assert response.status_code == 409
+        assert response.json()["error_code"] == "RECIPIENT_COMPLAINED"
+        assert "spam" in response.json()["message"]
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["recipient_status"][0]["unconfirmed_reason"] == "complaint"
+    assert [message.recipients for message in sender.sent] == [("new@example.com",)]
+
+
+def test_a_recipient_that_bounced_can_confirm_again(
+    api: TestClient, sender: FakeEmailSender, recipients: EmailRecipientRepository
+) -> None:
+    """The cooldown still holds after a bounce; past it, a resend mails a link that confirms."""
+    sink_id = _create(api)["sink_id"]
+    _confirm(api, sender)
+    _report(ORG_A, "bounce")
+    sender.sent.clear()
+
+    during = _resend(api, sink_id)
+    _set_mailer(api, recipients, sender, clock=_after_cooldown)
+    after = _resend(api, sink_id)
+
+    assert during.json()["error_code"] == "RESEND_COOLDOWN"
+    assert after.status_code == 202, after.text
+    assert [message.recipients for message in sender.sent] == [(ADDRESS,)]
+    _confirm(api, sender)
+    assert recipients.confirmed(ORG_A, [ADDRESS]) == frozenset({ADDRESS})
+
+
+def test_a_complaint_in_one_org_does_not_stop_anothers_confirmation(
+    api: TestClient, sender: FakeEmailSender, recipients: EmailRecipientRepository
+) -> None:
+    """Another org can still ask the address to confirm, which leaves the complaint in place."""
+    ours = _create(api)["sink_id"]
+    _confirm(api, sender)
+    _report(ORG_A, "complaint")
+    sender.sent.clear()
+    body = {"name": "Theirs", "type": "email", "enabled": False, "config": {"recipients": [ADDRESS]}}
+    theirs = api.post(SINKS, json=body, headers=B).json()["sink_id"]
+
+    response = _resend(api, theirs, headers=B)
+
+    assert response.status_code == 202, response.text
+    assert [message.org_id for message in sender.sent] == [ORG_B]
+    _confirm(api, sender)
+    assert recipients.confirmed(ORG_B, [ADDRESS]) == frozenset({ADDRESS})
+    assert recipients.confirmed(ORG_A, [ADDRESS]) == frozenset()
+    assert _resend(api, ours).json()["error_code"] == "RECIPIENT_COMPLAINED"
+
+
+def test_a_complaint_reported_during_a_resend_still_stops_it(recipients: EmailRecipientRepository) -> None:
+    """The write that precedes a send refuses an address whose complaint arrived after it was read."""
+    sent_at = datetime.now(UTC)
+    assert recipients.mark_sent(ORG_A, ADDRESS, token_hash=hash_secret("one"), sent_at=sent_at)
+    _report(ORG_A, "complaint")
+
+    assert not recipients.mark_sent(ORG_A, ADDRESS, token_hash=hash_secret("two"), sent_at=_after_cooldown())
 
 
 def test_only_the_sinks_own_recipients_can_be_mailed(api: TestClient, sender: FakeEmailSender) -> None:

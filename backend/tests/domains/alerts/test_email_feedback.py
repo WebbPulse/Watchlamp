@@ -224,6 +224,15 @@ def test_an_old_link_cannot_undo_a_bounce_but_a_new_one_can(recipients: EmailRec
     assert recipients.confirmed(ORG_A, [ADDRESS]) == frozenset({ADDRESS})
 
 
+def test_a_bounce_never_replaces_a_complaint(recipients: EmailRecipientRepository) -> None:
+    """A bounce reported after a complaint leaves the complaint, while a complaint replaces a bounce."""
+    _deliver(_bounce(), _complaint(), _bounce())
+
+    record = recipients.find(ORG_A, ADDRESS)
+    assert record is not None
+    assert record.unconfirmed_reason == "complaint"
+
+
 def test_a_report_matches_the_address_whatever_its_case(recipients: EmailRecipientRepository) -> None:
     """SES may report an address in another case or with a display name."""
     _deliver(_bounce(address="On Call <ONCALL@Example.com>"))
