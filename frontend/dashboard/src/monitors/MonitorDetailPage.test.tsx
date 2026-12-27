@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import {
   createPendingGate,
   expectNoPlaceholderWhilePending,
@@ -81,11 +81,45 @@ describe('MonitorDetailPage', () => {
     expect(screen.queryByText(/\*{4}/)).not.toBeInTheDocument();
   });
 
-  it('shows an empty history instead of drawing any', async () => {
+  it.each<[string, Partial<Monitor>, string, string]>([
+    ['up', { state: 'up' }, 'Coming soon', 'No check history yet'],
+    ['paused', { state: 'paused' }, 'Coming soon', 'No check history yet'],
+    [
+      'resumed',
+      { state: 'pending', last_checked_at: '2026-12-27T08:00:00Z' },
+      'Coming soon',
+      'No check history yet',
+    ],
+    [
+      'never checked',
+      { state: 'pending', last_checked_at: null },
+      'No check history yet',
+      'Coming soon',
+    ],
+  ])(
+    'titles the history of a monitor that is %s honestly',
+    async (_case, fields, shown, absent) => {
+      const { api } = apiReading([
+        { ...fixture('mon_checkout_api'), ...fields },
+      ]);
+      renderDashboard(api, '/monitors/mon_checkout_api');
+
+      const history = within(await screen.findByTestId('monitor-history'));
+      expect(history.getByText(shown)).toBeInTheDocument();
+      expect(history.queryByText(absent)).not.toBeInTheDocument();
+      expect(
+        history.getByText(
+          'Recent checks, uptime and response times will show here.'
+        )
+      ).toBeInTheDocument();
+    }
+  );
+
+  it('draws no history the API does not serve', async () => {
     const { api } = apiReading([fixture('mon_checkout_api')]);
     renderDashboard(api, '/monitors/mon_checkout_api');
 
-    expect(await screen.findByText('No check history yet')).toBeInTheDocument();
+    expect(await screen.findByTestId('monitor-history')).toBeInTheDocument();
     expect(screen.queryByRole('figure')).not.toBeInTheDocument();
     expect(screen.queryByText(/uptime \d/i)).not.toBeInTheDocument();
   });

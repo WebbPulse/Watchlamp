@@ -15,7 +15,7 @@ import {
   formatExpectedStatus,
   formatMs,
 } from './config';
-import { describeInterval } from './display';
+import { describeInterval, hasBeenChecked } from './display';
 import { StateBadge } from './StateBadge';
 
 /** How often the detail page rereads the monitor, in milliseconds. */
@@ -116,14 +116,21 @@ function MonitorConfig({ monitor }: MonitorConfigProps) {
   );
 }
 
+/** Props for {@link MonitorHistory}. */
+interface MonitorHistoryProps {
+  /** The monitor whose history the section is for. */
+  readonly monitor: Monitor;
+}
+
 /**
  * Where check history, uptime and the response-time chart will go. The API
- * serves none of them yet, so the section shows an empty state rather than
- * drawing anything.
+ * serves none of them yet, so the section says the view is coming, or that
+ * there is no history when the monitor has never been checked.
  *
+ * @param props - The monitor.
  * @returns The history section.
  */
-function MonitorHistory() {
+function MonitorHistory({ monitor }: MonitorHistoryProps) {
   return (
     <section
       className="wl-card wl-detail-card"
@@ -134,7 +141,7 @@ function MonitorHistory() {
         Recent checks and uptime
       </h2>
       <EmptyMessage
-        title="No check history yet"
+        title={hasBeenChecked(monitor) ? 'Coming soon' : 'No check history yet'}
         message="Recent checks, uptime and response times will show here."
       />
     </section>
@@ -207,7 +214,7 @@ function MonitorDetail({ monitorId }: MonitorDetailProps) {
         aside={<StateBadge monitor={monitor} />}
       />
       <div className="wl-detail-grid">
-        <MonitorHistory />
+        <MonitorHistory monitor={monitor} />
         <MonitorConfig monitor={monitor} />
       </div>
     </>

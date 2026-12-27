@@ -5,7 +5,7 @@ import { displayState, hasBeenChecked, STATE_LABELS } from './display';
 /** Props for {@link StateBadge}. */
 export interface StateBadgeProps {
   /** The monitor whose state is drawn. */
-  readonly monitor: Pick<Monitor, 'paused' | 'state'>;
+  readonly monitor: Pick<Monitor, 'paused' | 'state' | 'last_checked_at'>;
 }
 
 /**

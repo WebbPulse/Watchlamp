@@ -7,7 +7,7 @@ import { errorMessage } from '@webbpulse/api-client';
 import { EmptyState, LoadError, SkeletonRows } from '@webbpulse/ui';
 import type { ReactNode } from 'react';
 
-import { ProductMark } from './ProductMark';
+import { StreetScene } from './StreetScene';
 
 /** Props for {@link LoadingState}. */
 export interface LoadingStateProps {
@@ -46,8 +46,8 @@ export interface EmptyMessageProps {
 }
 
 /**
- * The quiet state a page or list shows when it has nothing in it, under one
- * lit window.
+ * The quiet state a page or list shows when it has nothing in it, under the
+ * night street with its one lit window.
  *
  * @param props - The title, message and optional action.
  * @returns The empty state.
@@ -56,7 +56,7 @@ export function EmptyMessage({ title, message, action }: EmptyMessageProps) {
   return (
     <EmptyState
       className="wl-empty"
-      icon={<ProductMark size={56} />}
+      icon={<StreetScene framing="wide" />}
       title={title}
       message={message}
       action={action}

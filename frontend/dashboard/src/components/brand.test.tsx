@@ -72,14 +72,38 @@ describe('the brand art', () => {
     expect(new Set(ids).size).toBe(2);
   });
 
-  it('puts one lit window over an empty state', () => {
+  it('covers its parent with the tall street unless told otherwise', () => {
+    const { container } = render(<StreetScene />);
+    const street = container.querySelector('svg');
+    expect(street).toHaveAttribute('viewBox', '0 -140 760 700');
+    expect(street).not.toHaveClass('wl-street-wide');
+  });
+
+  it('keeps the lit window in the middle of both framings', () => {
+    const { container } = render(
+      <>
+        <StreetScene framing="tall" />
+        <StreetScene framing="wide" />
+      </>
+    );
+    const middles = [...container.querySelectorAll('svg')].map((street) => {
+      const [left = NaN, , width = NaN] = (street.getAttribute('viewBox') ?? '')
+        .split(' ')
+        .map(Number);
+      return left + width / 2;
+    });
+    expect(middles).toEqual([380, 380]);
+  });
+
+  it('puts the wide street with one lit window over an empty state', () => {
     const { getByTestId } = render(
       <MemoryRouter>
         <NotFoundPage />
       </MemoryRouter>
     );
-    expect(
-      getByTestId('state-empty').querySelectorAll('svg.wl-mark')
-    ).toHaveLength(1);
+    const empty = getByTestId('state-empty');
+    expect(empty.querySelectorAll('svg.wl-street-wide')).toHaveLength(1);
+    expect(empty.querySelectorAll('.wl-street-lit')).toHaveLength(1);
+    expect(empty).toHaveTextContent('Nothing lives here');
   });
 });
