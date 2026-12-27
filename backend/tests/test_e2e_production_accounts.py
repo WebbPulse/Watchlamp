@@ -247,15 +247,17 @@ def test_the_workflow_seeds_each_stage_from_its_own_names(
             "PATH": f"{tmp_path}{os.pathsep}/usr/bin{os.pathsep}/bin",
             "E2E_ENVIRONMENT": environment,
             "GITHUB_ENV": str(github_env),
+            "RUNNER_TEMP": str(tmp_path),
         },
         capture_output=True,
         text=True,
         check=True,
     )
 
+    private_artifacts = f"E2E_BROWSER_ARTIFACTS_DIR={tmp_path}/e2e-browser-private"
     if not seeds:
         assert not result.stdout
-        assert not github_env.read_text(encoding="utf-8")
+        assert github_env.read_text(encoding="utf-8").splitlines() == [private_artifacts]
         return
     assert result.stdout.split() == [
         "-m",
@@ -266,6 +268,7 @@ def test_the_workflow_seeds_each_stage_from_its_own_names(
         f"E2E_ISOLATION_USERS_TABLE=watchlamp-{environment}-users",
     ]
     assert github_env.read_text(encoding="utf-8").splitlines() == [
+        private_artifacts,
         f"E2E_ISOLATION_SSM_PREFIX=/watchlamp-{environment}/e2e/isolation",
         "E2E_ISOLATION_ENFORCE=1",
     ]

@@ -34,6 +34,7 @@ jobs:
             backend:
               - 'backend/**'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/e2e.yml'
             dashboard:
               - 'frontend/dashboard/**'
               - '.github/workflows/ci.yml'
