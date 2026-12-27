@@ -7,23 +7,21 @@ import { renderDashboard, TEST_API_BASE_URL } from './test-utils';
 import type { WatchlampApi } from './api/client';
 
 /**
- * A live-shaped client with no session, which fails the test if any page
- * reads through it.
+ * A live-shaped client that refuses every read, for tests of the frame alone.
  *
  * @returns The client.
  */
-function signedOutApi(): WatchlampApi {
+function unreadApi(): WatchlampApi {
   return {
     source: 'live',
-    signedIn: false,
-    listMonitors: () => Promise.reject(new Error('read while signed out')),
-    getMonitor: () => Promise.reject(new Error('read while signed out')),
+    listMonitors: () => Promise.reject(new Error('not used')),
+    getMonitor: () => Promise.reject(new Error('not used')),
   };
 }
 
 describe('App frame', () => {
   it('renders the shell the deployed journey checks, bound to its API', () => {
-    renderDashboard(signedOutApi());
+    renderDashboard(unreadApi());
 
     const shell = screen.getByTestId('page-dashboard');
     expect(shell).toHaveAttribute('data-api-base-url', TEST_API_BASE_URL);
@@ -33,7 +31,7 @@ describe('App frame', () => {
   });
 
   it('links every section from the primary navigation', () => {
-    renderDashboard(signedOutApi());
+    renderDashboard(unreadApi());
 
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(
@@ -44,7 +42,7 @@ describe('App frame', () => {
   });
 
   it('opens the monitors section from the root', () => {
-    renderDashboard(signedOutApi(), '/');
+    renderDashboard(unreadApi(), '/');
 
     expect(
       within(screen.getByRole('navigation', { name: 'Primary' })).getByRole(
@@ -55,7 +53,7 @@ describe('App frame', () => {
   });
 
   it('marks a section that is not built yet as coming soon', () => {
-    renderDashboard(signedOutApi(), '/incidents');
+    renderDashboard(unreadApi(), '/incidents');
 
     expect(
       screen.getByRole('heading', { level: 1, name: 'Incidents' })
@@ -64,7 +62,7 @@ describe('App frame', () => {
   });
 
   it('shows a not-found page for an unknown path', () => {
-    renderDashboard(signedOutApi(), '/nowhere');
+    renderDashboard(unreadApi(), '/nowhere');
 
     expect(
       screen.getByRole('heading', { level: 1, name: 'Page not found' })
@@ -72,7 +70,7 @@ describe('App frame', () => {
   });
 
   it('does not mark live data as fixture data', () => {
-    renderDashboard(signedOutApi());
+    renderDashboard(unreadApi());
 
     expect(screen.queryByText(/fixture data/i)).not.toBeInTheDocument();
   });
@@ -87,7 +85,7 @@ describe('App frame', () => {
   });
 
   it('folds the navigation into a menu that opens and closes', () => {
-    renderDashboard(signedOutApi());
+    renderDashboard(unreadApi());
 
     const button = screen.getByRole('button', { name: 'Menu' });
     expect(button).toHaveAttribute('aria-expanded', 'false');
@@ -103,7 +101,7 @@ describe('App frame', () => {
   });
 
   it('offers a theme toggle', () => {
-    renderDashboard(signedOutApi());
+    renderDashboard(unreadApi());
 
     expect(screen.getByRole('button', { name: /theme/i })).toBeInTheDocument();
   });

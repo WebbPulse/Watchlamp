@@ -1,9 +1,10 @@
 /**
- * Browser entry point: paints the stored theme, builds the data source this
- * build was made for and mounts the dashboard.
+ * Browser entry point: paints the stored theme, builds the session and
+ * data source this build was made for and mounts the dashboard.
  */
 
 import { createApiClient } from '@webbpulse/api-client';
+import { createAuthClient, type AuthClient } from '@webbpulse/auth';
 import '@webbpulse/ui/styles.css';
 import './theme.css';
 import './app.css';
@@ -17,28 +18,47 @@ import { App } from './App';
 import { readApiBaseUrl, readDataSource } from './config';
 import { themeStore } from './theme';
 
+/** The clients the dashboard runs on. */
+interface Clients {
+  /** The client every page reads through. */
+  readonly api: WatchlampApi;
+  /** The session those reads carry. */
+  readonly auth: AuthClient<unknown>;
+}
+
 /**
- * Builds the data source the build names. Fixture data is compiled in only when
- * the build is made with `VITE_DATA_SOURCE=fixture`, so a live build carries
- * none of it. A live build has no tenant session yet, since
- * dashboard sign-in has not landed, so it sends no tenant request.
+ * Builds the session and the data source the build names. Fixtures are
+ * compiled in only when the build is made with `VITE_DATA_SOURCE=fixture`, so
+ * a live build carries none of them. In a live build every read carries the
+ * session's access token, which is held in memory only, and a 401 is answered
+ * with one refresh and one replay.
  *
  * @param apiBaseUrl - The API origin.
- * @returns The client every page reads through.
+ * @returns The clients.
  */
-async function buildApi(apiBaseUrl: string): Promise<WatchlampApi> {
+async function buildClients(apiBaseUrl: string): Promise<Clients> {
   const source = readDataSource(import.meta.env);
   if (import.meta.env.VITE_DATA_SOURCE === 'fixture' && source === 'fixture') {
-    const { createFixtureApi, fixtureScenarioFrom } =
-      await import('./fixtures/fixtureApi');
-    return createFixtureApi({
-      scenario: fixtureScenarioFrom(window.location.search),
-    });
+    const [
+      { createFixtureApi, fixtureScenarioFrom },
+      { createFixtureAuth, fixtureSignedInFrom },
+    ] = await Promise.all([
+      import('./fixtures/fixtureApi'),
+      import('./fixtures/fixtureAuth'),
+    ]);
+    const { search } = window.location;
+    return {
+      api: createFixtureApi({ scenario: fixtureScenarioFrom(search) }),
+      auth: createFixtureAuth({ signedIn: fixtureSignedInFrom(search) }),
+    };
   }
-  return createLiveApi({
-    http: createApiClient({ baseUrl: apiBaseUrl, probePath: '/health' }),
-    signedIn: false,
+  const auth = createAuthClient({ baseUrl: apiBaseUrl });
+  const http = createApiClient({
+    baseUrl: apiBaseUrl,
+    auth,
+    probePath: '/health',
   });
+  return { api: createLiveApi({ http }), auth };
 }
 
 /**
@@ -53,11 +73,11 @@ async function start(): Promise<void> {
   }
   themeStore.apply();
   const apiBaseUrl = readApiBaseUrl(import.meta.env);
-  const api = await buildApi(apiBaseUrl);
+  const { api, auth } = await buildClients(apiBaseUrl);
   createRoot(root).render(
     <StrictMode>
       <BrowserRouter>
-        <App api={api} apiBaseUrl={apiBaseUrl} />
+        <App api={api} auth={auth} apiBaseUrl={apiBaseUrl} />
       </BrowserRouter>
     </StrictMode>
   );

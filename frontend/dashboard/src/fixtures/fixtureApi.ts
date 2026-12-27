@@ -253,7 +253,7 @@ function fixtureError(
  * Builds the fixture data source.
  *
  * @param options - The scenario and the answer delay.
- * @returns A client shaped like the live one, signed in, marked `fixture`.
+ * @returns A client shaped like the live one, marked `fixture`.
  */
 export function createFixtureApi(
   options: FixtureApiOptions = {}
@@ -264,7 +264,6 @@ export function createFixtureApi(
 
   return {
     source: 'fixture',
-    signedIn: true,
     async listMonitors(list: ListOptions = {}): Promise<MonitorPage> {
       await settle(delayMs, list.signal);
       if (scenario === 'error') {

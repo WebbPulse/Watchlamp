@@ -8,7 +8,6 @@ import type { WatchlampApi } from '../api/client';
 import { useWatchlampApi } from '../api/context';
 import type { Monitor } from '../api/schemas';
 import { PageHeader } from '../components/PageHeader';
-import { RequireSession } from '../components/RequireSession';
 import { EmptyMessage, ErrorState, LoadingState } from '../components/states';
 import {
   describeCount,
@@ -224,9 +223,7 @@ export function MonitorListPage() {
         title="Monitors"
         description="Every endpoint Watchlamp checks, and how it answered last."
       />
-      <RequireSession subject="monitors">
-        <MonitorList />
-      </RequireSession>
+      <MonitorList />
     </section>
   );
 }
