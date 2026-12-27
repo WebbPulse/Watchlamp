@@ -118,6 +118,7 @@ module "api" {
       "X-Request-ID",
       "X-Retry-Attempt",
     ]
+    expose_headers    = ["Retry-After"]
     allow_credentials = true
     max_age           = 86400
   }

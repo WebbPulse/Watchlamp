@@ -24,6 +24,42 @@ export const SIGN_IN_MESSAGES = {
 } as const;
 
 /**
+ * Says how long to wait after too many attempts, rounded up so a try at the
+ * time named is not refused again.
+ *
+ * @param retryAfterSeconds - The wait the API asked for, if it named one.
+ * @returns The sentence, without a time when the API named no usable wait.
+ */
+function describeTooManyAttempts(
+  retryAfterSeconds: number | undefined
+): string {
+  if (
+    retryAfterSeconds === undefined ||
+    !Number.isFinite(retryAfterSeconds) ||
+    retryAfterSeconds <= 0
+  ) {
+    return SIGN_IN_MESSAGES.tooManyAttempts;
+  }
+  const seconds = Math.ceil(retryAfterSeconds);
+  const wait =
+    seconds < 60
+      ? countOf(seconds, 'second')
+      : countOf(Math.ceil(seconds / 60), 'minute');
+  return `Too many attempts. Try again in ${wait}.`;
+}
+
+/**
+ * Words a count of a unit of time.
+ *
+ * @param count - How many.
+ * @param unit - The unit in the singular.
+ * @returns The count with its unit, such as `1 minute` or `15 minutes`.
+ */
+function countOf(count: number, unit: 'second' | 'minute'): string {
+  return `${String(count)} ${unit}${count === 1 ? '' : 's'}`;
+}
+
+/**
  * Says why a sign-in, or the restore of a session, failed. The API answers an
  * unknown email and a wrong password the same way, and so does the sentence.
  *
@@ -42,7 +78,7 @@ export function describeSignInError(error: Error): string {
     return SIGN_IN_MESSAGES.unknown;
   }
   if (cause.status === 429) {
-    return SIGN_IN_MESSAGES.tooManyAttempts;
+    return describeTooManyAttempts(cause.retryAfterSeconds);
   }
   if (getAuthErrorCode(cause) === 'INVALID_CREDENTIALS') {
     return SIGN_IN_MESSAGES.wrongCredentials;
