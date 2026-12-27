@@ -1,19 +1,14 @@
-import { clearPolledQueryCache } from '@webbpulse/api-client/react';
 import { fireEvent, screen } from '@testing-library/react';
 import {
   createPendingGate,
   expectNoPlaceholderWhilePending,
 } from '@webbpulse/vitest-config/pending';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import type { WatchlampApi } from '../api/client';
 import type { Monitor } from '../api/schemas';
 import { createFixtureApi, fixtureMonitors } from '../fixtures/fixtureApi';
 import { dashboardAt, renderDashboard } from '../test-utils';
-
-afterEach(() => {
-  clearPolledQueryCache();
-});
 
 /**
  * Finds the fixture monitor with the given ID.
