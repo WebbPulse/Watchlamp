@@ -19,7 +19,7 @@ export default defineConfig({
   webServer: {
     command: `npm run build && npm run preview -- --host 127.0.0.1 --port 4173 --strictPort`,
     url: BASE_URL,
-    env: { VITE_API_BASE_URL: API_BASE_URL },
+    env: { VITE_API_BASE_URL: API_BASE_URL, VITE_DATA_SOURCE: 'fixture' },
     reuseExistingServer: false,
     timeout: 120_000,
   },

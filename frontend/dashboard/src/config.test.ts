@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigError } from '@webbpulse/config';
-import { DEV_API_BASE_URL, readApiBaseUrl } from './config';
+import { DEV_API_BASE_URL, readApiBaseUrl, readDataSource } from './config';
 
 describe('readApiBaseUrl', () => {
   it('returns the configured URL without a trailing slash', () => {
@@ -45,5 +45,27 @@ describe('readApiBaseUrl', () => {
         VITE_API_BASE_URL: 'ftp://api.example.test',
       })
     ).toThrow('must use http or https');
+  });
+});
+
+describe('readDataSource', () => {
+  it('reads the API when nothing is set', () => {
+    expect(readDataSource({ DEV: false })).toBe('live');
+    expect(readDataSource({ DEV: false, VITE_DATA_SOURCE: ' ' })).toBe('live');
+    expect(readDataSource({ DEV: false, VITE_DATA_SOURCE: 'live' })).toBe(
+      'live'
+    );
+  });
+
+  it('turns on fixtures only when asked by name', () => {
+    expect(readDataSource({ DEV: true, VITE_DATA_SOURCE: 'fixture' })).toBe(
+      'fixture'
+    );
+  });
+
+  it('refuses any other value', () => {
+    expect(() =>
+      readDataSource({ DEV: false, VITE_DATA_SOURCE: 'fixtures' })
+    ).toThrow(ConfigError);
   });
 });
