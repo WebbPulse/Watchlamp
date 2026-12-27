@@ -3384,7 +3384,7 @@
         ]
       },
       "post": {
-        "description": "Unsubscribe a recipient who confirmed on the page.\n\nArgs:\n    body: The token from the link.\n    key: The signing key.\n    sinks: The sink repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The answer.",
+        "description": "Unsubscribe a recipient who confirmed on the page.\n\nArgs:\n    body: The token from the link.\n    sinks: The sink repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The answer.",
         "operationId": "unsubscribe_v1_email_unsubscribes_post",
         "requestBody": {
           "content": {
@@ -3462,7 +3462,7 @@
         ]
       },
       "post": {
-        "description": "Unsubscribe a recipient whose mail client posted to the RFC 8058 header link.\n\nThe token is read from the redacted query string, never declared as a parameter, so a\nvalidation error cannot repeat it. The body is ignored.\n\nArgs:\n    request: The request.\n    key: The signing key.\n    sinks: The sink repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The answer.",
+        "description": "Unsubscribe a recipient whose mail client posted to the RFC 8058 header link.\n\nThe token is read from the redacted query string, never declared as a parameter, so a\nvalidation error cannot repeat it. The body is ignored.\n\nArgs:\n    request: The request.\n    sinks: The sink repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The answer.",
         "operationId": "one_click_unsubscribe_v1_email_unsubscribes_one_click_post",
         "parameters": [
           {
