@@ -13,15 +13,13 @@ No case seeds or writes anything.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence
 
-    from playwright._impl._api_structures import SetCookieParam
-    from playwright.sync_api import Browser, BrowserContext, Page
     from webbpulse.e2e import E2EEnvironment
     from webbpulse.e2e.gate import GateCookies
     from webbpulse.e2e.page_budget import PageBudgetHarness
@@ -34,41 +32,73 @@ DASHBOARD_MARKER: Final = "[data-testid=page-dashboard]"
 READY_TIMEOUT_MS: Final = 60_000.0
 """How long the dashboard may take to show its marker under throttling."""
 
+VIEWPORT: Final = {"width": 1440, "height": 900}
+"""The desktop viewport every measured load uses."""
 
-def gate_cookie_params(gate_cookies: GateCookies) -> list[SetCookieParam]:
-    """Turn the minted gate session into the cookies Playwright sets on a context.
 
-    They are scoped to the cookie domain with a leading dot, as the login Lambda sets them, so
-    every host under the staging apex sends them.
+class MeasuredContext(Protocol):
+    """The part of a Playwright browser context this module drives."""
 
-    Args:
-        gate_cookies: The minted gate session.
+    def add_cookies(self, cookies: Sequence[Mapping[str, object]]) -> None:
+        """Set cookies on every page the context opens.
 
-    Returns:
-        One cookie per gate value.
-    """
-    domain = gate_cookies.domain if gate_cookies.domain.startswith(".") else f".{gate_cookies.domain}"
-    return [
-        {
-            "name": name,
-            "value": value,
-            "domain": domain,
-            "path": "/",
-            "expires": float(gate_cookies.expires),
-            "httpOnly": True,
-            "secure": True,
-            "sameSite": "Lax",
-        }
-        for name, value in gate_cookies.values.items()
-    ]
+        Args:
+            cookies: The cookies, as Playwright's cookie mappings.
+        """
+
+    def close(self) -> None:
+        """Close the context and every page in it."""
+
+
+class ContextFactory(Protocol):
+    """The part of a Playwright browser this module drives."""
+
+    def new_context(self, *, base_url: str, viewport: Mapping[str, int]) -> MeasuredContext:
+        """Open a fresh context.
+
+        Args:
+            base_url: The origin relative routes resolve against.
+            viewport: The page size.
+
+        Returns:
+            The context.
+        """
+        ...
+
+
+class MarkerLocator(Protocol):
+    """The part of a Playwright locator this module drives."""
+
+    def wait_for(self, *, state: Literal["visible"], timeout: float) -> None:
+        """Wait until the located element reaches `state`.
+
+        Args:
+            state: The state to wait for.
+            timeout: How long to wait, in milliseconds.
+        """
+
+
+class MeasuredPage(Protocol):
+    """The part of a Playwright page this module drives."""
+
+    def locator(self, selector: str) -> MarkerLocator:
+        """Locate elements by selector.
+
+        Args:
+            selector: The selector.
+
+        Returns:
+            The locator.
+        """
+        ...
 
 
 @pytest.fixture(scope="module")
 def anonymous_context(
-    browser: Browser,
+    browser: ContextFactory,
     e2e_env: E2EEnvironment,
     gate_cookies: GateCookies | None,
-) -> Iterator[BrowserContext]:
+) -> Iterator[MeasuredContext]:
     """One anonymous browser context on the web origin, carrying the staging gate cookies.
 
     The context has no tracing, so the measured loads pay for nothing the harness did not ask for.
@@ -81,16 +111,16 @@ def anonymous_context(
     Yields:
         The context.
     """
-    context = browser.new_context(base_url=e2e_env.web_base_url, viewport={"width": 1440, "height": 900})
+    context = browser.new_context(base_url=e2e_env.web_base_url, viewport=VIEWPORT)
     if gate_cookies is not None:
-        context.add_cookies(gate_cookie_params(gate_cookies))
+        context.add_cookies(gate_cookies.as_playwright_cookies())
     try:
         yield context
     finally:
         context.close()
 
 
-def dashboard_is_ready(page: Page) -> None:
+def dashboard_is_ready(page: MeasuredPage) -> None:
     """Wait until the dashboard shell shows its marker.
 
     Args:
@@ -99,7 +129,7 @@ def dashboard_is_ready(page: Page) -> None:
     page.locator(DASHBOARD_MARKER).wait_for(state="visible", timeout=READY_TIMEOUT_MS)
 
 
-def test_dashboard_load_is_measured(anonymous_context: BrowserContext, page_budget: PageBudgetHarness) -> None:
+def test_dashboard_load_is_measured(anonymous_context: MeasuredContext, page_budget: PageBudgetHarness) -> None:
     """The dashboard landing page reaches its shell, and each load is recorded for the gate.
 
     Args:
