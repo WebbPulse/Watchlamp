@@ -14,6 +14,14 @@ import { ContactPage } from './legal/ContactPage';
 import { CONTACT_PATH, PRIVACY_PATH, TERMS_PATH } from './legal/facts';
 import { PrivacyPage } from './legal/PrivacyPage';
 import { TermsPage } from './legal/TermsPage';
+import { EditMaintenancePage } from './maintenance/form/EditMaintenancePage';
+import { NewMaintenancePage } from './maintenance/form/NewMaintenancePage';
+import { MaintenancePage } from './maintenance/MaintenancePage';
+import {
+  EDIT_MAINTENANCE_PATH,
+  MAINTENANCE_PATH,
+  NEW_MAINTENANCE_PATH,
+} from './maintenance/paths';
 import { MonitorDetailPage } from './monitors/MonitorDetailPage';
 import { MonitorListPage } from './monitors/MonitorListPage';
 import { NAV_ITEMS } from './navigation';
@@ -27,6 +35,7 @@ import { StatusPageListPage } from './statusPages/StatusPageListPage';
 const BUILT_PATHS: ReadonlySet<string> = new Set([
   HOME_PATH,
   STATUS_PAGES_PATH,
+  MAINTENANCE_PATH,
 ]);
 
 /** Props for {@link App}. */
@@ -97,6 +106,15 @@ export function App({ api, auth, apiBaseUrl }: AppProps) {
               <Route
                 path={`${STATUS_PAGES_PATH}/:pageId`}
                 element={<StatusPageDetailPage />}
+              />
+              <Route path={MAINTENANCE_PATH} element={<MaintenancePage />} />
+              <Route
+                path={NEW_MAINTENANCE_PATH}
+                element={<NewMaintenancePage />}
+              />
+              <Route
+                path={EDIT_MAINTENANCE_PATH}
+                element={<EditMaintenancePage />}
               />
               {NAV_ITEMS.filter((item) => !BUILT_PATHS.has(item.path)).map(
                 (item) => (

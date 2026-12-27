@@ -1,0 +1,129 @@
+.wl-notice,
+.wl-problem {
+  margin: 0;
+  padding: var(--wl-space-sm) var(--wl-space-md);
+  border-radius: var(--wl-radius-tile);
+  overflow-wrap: anywhere;
+}
+
+.wl-notice {
+  background: var(--wl-state-up-soft);
+  color: var(--wl-state-up);
+}
+
+.wl-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wl-space-sm);
+  background: var(--wl-state-down-soft);
+  color: var(--wl-state-down);
+}
+
+.wl-problem p {
+  margin: 0;
+}
+
+.wl-maintenance-form {
+  max-width: 46rem;
+  padding: var(--wl-space-xl);
+}
+
+.wl-maintenance-fields,
+.wl-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wl-maintenance-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wl-space-lg);
+}
+
+.wl-maintenance-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--wl-space-md);
+}
+
+.wl-maintenance-form .wp-input:not(.wp-input--multiline) {
+  min-width: 0;
+  height: var(--wl-control-height);
+}
+
+.wl-maintenance-zone {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--wl-muted);
+  font-size: var(--wl-size-small);
+}
+
+.wl-maintenance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wl-space-sm);
+}
+
+.wl-maintenance-actions .wp-button {
+  min-height: var(--wl-control-height);
+}
+
+.wl-maintenance-cancel {
+  margin-left: auto;
+}
+
+.wl-picker legend {
+  padding: 0;
+}
+
+.wl-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wl-space-xs);
+}
+
+.wl-picker-line {
+  margin: 0;
+  color: var(--wl-muted);
+  font-size: var(--wl-size-small);
+}
+
+.wl-picker-list {
+  max-height: 20rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--wl-bg);
+  border: 1px solid var(--wl-edge);
+  border-radius: var(--wl-radius-tile);
+}
+
+.wl-picker-list li {
+  padding: var(--wl-space-sm) var(--wl-space-md);
+  border-bottom: 1px solid var(--wl-line);
+  overflow-wrap: anywhere;
+}
+
+.wl-picker-list li:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 640px) {
+  .wl-maintenance-form {
+    padding: var(--wl-space-md);
+  }
+
+  .wl-maintenance-times {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wl-maintenance-cancel {
+    margin-left: 0;
+  }
+}

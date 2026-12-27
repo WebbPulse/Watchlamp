@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import openapi from '../../../../backend/openapi.json';
+import { MAINTENANCE_ROUTES } from '../maintenance/api';
+import {
+  maintenanceCreateSchema,
+  maintenanceUpdateSchema,
+  maintenanceWindowSchema,
+} from '../maintenance/schemas';
 import { API_ROUTES } from './client';
 import {
   checkConfigSchema,
@@ -78,18 +84,24 @@ describe('the dashboard schemas match backend/openapi.json', () => {
     ['Theme', pageThemeSchema],
     ['StatusPage', statusPageSchema],
     ['StatusPagePage', statusPageListSchema],
+    ['MaintenanceWindow', maintenanceWindowSchema],
+    ['MaintenanceCreate', maintenanceCreateSchema],
+    ['MaintenanceUpdate', maintenanceUpdateSchema],
   ] as const)('%s', (name, schema) => {
     expect(dashboardShape(schema, AHEAD_OF_API[name] ?? [])).toEqual(
       backendShape(name)
     );
   });
 
-  it.each(Object.entries({ ...API_ROUTES, ...STATUS_PAGE_ROUTES }))(
-    'the API serves the %s route',
-    (_name, route) => {
-      expect(Object.keys(document.paths[route.path] ?? {})).toContain(
-        route.method
-      );
-    }
-  );
+  it.each(
+    Object.entries({
+      ...API_ROUTES,
+      ...STATUS_PAGE_ROUTES,
+      ...MAINTENANCE_ROUTES,
+    })
+  )('the API serves the %s route', (_name, route) => {
+    expect(Object.keys(document.paths[route.path] ?? {})).toContain(
+      route.method
+    );
+  });
 });

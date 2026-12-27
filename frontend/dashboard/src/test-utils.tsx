@@ -7,9 +7,18 @@ import { MemoryRouter } from 'react-router-dom';
 import type { WatchlampApi } from './api/client';
 import type { StatusPagesApi } from './api/statusPages';
 import { App } from './App';
+import type { MaintenanceApi } from './maintenance/api';
 
 /** The API origin the tests bind the dashboard to. */
 export const TEST_API_BASE_URL = 'https://api.example.test';
+
+/** A maintenance client that refuses every call, for tests of other pages. */
+export const unusedMaintenanceApi: MaintenanceApi = {
+  schedule: () => Promise.reject(new Error('not used')),
+  get: () => Promise.reject(new Error('not used')),
+  update: () => Promise.reject(new Error('not used')),
+  cancel: () => Promise.reject(new Error('not used')),
+};
 
 /**
  * Renders the whole dashboard at one path with the given client, signed in
