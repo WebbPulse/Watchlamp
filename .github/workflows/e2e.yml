@@ -57,3 +57,4 @@ jobs:
       read-only-environments: "production,staging"
       terraform-workspaces: ${{ (github.event.workflow_run.head_branch || github.ref_name) == 'main' && 'Watchlamp' || 'Watchlamp-staging' }}
       terraform-timeout-minutes: ${{ (github.event.workflow_run.head_branch || github.ref_name) == 'main' && 45 || 20 }}
+      live-alias-targets: ${{ (github.event.workflow_run.head_branch || github.ref_name) == 'main' && '{"watchlamp-production-alert-worker":["live"]}' || '{"watchlamp-staging-alert-worker":["live"]}' }}

@@ -1,0 +1,6 @@
+{
+  "runs": 5,
+  "pages": {
+    "dashboard": {"max_ready_ms": 4000, "max_lcp_ms": 4000}
+  }
+}

@@ -13,12 +13,14 @@ from typing import TYPE_CHECKING, Final
 import pytest
 from webbpulse.e2e import LOCAL_ENVIRONMENT, ExpectVisible, Goto, Journey, RouteSpec
 
+from e2e.page_load import page_load_filter
+
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from webbpulse.e2e import E2EEnvironment
 
-pytest_plugins = ["webbpulse.e2e"]
+pytest_plugins = ["webbpulse.e2e", "webbpulse.e2e.page_budget"]
 
 DOCUMENT_ENVIRONMENT: Final = {
     "TESTING": "1",
@@ -77,6 +79,19 @@ def cors_request_headers() -> tuple[str, ...]:
         The lower-case header names.
     """
     return ("authorization", "content-type", "x-request-id", "x-retry-attempt")
+
+
+@pytest.fixture(scope="session")
+def page_budget_request_filter(e2e_env: E2EEnvironment) -> Callable[[str, str], bool]:
+    """Count the web origin's own requests as well as the API's, since the dashboard calls no API yet.
+
+    Args:
+        e2e_env: The run's environment.
+
+    Returns:
+        The request filter the page-budget harness records with.
+    """
+    return page_load_filter(e2e_env.api_base_url, e2e_env.web_base_url)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
