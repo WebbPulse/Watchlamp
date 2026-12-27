@@ -1,20 +1,15 @@
-import { clearPolledQueryCache } from '@webbpulse/api-client/react';
 import { fireEvent, screen, within } from '@testing-library/react';
 import {
   createPendingGate,
   expectNoPlaceholderWhilePending,
 } from '@webbpulse/vitest-config/pending';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import type { WatchlampApi } from '../api/client';
 import type { Monitor, MonitorPage } from '../api/schemas';
 import { createFixtureApi, fixtureMonitors } from '../fixtures/fixtureApi';
 import { dashboardAt, renderDashboard } from '../test-utils';
 import { describeCount } from './display';
-
-afterEach(() => {
-  clearPolledQueryCache();
-});
 
 /**
  * A signed-in client whose list answers with the given pages in turn.
