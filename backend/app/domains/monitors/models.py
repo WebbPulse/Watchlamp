@@ -13,7 +13,7 @@ from typing import Annotated, Final, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, field_validator
 from webbpulse.identity.crypto import SealedSecret
 
-from app.domains.checks.models import CheckConfig
+from app.domains.checks.models import CheckConfig, Outcome
 from app.domains.checks.ssrf import is_allowed_port, is_blocked_address
 
 IntervalSeconds = Literal[30, 60, 180, 300]
@@ -147,7 +147,11 @@ class MonitorUpdate(BaseModel):
 
 
 class Monitor(BaseModel):
-    """A stored monitor, and the body every read returns once its secrets are redacted."""
+    """A stored monitor, and the body every read returns once its secrets are redacted.
+
+    `last_checked_at`, `last_outcome` and `last_response_ms` describe the monitor's latest
+    primary check as the check engine recorded it, and are all None until its first check.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -165,6 +169,9 @@ class Monitor(BaseModel):
     version: int = Field(ge=1)
     created_at: str
     updated_at: str
+    last_checked_at: str | None = None
+    last_outcome: Outcome | None = None
+    last_response_ms: int | None = Field(default=None, ge=0)
 
     def redacted(self) -> Self:
         """Return a copy whose custom header values are masked.

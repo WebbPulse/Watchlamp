@@ -58,6 +58,7 @@ from app.domains.incidents.repository import (
 from app.domains.incidents.state_machine import transition
 from app.domains.maintenance.repository import maintenance_repository
 from app.domains.maintenance.suppression import stamp_maintenance
+from app.domains.monitors.repository import monitor_repository
 from app.domains.statuspages.rollups import rollup_repository
 
 if TYPE_CHECKING:
@@ -154,6 +155,23 @@ class ResultRecorder(Protocol):
 
         Returns:
             True when this call stored it, False when it was already stored.
+        """
+        ...
+
+
+class LastCheckRecorder(Protocol):
+    """Records each monitor's latest primary check on the monitor itself."""
+
+    def record_last_check(self, org_id: str, monitor_id: str, result: CheckResult) -> bool:
+        """Record a check as the monitor's latest unless a later one is recorded.
+
+        Args:
+            org_id: The monitor's org.
+            monitor_id: The monitor.
+            result: The check that ran.
+
+        Returns:
+            True when it was recorded.
         """
         ...
 
@@ -356,6 +374,7 @@ class IncidentEngine:
         events: IncidentEvents | None = None,
         results: ResultRecorder | None = None,
         checks: CheckEvents | None = None,
+        last_checks: LastCheckRecorder | None = None,
     ) -> None:
         """Bind the engine to its storage, windows, confirmer, dispatcher, rollups, results and bus.
 
@@ -368,6 +387,8 @@ class IncidentEngine:
             events: Where openings and resolutions are published; nothing is published when None.
             results: Where each result is stored; nothing is stored when None.
             checks: Where results and state changes are published; nothing is published when None.
+            last_checks: Where each primary check is recorded as its monitor's latest;
+                nothing is recorded when None.
         """
         self._repository = repository
         self._windows = windows
@@ -377,6 +398,7 @@ class IncidentEngine:
         self._events = events
         self._results = results
         self._checks = checks
+        self._last_checks = last_checks
 
     async def run_shard(self, prober: ShardRunner, targets: Sequence[MonitoredCheck]) -> list[TransitionResult]:
         """Run one shard of checks and apply each result.
@@ -446,6 +468,7 @@ class IncidentEngine:
             in_maintenance=observation.in_maintenance,
         )
         fresh = self._store(target, stored_result)
+        self._record_last_check(target, result, is_confirmation=is_confirmation)
         applied, changes, state_change = self._commit(target, observation)
         if self._checks is not None:
             if fresh:
@@ -487,6 +510,25 @@ class IncidentEngine:
         except Exception:
             logger.exception("cannot store a check result of monitor %s", target.monitor_id)
             return True
+
+    def _record_last_check(self, target: MonitoredCheck, result: CheckResult, *, is_confirmation: bool) -> None:
+        """Record a primary check on its monitor, logging rather than raising a failure.
+
+        Only the monitor's own scheduled check is its latest; a second region's confirmation
+        is not. A lost stamp only leaves the last-check time one check stale, so it never
+        stops the result from being applied.
+
+        Args:
+            target: The monitor.
+            result: The result.
+            is_confirmation: True for the second region's confirming result, which is skipped.
+        """
+        if self._last_checks is None or is_confirmation:
+            return
+        try:
+            self._last_checks.record_last_check(target.org_id, target.monitor_id, result)
+        except Exception:
+            logger.exception("cannot record the last check of monitor %s", target.monitor_id)
 
     def _count(self, target: MonitoredCheck, result: CheckResult, *, failed: bool) -> None:
         """Count a primary check on its monitor's rollup, logging rather than raising a failure.
@@ -592,7 +634,8 @@ def incident_engine(settings: Settings, confirmer: Confirmer) -> IncidentEngine:
 
     Returns:
         The engine over the single table, the org's maintenance windows, the alert
-        dispatcher, the daily rollups, the stored results and the product bus.
+        dispatcher, the daily rollups, the stored results, the product bus and the
+        monitors' last-check stamps.
     """
     return IncidentEngine(
         incident_repository(settings),
@@ -603,4 +646,5 @@ def incident_engine(settings: Settings, confirmer: Confirmer) -> IncidentEngine:
         events=incident_events(settings),
         results=result_repository(settings),
         checks=check_events(settings),
+        last_checks=monitor_repository(settings),
     )

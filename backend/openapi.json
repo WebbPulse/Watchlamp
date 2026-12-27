@@ -1131,7 +1131,7 @@
       },
       "Monitor": {
         "additionalProperties": false,
-        "description": "A stored monitor, and the body every read returns once its secrets are redacted.",
+        "description": "A stored monitor, and the body every read returns once its secrets are redacted.\n\n`last_checked_at`, `last_outcome` and `last_response_ms` describe the monitor's latest\nprimary check as the check engine recorded it, and are all None until its first check.",
         "properties": {
           "check": {
             "$ref": "#/components/schemas/CheckConfig"
@@ -1154,6 +1154,45 @@
             ],
             "title": "Interval S",
             "type": "integer"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "last_outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "up",
+                  "down",
+                  "degraded"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Outcome"
+          },
+          "last_response_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Response Ms"
           },
           "monitor_id": {
             "title": "Monitor Id",
