@@ -19,12 +19,15 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from boto3.dynamodb.conditions import Attr, Key
 from webbpulse.dynamodb import Repository, TransactionCanceled
+from webbpulse.listing import count_within_budget
 
 from app.db import TABLE
 from app.domains.statuspages.models import StatusPage
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from webbpulse.listing import ListTotal
 
     from app.settings import Settings
 
@@ -216,6 +219,20 @@ class StatusPageRepository(Repository):
             start_key=start_key,
         )
         return [_from_item(item) for item in result.items], result.last_evaluated_key
+
+    def total(self, org_id: str) -> ListTotal:
+        """Count the org's status pages, within the shared page budget.
+
+        A bounded `Select=COUNT` query on the list's own key condition, so it is exact for
+        any list the budget reaches the end of and a lower bound past it.
+
+        Args:
+            org_id: The org.
+
+        Returns:
+            The count, exact when every page was read and a lower bound otherwise.
+        """
+        return count_within_budget(self.count_pages(Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(PAGE_PREFIX)))
 
     def all_for(self, org_id: str) -> list[StatusPage]:
         """Read every one of the org's status pages, oldest first.

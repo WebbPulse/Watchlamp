@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Final
 from boto3.dynamodb.conditions import Attr, Key
 from webbpulse.dynamodb import ConditionFailed, Repository, TransactionCanceled
 from webbpulse.identity.crypto import SealedSecret
+from webbpulse.listing import ListTotal
 
 from app.db import TABLE
 from app.domains.checks.models import CheckConfig
@@ -204,6 +205,17 @@ class MonitorRepository(Repository):
             start_key=start_key,
         )
         return [_from_item(item).monitor for item in page.items], page.last_evaluated_key
+
+    def total(self, org_id: str) -> ListTotal:
+        """Count the org's monitors exactly, from the counter a create and a delete move.
+
+        Args:
+            org_id: The org.
+
+        Returns:
+            The exact count, read with one `GetItem`.
+        """
+        return ListTotal.exact(self.monitor_count(org_id))
 
     def create(self, monitor: Monitor, sealed_headers: Mapping[str, SealedSecret], *, max_monitors: int) -> None:
         """Store a new monitor and count it, refusing one past the quota.

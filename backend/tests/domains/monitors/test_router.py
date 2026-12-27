@@ -203,6 +203,40 @@ def test_list_paginates_without_gaps_or_repeats(client: TestClient, create: Crea
     assert pages == 3
 
 
+def test_list_reports_the_exact_total_on_the_first_page_only(client: TestClient, create: Create) -> None:
+    """The first page carries the org's exact monitor count, and later pages repeat none."""
+    for index in range(3):
+        create(name=f"m{index}")
+    create(ORG_B)
+
+    first = client.get("/v1/monitors", params={"limit": 2}, headers=A).json()
+    last = client.get("/v1/monitors", params={"limit": 2, "cursor": first["next_cursor"]}, headers=A).json()
+
+    assert (first["total"], first["total_is_lower_bound"]) == (3, False)
+    assert first["next_cursor"] is not None
+    assert len(last["items"]) == 1
+    assert (last["next_cursor"], last["total"], last["total_is_lower_bound"]) == (None, None, False)
+
+
+def test_an_empty_org_lists_a_zero_total(client: TestClient, repository: MonitorRepository) -> None:
+    """An org with no monitors answers an exact total of zero and no cursor."""
+    _ = repository
+    body = client.get("/v1/monitors", headers=A).json()
+
+    assert body == {"items": [], "next_cursor": None, "total": 0, "total_is_lower_bound": False}
+
+
+def test_a_deleted_monitor_leaves_the_total(client: TestClient, create: Create) -> None:
+    """Deleting a monitor takes it out of the reported total."""
+    kept, dropped = create()["monitor_id"], create()["monitor_id"]
+    assert client.delete(f"/v1/monitors/{dropped}", headers=A).status_code == 204
+
+    body = client.get("/v1/monitors", headers=A).json()
+
+    assert [item["monitor_id"] for item in body["items"]] == [kept]
+    assert body["total"] == 1
+
+
 def test_a_cursor_from_another_org_is_refused(client: TestClient, create: Create) -> None:
     """A cursor is scoped to the org it was issued to."""
     for _ in range(2):
