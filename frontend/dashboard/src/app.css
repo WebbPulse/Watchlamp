@@ -743,7 +743,7 @@ code,
 
 .wl-config-row {
   display: grid;
-  grid-template-columns: 11rem minmax(0, 1fr);
+  grid-template-columns: 8.5rem minmax(0, 1fr);
   gap: 1rem;
   padding: 0.625rem 0;
   border-top: 1px solid var(--wl-line);

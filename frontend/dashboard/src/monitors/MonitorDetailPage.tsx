@@ -119,8 +119,8 @@ function MonitorConfig({ monitor }: MonitorConfigProps) {
 
 /**
  * Where check history, uptime and the response-time chart will go. The API
- * serves none of them yet, so the section says so rather than drawing
- * anything.
+ * serves none of them yet, so the section shows an empty state rather than
+ * drawing anything.
  *
  * @returns The history section.
  */
@@ -135,8 +135,8 @@ function MonitorHistory() {
         Recent checks and uptime
       </h2>
       <EmptyMessage
-        title="History is not available yet"
-        message="The Watchlamp API does not serve check results or uptime yet. Recent checks, uptime and response times will appear here once it does."
+        title="No check history yet"
+        message="Recent checks, uptime and response times will show here."
       />
     </section>
   );
@@ -208,8 +208,8 @@ function MonitorDetail({ monitorId }: MonitorDetailProps) {
         aside={<StateBadge monitor={monitor} />}
       />
       <div className="wl-detail-grid">
-        <MonitorConfig monitor={monitor} />
         <MonitorHistory />
+        <MonitorConfig monitor={monitor} />
       </div>
     </>
   );

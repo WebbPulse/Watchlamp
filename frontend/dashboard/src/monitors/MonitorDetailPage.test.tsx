@@ -87,13 +87,11 @@ describe('MonitorDetailPage', () => {
     expect(screen.queryByText(/\*{4}/)).not.toBeInTheDocument();
   });
 
-  it('says history is not available instead of drawing any', async () => {
+  it('shows an empty history instead of drawing any', async () => {
     const { api } = apiReading([fixture('mon_checkout_api')]);
     renderDashboard(api, '/monitors/mon_checkout_api');
 
-    expect(
-      await screen.findByText('History is not available yet')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('No check history yet')).toBeInTheDocument();
     expect(screen.queryByRole('figure')).not.toBeInTheDocument();
     expect(screen.queryByText(/uptime \d/i)).not.toBeInTheDocument();
   });
