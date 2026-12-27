@@ -484,49 +484,6 @@ code,
   font-variant-numeric: tabular-nums;
 }
 
-.wl-table-card {
-  overflow-x: auto;
-}
-
-.wl-table {
-  width: 100%;
-}
-
-.wl-table th {
-  color: var(--wl-muted);
-  font-size: var(--wl-size-small);
-  font-weight: 400;
-  text-align: start;
-  background: var(--wl-sunk);
-}
-
-.wl-table td,
-.wl-table th {
-  padding: 0.625rem var(--wl-space-md);
-  border-bottom: 1px solid var(--wl-line);
-  vertical-align: middle;
-}
-
-.wl-table th.wl-col-interval,
-.wl-table td.wl-col-interval {
-  text-align: end;
-}
-
-.wl-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.wl-table tbody tr:hover td {
-  background: var(--wl-sunk);
-}
-
-.wl-monitor-cell {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 0.125rem;
-}
-
 .wl-monitor-name {
   font-size: var(--wl-size-name);
   font-weight: 700;
@@ -541,11 +498,10 @@ code,
 
 .wl-monitor-target {
   color: var(--wl-muted);
-  font-size: 0.8rem;
+  font-size: var(--wl-size-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 44rem;
 }
 
 .wl-method {
@@ -601,72 +557,212 @@ code,
   padding-top: 0.5rem;
 }
 
+.wl-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--wl-space-xl);
+  align-items: start;
+}
+
+.wl-groups-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wl-space-xl);
+  min-width: 0;
+}
+
+.wl-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.wl-group-header {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 1.75rem;
+}
+
+.wl-group-count {
+  color: var(--wl-muted);
+  font-family: var(--wl-font-mono);
+  font-size: var(--wl-size-mono);
+}
+
+.wl-group-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--wl-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-monitor {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.125rem 0.875rem;
+  align-items: center;
+  min-width: 0;
+  padding: 0.8125rem var(--wl-space-md);
+  background: var(--wl-surface);
+  border: 1px solid var(--wl-line);
+  border-radius: var(--wl-radius-row);
+}
+
+.wl-monitor:hover {
+  border-color: var(--wl-edge);
+}
+
+.wl-monitor[data-state='down'] {
+  padding: 0.75rem 0.9375rem;
+  border: 2px solid var(--wl-state-down);
+}
+
+.wl-monitor-tile {
+  display: grid;
+  place-items: center;
+  width: 2.375rem;
+  height: 2.375rem;
+  border-radius: var(--wl-radius-tile);
+}
+
+.wl-monitor-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.125rem;
+}
+
+.wl-monitor-facts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  color: var(--wl-muted);
+  font-size: var(--wl-size-small);
+  white-space: nowrap;
+}
+
+.wl-monitor-state {
+  font-weight: 700;
+}
+
+.wl-monitor[data-state='up'] {
+  --wl-monitor-fg: var(--wl-state-up);
+  --wl-monitor-soft: var(--wl-state-up-soft);
+}
+
+.wl-monitor[data-state='down'] {
+  --wl-monitor-fg: var(--wl-state-down);
+  --wl-monitor-soft: var(--wl-state-down-soft);
+}
+
+.wl-monitor[data-state='degraded'] {
+  --wl-monitor-fg: var(--wl-state-degraded);
+  --wl-monitor-soft: var(--wl-state-degraded-soft);
+}
+
+.wl-monitor[data-state='unknown'] {
+  --wl-monitor-fg: var(--wl-state-unknown);
+  --wl-monitor-soft: var(--wl-state-unknown-soft);
+}
+
+.wl-monitor[data-state='paused'] {
+  --wl-monitor-fg: var(--wl-state-paused);
+  --wl-monitor-soft: var(--wl-state-paused-soft);
+}
+
+.wl-monitor-tile,
+.wl-monitor-state {
+  color: var(--wl-monitor-fg);
+}
+
+.wl-monitor-tile {
+  background: var(--wl-monitor-soft);
+}
+
+.wl-group[data-group='quiet'] .wl-group-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+}
+
+.wl-group[data-group='quiet'] .wl-monitor {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.125rem 0.625rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--wl-radius-compact);
+}
+
+.wl-group[data-group='quiet'] .wl-monitor-tile {
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: var(--wl-radius-tile-sm);
+}
+
+.wl-group[data-group='quiet'] .wl-monitor-facts {
+  grid-column: 2;
+  flex-flow: row wrap;
+  gap: 0 0.625rem;
+}
+
+.wl-quiet-night {
+  position: relative;
+  min-height: 31rem;
+  overflow: hidden;
+  border-radius: var(--wl-radius-card);
+  background: var(--wl-night);
+  color: var(--wl-night-ink);
+}
+
+.wl-quiet-night-title,
+.wl-quiet-night-message {
+  position: relative;
+  margin: 0;
+  padding: 0 1.75rem;
+}
+
+.wl-quiet-night-title {
+  padding-top: 1.75rem;
+  font-family: var(--wl-font-display);
+  font-size: var(--wl-size-title);
+  font-weight: 800;
+  letter-spacing: var(--wl-tracking-display);
+  line-height: 1;
+}
+
+.wl-quiet-night-message {
+  padding-top: var(--wl-space-xs);
+}
+
+@media (min-width: 1024px) {
+  .wl-groups[data-columns='2'] {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 767px) {
-  .wl-table td,
-  .wl-table th {
-    padding: 0.55rem 0.625rem;
+  .wl-monitor {
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
-  .wl-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+  .wl-monitor-facts {
+    grid-column: 2;
+    flex-flow: row wrap;
+    gap: 0 0.625rem;
   }
 
-  .wl-table,
-  .wl-table tbody {
-    display: block;
+  .wl-quiet-night {
+    min-height: 20rem;
   }
 
-  .wl-table tbody tr {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      'monitor monitor monitor'
-      'state meta interval';
-    align-items: center;
-    gap: 0.375rem 0.75rem;
-    padding: 0.75rem 0.875rem;
-    border-bottom: 1px solid var(--wl-line);
+  .wl-quiet-night-title,
+  .wl-quiet-night-message {
+    padding-inline: var(--wl-space-lg);
   }
 
-  .wl-table tbody tr:last-child {
-    border-bottom: 0;
-  }
-
-  .wl-table tbody td {
-    display: block;
-    padding: 0;
-    border: 0;
-  }
-
-  .wl-table tbody tr:hover td {
-    background: transparent;
-  }
-
-  .wl-table .wl-col-monitor {
-    grid-area: monitor;
-  }
-
-  .wl-table .wl-col-state {
-    grid-area: state;
-  }
-
-  .wl-table .wl-col-last-check {
-    grid-area: meta;
-    font-size: 0.8125rem;
-  }
-
-  .wl-table .wl-col-interval {
-    grid-area: interval;
-    color: var(--wl-muted);
-    font-size: 0.8125rem;
-  }
-
-  .wl-monitor-target {
-    max-width: 100%;
+  .wl-quiet-night-title {
+    padding-top: var(--wl-space-lg);
+    font-size: 1.75rem;
   }
 }
 
