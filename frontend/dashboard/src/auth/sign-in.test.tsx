@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createLiveApi } from '../api/client';
 import { fixtureMonitors } from '../fixtures/fixtureApi';
+import { CONTACT_EMAIL } from '../legal/facts';
 import { renderDashboard, TEST_API_BASE_URL } from '../test-utils';
 import { SIGN_IN_MESSAGES } from './messages';
 
@@ -89,7 +90,9 @@ describe('the route guard', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Sign in' })
     ).toBeInTheDocument();
-    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('navigation', { name: 'Primary' })
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(network.requests.map((request) => request.path)).toEqual([
       '/api/auth/refresh',
@@ -135,7 +138,9 @@ describe('the route guard', () => {
     openDashboard({ 'POST /api/auth/refresh': () => unauthorizedResponse() });
 
     await screen.findByLabelText('Email');
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(
+      screen.getAllByRole('link').map((link) => link.getAttribute('href'))
+    ).toEqual([`mailto:${CONTACT_EMAIL}`, '/privacy', '/terms', '/contact']);
     expect(screen.queryByText(/sign up|create|register/i)).toBeNull();
   });
 });

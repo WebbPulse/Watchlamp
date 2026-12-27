@@ -6,6 +6,7 @@ import { FixtureBanner } from '../components/FixtureBanner';
 import { ProductMark } from '../components/ProductMark';
 import { StreetScene } from '../components/StreetScene';
 import type { DataSource } from '../config';
+import { SiteFooter } from '../legal/SiteFooter';
 import { themeStore } from '../theme';
 import {
   describeSessionEnding,
@@ -60,6 +61,7 @@ export function SignInPage({ source, apiBaseUrl }: SignInPageProps) {
           <p className="wl-night-line">The night shift for your endpoints.</p>
         </div>
       </main>
+      <SiteFooter />
     </div>
   );
 }
