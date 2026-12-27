@@ -3,7 +3,7 @@ module "alarms" {
   version = "2.89.0"
 
   name_prefix         = local.prefix
-  notification_emails = ["tyler@webbpulse.com"]
+  notification_emails = var.environment == "production" ? ["tyler@webbpulse.com"] : []
 
   alarms = {
     api_5xx                  = false

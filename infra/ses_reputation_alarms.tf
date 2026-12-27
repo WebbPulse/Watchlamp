@@ -1,6 +1,6 @@
 resource "aws_cloudwatch_metric_alarm" "ses_bounce_rate" {
   alarm_name        = "${local.prefix}-ses-bounce-rate"
-  alarm_description = "SES account bounce rate is at or above 2%. AWS reviews the account at 5%."
+  alarm_description = "Watchlamp's SES bounce rate has reached 2%, which risks AWS pausing our alert email."
 
   namespace           = "AWS/SES"
   metric_name         = "Reputation.BounceRate"
@@ -17,7 +17,7 @@ resource "aws_cloudwatch_metric_alarm" "ses_bounce_rate" {
 
 resource "aws_cloudwatch_metric_alarm" "ses_complaint_rate" {
   alarm_name        = "${local.prefix}-ses-complaint-rate"
-  alarm_description = "SES account complaint rate is at or above 0.05%. AWS reviews the account at 0.1%."
+  alarm_description = "Watchlamp's SES complaint rate has reached 0.05%, which risks AWS pausing our alert email."
 
   namespace           = "AWS/SES"
   metric_name         = "Reputation.ComplaintRate"

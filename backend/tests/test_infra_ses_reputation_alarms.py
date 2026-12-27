@@ -57,8 +57,8 @@ def test_the_reputation_alarm_fires_below_the_review_threshold(
     assert "count" not in alarm
 
 
-def test_the_alarm_topic_has_a_subscriber() -> None:
-    """A topic nobody is subscribed to would swallow every alarm."""
+def test_only_the_production_alarm_topic_emails_someone() -> None:
+    """Production alarms reach an inbox, and staging alarms never do."""
     alarms = _block((INFRA_DIR / "alarms.tf").read_text(encoding="utf-8"), 'module "alarms"')
 
-    assert re.fullmatch(r'\["[^"@]+@[^"]+"\]', alarms["notification_emails"])
+    assert re.fullmatch(r'var\.environment == "production" \? \["[^"@]+@[^"]+"\] : \[\]', alarms["notification_emails"])
