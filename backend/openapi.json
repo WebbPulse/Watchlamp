@@ -3191,7 +3191,7 @@
     },
     "/v1/alert-sinks/{sink_id}/recipients/resend": {
       "post": {
-        "description": "Mail one recipient of the caller's email sink its confirmation link again.\n\nLimited to one email per recipient and cooldown across the org, and by the org's daily\nemail allowance.\n\nArgs:\n    sink_id: The sink.\n    body: The recipient.\n    org_id: The caller's org.\n    repository: The sink repository.\n    mailer: Mails the link.\n    recipients: The confirmation repository.\n\nReturns:\n    The recipient's confirmation state after the send.\n\nRaises:\n    HTTPException: 404 for an unknown sink or recipient, 409 when the recipient already\n        confirmed, 429 within the cooldown or past the daily allowance, 502 when the\n        provider refuses the email, 503 when email is not configured.",
+        "description": "Mail one recipient of the caller's email sink its confirmation link again.\n\nLimited to one email per recipient and cooldown across the org, and by the org's daily\nemail allowance.\n\nArgs:\n    sink_id: The sink.\n    body: The recipient.\n    org_id: The caller's org.\n    repository: The sink repository.\n    mailer: Mails the link.\n    recipients: The confirmation repository.\n\nReturns:\n    The recipient's confirmation state after the send.\n\nRaises:\n    HTTPException: 404 for an unknown sink or recipient, 409 when the recipient already\n        confirmed or reported the email as spam, 429 within the cooldown or past the daily\n        allowance, 502 when the provider refuses the email, 503 when email is not configured.",
         "operationId": "resend_confirmation_v1_alert_sinks__sink_id__recipients_resend_post",
         "parameters": [
           {

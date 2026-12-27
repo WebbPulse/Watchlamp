@@ -5,7 +5,8 @@ when a sink naming it is saved. Confirmation is per org and address, so one conf
 covers every sink in the org that names the address. The link carries a random secret
 whose SHA-256 alone is stored; it confirms once, within `TOKEN_TTL`, and sits in the URL
 fragment so no request path ever holds it. A fresh one is mailed at most once per
-`RESEND_COOLDOWN`, which a send the provider refused does not start.
+`RESEND_COOLDOWN`, which a send the provider refused does not start. An address that reported
+the org's email as spam is never mailed another; one that bounced may be.
 
 Every email Watchlamp sends for an org, confirmations included, counts each recipient
 against the org's daily cap. The counter is one item per org and UTC day, incremented under
@@ -52,7 +53,8 @@ CAP_RETENTION: Final = timedelta(days=2)
 SECRET_BYTES: Final = 32
 CONFIRMATION_SUBJECT: Final = "[Watchlamp] Confirm you want alert email"
 
-ResendStatus = Literal["sent", "confirmed", "cooldown", "capped", "failed", "unconfigured"]
+ResendRefusal = Literal["confirmed", "complained", "cooldown", "capped", "failed", "unconfigured"]
+ResendStatus = Literal["sent"] | ResendRefusal
 
 
 def _utc_now() -> datetime:
@@ -109,9 +111,10 @@ class ResendOutcome:
     """How a request to mail one address its confirmation again ended.
 
     Attributes:
-        status: `sent`, or why nothing was: the address already `confirmed`, the `cooldown`
-            is running, the org's daily allowance is spent (`capped`), the provider
-            refused it (`failed`), or email is `unconfigured`.
+        status: `sent`, or why nothing was: the address already `confirmed`, it reported the
+            org's email as spam (`complained`), the `cooldown` is running, the org's daily
+            allowance is spent (`capped`), the provider refused it (`failed`), or email is
+            `unconfigured`.
         retry_after: Whole seconds until the cooldown ends, when it is running.
     """
 
@@ -331,9 +334,10 @@ class EmailRecipientRepository(Repository):
         return frozenset(found)
 
     def mark_sent(self, org_id: str, address: str, *, token_hash: str, sent_at: datetime) -> bool:
-        """Store a fresh link for a pending address outside its cooldown, never touching a confirmed one.
+        """Store a fresh link for a pending address that may be mailed one now.
 
-        The cooldown is part of the write's condition, so concurrent requests mail once.
+        The cooldown and the lack of a spam complaint are part of the write's condition, so
+        concurrent requests mail once and a complaint reported meanwhile still stops the email.
 
         Args:
             org_id: The org.
@@ -342,7 +346,8 @@ class EmailRecipientRepository(Repository):
             sent_at: When the link is sent.
 
         Returns:
-            True when stored, False when the address confirmed or was mailed within the cooldown.
+            True when stored, False when the address confirmed, complained or was mailed within
+            the cooldown.
         """
         try:
             self.update(
@@ -356,6 +361,7 @@ class EmailRecipientRepository(Repository):
                     "#hash": "token_hash",
                     "#expires": "token_expires_at",
                     "#sent": "last_sent_at",
+                    "#reason": "unconfirmed_reason",
                 },
                 expression_values={
                     ":address": address,
@@ -365,10 +371,12 @@ class EmailRecipientRepository(Repository):
                     ":sent": _iso(sent_at),
                     ":confirmed": "confirmed",
                     ":cooled": _iso(sent_at - RESEND_COOLDOWN),
+                    ":complaint": "complaint",
                 },
                 condition=(
                     "attribute_not_exists(PK) OR "
-                    "(#status <> :confirmed AND (attribute_not_exists(#sent) OR #sent <= :cooled))"
+                    "(#status <> :confirmed AND (attribute_not_exists(#sent) OR #sent <= :cooled) "
+                    "AND (attribute_not_exists(#reason) OR #reason <> :complaint))"
                 ),
             )
         except ConditionFailed:
@@ -569,12 +577,15 @@ class ConfirmationMailer:
             now: The current time.
 
         Returns:
-            Why not, or None when it has not confirmed and is outside the cooldown.
+            Why not, or None when it has neither confirmed nor complained and is outside the
+            cooldown.
         """
         if record is None:
             return None
         if record.status == "confirmed":
             return ResendOutcome("confirmed")
+        if record.unconfirmed_reason == "complaint":
+            return ResendOutcome("complained")
         if record.last_sent_at is None:
             return None
         remaining = datetime.fromisoformat(record.last_sent_at) + RESEND_COOLDOWN - now
@@ -583,7 +594,7 @@ class ConfirmationMailer:
         return ResendOutcome("cooldown", retry_after=ceil(remaining.total_seconds()))
 
     def resend(self, org_id: str, address: str) -> ResendOutcome:
-        """Mail one address a fresh confirmation link unless it confirmed or was mailed recently.
+        """Mail one address a fresh confirmation link unless it confirmed, complained or was mailed recently.
 
         A send the provider refuses is logged without the address and does not start the
         cooldown; it still spends the org's daily allowance, which bounds retries.

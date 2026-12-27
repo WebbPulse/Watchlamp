@@ -211,7 +211,8 @@ class EmailFeedbackRepository(Repository):
         """Mark an address unconfirmed in one org, with why and when, and void its latest link.
 
         A report older than the address's latest confirmation or confirmation email is
-        ignored, so an event delivered late or twice never undoes a newer confirmation.
+        ignored, so an event delivered late or twice never undoes a newer confirmation. A
+        bounce never replaces a complaint, which would let the address be mailed again.
 
         Args:
             org_id: The org.
@@ -220,7 +221,8 @@ class EmailFeedbackRepository(Repository):
             reported_at: When the bounce or complaint was reported.
 
         Returns:
-            True when marked, False when the org holds no such address or the report is stale.
+            True when marked, False when the org holds no such address, the report is stale or a
+            bounce follows a complaint.
         """
         at = reported_at.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
         try:
@@ -238,10 +240,11 @@ class EmailFeedbackRepository(Repository):
                     "#confirmed": "confirmed_at",
                     "#sent": "last_sent_at",
                 },
-                expression_values={":pending": "pending", ":reason": reason, ":at": at},
+                expression_values={":pending": "pending", ":reason": reason, ":at": at, ":complaint": "complaint"},
                 condition=(
                     "attribute_exists(PK) AND (attribute_not_exists(#confirmed) OR #confirmed <= :at) "
-                    "AND (attribute_not_exists(#sent) OR #sent <= :at)"
+                    "AND (attribute_not_exists(#sent) OR #sent <= :at) "
+                    "AND (:reason = :complaint OR attribute_not_exists(#reason) OR #reason <> :complaint)"
                 ),
             )
         except ConditionFailed:

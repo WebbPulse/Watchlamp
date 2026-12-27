@@ -65,7 +65,7 @@ module "api_lambda" {
     ALERT_QUEUE_URLS          = jsonencode(local.alert_queue_urls)
 
     ALERT_EMAIL_FROM              = local.alert_email_from
-    ALERT_EMAIL_CONFIGURATION_SET = module.alert_email.configuration_set_name
+    ALERT_EMAIL_CONFIGURATION_SET = local.alert_email_configuration_set_name
 
     API_URL                 = local.api_public_url
     DASHBOARD_URL           = module.dashboard.frontend_url

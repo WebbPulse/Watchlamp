@@ -30,6 +30,7 @@ from app.domains.alerts.email_confirmations import (
     EmailRecipientRepository,
     RecipientRecord,
     ResendOutcome,
+    ResendRefusal,
     daily_email_cap,
     email_recipient_repository,
     hash_secret,
@@ -69,6 +70,7 @@ SINK_TYPE_UNAVAILABLE: Final = "SINK_TYPE_UNAVAILABLE"
 SINK_LIMIT: Final = "SINK_LIMIT_EXCEEDED"
 SECRETS_UNAVAILABLE: Final = "SECRETS_UNAVAILABLE"
 RECIPIENT_CONFIRMED: Final = "RECIPIENT_ALREADY_CONFIRMED"
+RECIPIENT_COMPLAINED: Final = "RECIPIENT_COMPLAINED"
 RESEND_COOLDOWN_ACTIVE: Final = "RESEND_COOLDOWN"
 EMAIL_CAP_REACHED: Final = "EMAIL_CAP_REACHED"
 EMAIL_SEND_FAILED: Final = "EMAIL_SEND_FAILED"
@@ -603,6 +605,28 @@ def _named_recipient(sink: AlertSink, given: str) -> str:
     raise _error(status.HTTP_404_NOT_FOUND, NOT_FOUND, "The alert sink has no such email recipient.")
 
 
+_RESEND_REFUSALS: Final[dict[ResendRefusal, tuple[int, str, str]]] = {
+    "confirmed": (status.HTTP_409_CONFLICT, RECIPIENT_CONFIRMED, "The recipient already confirmed."),
+    "complained": (
+        status.HTTP_409_CONFLICT,
+        RECIPIENT_COMPLAINED,
+        "The recipient reported Watchlamp email as spam, so no confirmation can be sent to them.",
+    ),
+    "cooldown": (
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        RESEND_COOLDOWN_ACTIVE,
+        "A confirmation email was sent to this recipient recently.",
+    ),
+    "capped": (status.HTTP_429_TOO_MANY_REQUESTS, EMAIL_CAP_REACHED, "The org's daily email allowance is spent."),
+    "failed": (status.HTTP_502_BAD_GATEWAY, EMAIL_SEND_FAILED, "The confirmation email could not be sent."),
+    "unconfigured": (
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        EMAIL_UNAVAILABLE,
+        "Email is not available right now.",
+    ),
+}
+
+
 def _resend_refusal(outcome: ResendOutcome) -> HTTPException | None:
     """Turn a confirmation that was not sent into its refusal.
 
@@ -612,27 +636,12 @@ def _resend_refusal(outcome: ResendOutcome) -> HTTPException | None:
     Returns:
         The exception to raise, or None when the email was sent.
     """
-    match outcome.status:
-        case "sent":
-            return None
-        case "confirmed":
-            return _error(status.HTTP_409_CONFLICT, RECIPIENT_CONFIRMED, "The recipient already confirmed.")
-        case "cooldown":
-            refusal = _error(
-                status.HTTP_429_TOO_MANY_REQUESTS,
-                RESEND_COOLDOWN_ACTIVE,
-                "A confirmation email was sent to this recipient recently.",
-            )
-            refusal.headers = {"Retry-After": str(outcome.retry_after)}
-            return refusal
-        case "capped":
-            return _error(
-                status.HTTP_429_TOO_MANY_REQUESTS, EMAIL_CAP_REACHED, "The org's daily email allowance is spent."
-            )
-        case "failed":
-            return _error(status.HTTP_502_BAD_GATEWAY, EMAIL_SEND_FAILED, "The confirmation email could not be sent.")
-        case "unconfigured":
-            return _error(status.HTTP_503_SERVICE_UNAVAILABLE, EMAIL_UNAVAILABLE, "Email is not available right now.")
+    if outcome.status == "sent":
+        return None
+    refusal = _error(*_RESEND_REFUSALS[outcome.status])
+    if outcome.status == "cooldown":
+        refusal.headers = {"Retry-After": str(outcome.retry_after)}
+    return refusal
 
 
 @router.post("/{sink_id}/recipients/resend", status_code=status.HTTP_202_ACCEPTED)
@@ -657,8 +666,8 @@ def resend_confirmation(  # noqa: PLR0913
 
     Raises:
         HTTPException: 404 for an unknown sink or recipient, 409 when the recipient already
-            confirmed, 429 within the cooldown or past the daily allowance, 502 when the
-            provider refuses the email, 503 when email is not configured.
+            confirmed or reported the email as spam, 429 within the cooldown or past the daily
+            allowance, 502 when the provider refuses the email, 503 when email is not configured.
     """
     address = _named_recipient(_found(repository, org_id, sink_id).sink, body.address)
     refusal = _resend_refusal(mailer.resend(org_id, address))
