@@ -290,9 +290,9 @@ def test_the_page_is_self_contained_and_sends_no_referrer(api: TestClient) -> No
     """The policy allows the page's one inline script by hash and nothing from anywhere else."""
     page = api.get(CONFIRMATION_PATH)
 
-    scripts = re.findall(r"<script([^>]*)>(.*?)</script>", page.text, re.DOTALL)
-    assert [attributes for attributes, _ in scripts] == [""]
-    digest = base64.b64encode(hashlib.sha256(scripts[0][1].encode()).digest()).decode()
+    assert page.text.lower().count("<script") == 1
+    script = page.text.partition("<script>")[2].partition("</script>")[0]
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     policy = page.headers["content-security-policy"]
     assert "default-src 'none'" in policy
     assert f"script-src 'sha256-{digest}';" in policy
