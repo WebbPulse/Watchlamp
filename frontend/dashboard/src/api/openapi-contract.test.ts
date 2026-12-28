@@ -3,7 +3,14 @@ import { z } from 'zod';
 
 import openapi from '../../../../backend/openapi.json';
 import { INCIDENT_ROUTES } from '../incidents/api';
-import { incidentPageSchema, incidentSchema } from '../incidents/schemas';
+import {
+  incidentPageSchema,
+  incidentSchema,
+  incidentUpdateCreateSchema,
+  incidentUpdatePageSchema,
+  incidentUpdateSchema,
+  postedUpdateSchema,
+} from '../incidents/schemas';
 import { MAINTENANCE_ROUTES } from '../maintenance/api';
 import {
   maintenanceCreateSchema,
@@ -110,6 +117,10 @@ describe('the dashboard schemas match backend/openapi.json', () => {
     ['MaintenanceUpdate', maintenanceUpdateSchema],
     ['Incident', incidentSchema],
     ['IncidentPage', incidentPageSchema],
+    ['IncidentUpdate', incidentUpdateSchema],
+    ['IncidentUpdatePage', incidentUpdatePageSchema],
+    ['IncidentUpdateCreate', incidentUpdateCreateSchema],
+    ['PostedUpdate', postedUpdateSchema],
     ['AlertSink', alertSinkSchema],
     ['EmailAlertSink', emailAlertSinkSchema],
     ['AlertSinkList', alertSinkListSchema],

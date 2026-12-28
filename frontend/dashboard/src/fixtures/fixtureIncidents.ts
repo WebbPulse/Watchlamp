@@ -5,7 +5,12 @@ import {
   type IncidentsApi,
   type IncidentState,
 } from '../incidents/api';
-import { incidentSchema, type Incident } from '../incidents/schemas';
+import {
+  incidentSchema,
+  incidentUpdateSchema,
+  type Incident,
+  type IncidentUpdate,
+} from '../incidents/schemas';
 import { fixtureError, settle } from './answers';
 import type { FixtureApiOptions } from './fixtureApi';
 
@@ -141,6 +146,78 @@ function isIn(incident: Incident, state: IncidentState): boolean {
   return (incident.status === 'resolved') === (state === 'resolved');
 }
 
+/** What the first update of a fixture incident says. */
+const OPENING_TEXT =
+  'We are looking into this.\n\nChecks from two regions &amp; our own logs agree.';
+
+/** What the latest update says once an incident has moved on. */
+const PROGRESS_TEXT: Readonly<Record<Incident['status'], string>> = {
+  investigating: OPENING_TEXT,
+  identified: 'We found the cause and are working on a fix.',
+  monitoring: 'A fix is in place. We are watching the results.',
+  resolved: 'Everything is working again.',
+};
+
+/**
+ * Builds one update, through the schema the live client parses with.
+ *
+ * @param incident - The incident it belongs to.
+ * @param number - Its place in the incident's history, from one.
+ * @param status - The status it moves the incident to.
+ * @param body - Its text, as stored.
+ * @param postedAt - When it was posted.
+ * @returns The update.
+ */
+function updateFrom(
+  incident: Incident,
+  number: number,
+  status: Incident['status'],
+  body: string,
+  postedAt: string
+): IncidentUpdate {
+  return incidentUpdateSchema.parse({
+    update_id: `${incident.incident_id}_update_${String(number)}`,
+    incident_id: incident.incident_id,
+    org_id: incident.org_id,
+    status,
+    body,
+    posted_at: postedAt,
+  });
+}
+
+/**
+ * Builds the updates an incident starts out with: the opening one and, when it
+ * has moved on, the one that says so.
+ *
+ * @param incident - The incident.
+ * @returns The updates, newest first.
+ */
+function firstUpdates(incident: Incident): readonly IncidentUpdate[] {
+  const opening = updateFrom(
+    incident,
+    0,
+    'investigating',
+    OPENING_TEXT,
+    incident.started_at
+  );
+  if (incident.status === 'investigating') {
+    return [opening];
+  }
+  const postedAt =
+    incident.resolved_at ??
+    new Date(Date.parse(incident.started_at) + 20 * 60_000).toISOString();
+  return [
+    updateFrom(
+      incident,
+      1,
+      incident.status,
+      PROGRESS_TEXT[incident.status],
+      postedAt
+    ),
+    opening,
+  ];
+}
+
 /**
  * Builds the fixture incident calls. The quiet scenario has nothing open.
  *
@@ -151,12 +228,23 @@ export function createFixtureIncidents({
   scenario,
   delayMs,
 }: Required<FixtureApiOptions>): IncidentsApi {
-  const incidents =
+  const updates = new Map<string, readonly IncidentUpdate[]>();
+  let incidents: readonly Incident[] =
     scenario === 'empty'
       ? []
       : fixtureIncidents().filter(
           (incident) => scenario !== 'quiet' || isIn(incident, 'resolved')
         );
+
+  /**
+   * Reads an incident's updates.
+   *
+   * @param incident - The incident.
+   * @returns The updates, newest first.
+   */
+  function updatesOf(incident: Incident): readonly IncidentUpdate[] {
+    return updates.get(incident.incident_id) ?? firstUpdates(incident);
+  }
 
   /**
    * Waits, then fails when the scenario fails every call.
@@ -176,7 +264,73 @@ export function createFixtureIncidents({
     }
   }
 
+  /**
+   * Finds an incident, or fails as the API does when there is none.
+   *
+   * @param incidentId - The incident's ID.
+   * @returns The incident.
+   * @throws When no incident has the ID.
+   */
+  function found(incidentId: string): Incident {
+    const incident = incidents.find((held) => held.incident_id === incidentId);
+    if (incident === undefined) {
+      throw fixtureError({
+        status: 404,
+        code: 'NOT_FOUND',
+        message: 'Incident not found.',
+        path: `/v1/incidents/${incidentId}`,
+      });
+    }
+    return incident;
+  }
+
   return {
+    async get(incidentId, { signal } = {}) {
+      await answer(`/v1/incidents/${incidentId}`, signal);
+      return found(incidentId);
+    },
+    async updates(incidentId, { cursor, limit, signal } = {}) {
+      await answer(`/v1/incidents/${incidentId}/updates`, signal);
+      const listed = updatesOf(found(incidentId));
+      const start = cursor === undefined ? 0 : Number(cursor);
+      const end = start + (limit ?? INCIDENT_PAGE_SIZE);
+      return {
+        items: listed.slice(start, end),
+        next_cursor: end < listed.length ? String(end) : null,
+        total: cursor === undefined ? listed.length : null,
+        total_is_lower_bound: false,
+      };
+    },
+    async postUpdate(incidentId, { status, body, version }) {
+      const path = `/v1/incidents/${incidentId}/updates`;
+      await answer(path, undefined);
+      const current = found(incidentId);
+      if (version !== current.version || current.status === 'resolved') {
+        throw fixtureError({
+          status: 409,
+          code:
+            version === current.version
+              ? 'INCIDENT_RESOLVED'
+              : 'VERSION_CONFLICT',
+          message: 'The update was refused.',
+          path,
+        });
+      }
+      const now = new Date().toISOString();
+      const incident: Incident = {
+        ...current,
+        status,
+        version: version + 1,
+        updated_at: now,
+        resolved_at: status === 'resolved' ? now : null,
+      };
+      const update = updateFrom(incident, version + 1, status, body, now);
+      updates.set(incidentId, [update, ...updatesOf(current)]);
+      incidents = incidents.map((held) =>
+        held.incident_id === incidentId ? incident : held
+      );
+      return { ...update, incident };
+    },
     async list({ state, cursor, limit, signal }) {
       await answer('/v1/incidents', signal);
       const listed = incidents.filter((incident) => isIn(incident, state));

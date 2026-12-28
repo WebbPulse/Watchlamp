@@ -34,6 +34,9 @@ export const unusedMonitorChangesApi: MonitorChangesApi = {
 /** An incidents client that refuses every call, for tests of other pages. */
 export const unusedIncidentsApi: IncidentsApi = {
   list: () => Promise.reject(new Error('not used')),
+  get: () => Promise.reject(new Error('not used')),
+  updates: () => Promise.reject(new Error('not used')),
+  postUpdate: () => Promise.reject(new Error('not used')),
 };
 
 /**

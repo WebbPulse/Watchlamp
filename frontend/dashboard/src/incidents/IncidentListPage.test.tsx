@@ -94,9 +94,11 @@ async function reachListEnd(): Promise<void> {
  */
 function apiAnswering(answers: readonly (IncidentPage | Error)[]) {
   const cursors: (string | undefined)[] = [];
+  const fixture = createFixtureApi({ delayMs: 0 });
   const api: WatchlampApi = {
-    ...createFixtureApi({ delayMs: 0 }),
+    ...fixture,
     incidents: {
+      ...fixture.incidents,
       list: ({ state, cursor }: IncidentListOptions) => {
         if (state === 'resolved') {
           return Promise.resolve(pageOf([], null, 0));

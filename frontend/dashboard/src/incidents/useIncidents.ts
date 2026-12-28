@@ -2,6 +2,7 @@
 
 import { getErrorCode } from '@webbpulse/api-client';
 import {
+  invalidateQueries,
   useInfiniteList,
   type InfiniteListResult,
 } from '@webbpulse/api-client/react';
@@ -9,6 +10,7 @@ import { useEffect } from 'react';
 
 import { useWatchlampApi } from '../api/context';
 import { totalOf, useCachedTotal } from '../api/listTotal';
+import type { DataSource } from '../config';
 import type { IncidentState } from './api';
 import type { Incident } from './schemas';
 
@@ -17,6 +19,18 @@ const INCIDENTS_POLL_MS = 30_000;
 
 /** The first part of the key every incident list is cached under. */
 export const INCIDENTS_KEY = 'incidents';
+
+/**
+ * Rereads both incident lists, after an incident was declared or updated.
+ *
+ * @param source - The source the client reads from.
+ */
+export function refreshIncidentLists(source: DataSource): void {
+  invalidateQueries([
+    [INCIDENTS_KEY, source, 'open'],
+    [INCIDENTS_KEY, source, 'resolved'],
+  ]);
+}
 
 /**
  * Reads the org's open or resolved incidents, newest first. A cursor the API
