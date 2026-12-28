@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from functools import partialmethod
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pytest
+from webbpulse.dynamodb import InvalidStartKey
 
 from app.domains.incidents.dispatch import InMemoryDispatcher
 from app.domains.incidents.events import IncidentEvents
-from app.domains.incidents.models import MonitorState, OpenIncident, OpenIncidentRecord, ResolveIncident
+from app.domains.incidents.listing import IncidentPosition
+from app.domains.incidents.models import (
+    MonitorState,
+    OpenIncident,
+    OpenIncidentRecord,
+    ResolveIncident,
+    deterministic_incident_id,
+)
 from app.domains.incidents.records import Incident
 from app.domains.incidents.repository import IncidentRepository, incident_key, incident_repository
 from app.domains.incidents.router import get_clock, get_dispatcher, get_events
@@ -116,18 +123,21 @@ def bus(client: TestClient) -> Iterator[InMemoryEventPublisher]:
     app.dependency_overrides.pop(get_events, None)
 
 
-def _monitor_incident(repository: IncidentRepository, now: datetime, monitor_id: str = "mon1") -> Incident:
+def _monitor_incident(
+    repository: IncidentRepository, now: datetime, monitor_id: str = "mon1", *, resolved_at: datetime | None = None
+) -> Incident:
     """Store a monitor-detected incident and the monitor state holding it open, as the engine does.
 
     Args:
         repository: The incident repository.
         now: When it opened.
         monitor_id: The monitor.
+        resolved_at: When it was resolved, or None to leave it open.
 
     Returns:
         The stored incident.
     """
-    incident_id = f"{monitor_id}-20261209T120000000000Z"
+    incident_id = deterministic_incident_id(ORG_A, monitor_id, now)
     incident = Incident(
         incident_id=incident_id,
         org_id=ORG_A,
@@ -136,10 +146,10 @@ def _monitor_incident(repository: IncidentRepository, now: datetime, monitor_id:
         dedup_key=f"{ORG_A}:{monitor_id}:{incident_id}",
         title="Homepage is down",
         severity="critical",
-        status="investigating",
+        status="investigating" if resolved_at is None else "resolved",
         components=(monitor_id,),
         started_at=now,
-        resolved_at=None,
+        resolved_at=resolved_at,
         version=1,
         created_at=now,
         updated_at=now,
@@ -156,6 +166,8 @@ def _monitor_incident(repository: IncidentRepository, now: datetime, monitor_id:
         open_incident=record,
     )
     repository.put({**incident.model_dump(mode="json", exclude_none=True), **incident_key(ORG_A, incident_id)})
+    if resolved_at is not None:
+        return incident
     repository.commit([repository.state_action(state, expected_version=0)])
     return incident
 
@@ -329,17 +341,106 @@ def test_incidents_page_with_an_org_scoped_cursor(client: TestClient) -> None:
     assert stolen.status_code == 400
 
 
+def _ids(client: TestClient, **params: str | int) -> list[str]:
+    """List the caller's incidents and return their ids.
+
+    Args:
+        client: The test client.
+        params: The query parameters.
+
+    Returns:
+        The incident ids, in the order listed.
+    """
+    response = client.get("/v1/incidents", params=params, headers=A)
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    assert (body["total"], body["total_is_lower_bound"]) == (len(body["items"]), False)
+    return [str(item["incident_id"]) for item in body["items"]]
+
+
+def test_filters_by_state_and_monitor_newest_first(
+    client: TestClient, clock: Clock, repository: IncidentRepository
+) -> None:
+    """Monitor and manual incidents interleave by start, and each filter keeps only its own."""
+    old = _monitor_incident(repository, T0, "mon2", resolved_at=T0 + timedelta(minutes=5)).incident_id
+    clock.advance(10)
+    manual = _declare(client, components=["mon1"])["incident"]["incident_id"]
+    half_second = T0 + timedelta(minutes=20, milliseconds=500)
+    recent = _monitor_incident(repository, half_second, "mon1", resolved_at=T0 + timedelta(minutes=25)).incident_id
+    clock.advance(20)
+    current = _monitor_incident(repository, clock.now, "mon1").incident_id
+    _monitor_incident(repository, clock.now, "mon1-b")
+    lookalike = f"mon1-b-{current.removeprefix('mon1-')}"
+
+    assert _ids(client) == [lookalike, current, recent, manual, old]
+    assert _ids(client, state="open") == [lookalike, current, manual]
+    assert _ids(client, state="resolved") == [recent, old]
+    assert _ids(client, monitor_id="mon1") == [current, recent]
+    assert _ids(client, monitor_id="mon1", state="resolved") == [recent]
+    assert _ids(client, monitor_id="mon3") == []
+
+
+def test_resolving_moves_an_incident_between_the_lists(client: TestClient, clock: Clock) -> None:
+    """A manual incident leaves the open list for the resolved one when it is resolved."""
+    incident_id = _declare(client)["incident"]["incident_id"]
+    assert _ids(client, state="open") == [incident_id]
+    clock.advance(5)
+
+    assert _post(client, incident_id, "resolved", 1).status_code == 201
+
+    assert _ids(client, state="open") == []
+    assert _ids(client, state="resolved") == [incident_id]
+
+
+def test_a_filtered_list_pages_to_its_last_page(client: TestClient, clock: Clock) -> None:
+    """Pages follow on newest first, a new incident shifts nothing, and only page one has the total."""
+    declared: list[str] = []
+    for _ in range(4):
+        declared.append(_declare(client)["incident"]["incident_id"])
+        clock.advance(1)
+    first = client.get("/v1/incidents", params={"state": "open", "limit": 2}, headers=A).json()
+    _declare(client, title="Declared between pages")
+
+    second = client.get(
+        "/v1/incidents", params={"state": "open", "limit": 2, "cursor": first["next_cursor"]}, headers=A
+    ).json()
+
+    listed = [item["incident_id"] for item in first["items"] + second["items"]]
+    assert listed == declared[::-1]
+    assert (first["total"], second["total"], second["next_cursor"]) == (4, None, None)
+
+
 @pytest.mark.usefixtures("clock")
-def test_a_count_past_the_page_budget_is_a_lower_bound(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A list longer than the count's page budget answers its partial count as a lower bound."""
-    monkeypatch.setattr(IncidentRepository, "count_pages", partialmethod(IncidentRepository.count_pages, page_size=1))
-    for index in range(5):
+def test_a_cursor_is_bound_to_its_filters(client: TestClient) -> None:
+    """A cursor from the open list is refused by the resolved one and by a monitor's."""
+    for index in range(2):
         _declare(client, title=f"Incident {index}")
+    cursor = client.get("/v1/incidents", params={"state": "open", "limit": 1}, headers=A).json()["next_cursor"]
 
-    body = client.get("/v1/incidents", params={"limit": 2}, headers=A).json()
+    for other in ({"state": "resolved"}, {"state": "open", "monitor_id": "mon1"}, {}):
+        response = client.get("/v1/incidents", params={**other, "cursor": cursor}, headers=A)
+        assert response.status_code == 400
+        assert response.json()["error_code"] == "INVALID_CURSOR"
 
-    assert (body["total"], body["total_is_lower_bound"]) == (3, True)
-    assert body["next_cursor"] is not None
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        {"PK": "x"},
+        {"started_at": "soon", "incident_id": "i"},
+        {"started_at": "2026-12-09T12:00:00", "incident_id": "i"},
+    ],
+)
+def test_a_cursor_without_a_position_is_refused(key: dict[str, str]) -> None:
+    """A decoded cursor that holds no aware start and incident id is invalid."""
+    with pytest.raises(InvalidStartKey):
+        IncidentPosition.from_key(key)
+
+
+@pytest.mark.usefixtures("clock")
+def test_an_unknown_state_is_refused(client: TestClient) -> None:
+    """Only `open` and `resolved` name a state."""
+    assert client.get("/v1/incidents", params={"state": "closed"}, headers=A).status_code == 422
 
 
 @pytest.mark.usefixtures("clock")
