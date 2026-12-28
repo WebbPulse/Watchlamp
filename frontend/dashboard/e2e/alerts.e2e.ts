@@ -86,3 +86,27 @@ test('adds an email channel and resends a confirmation', async ({ page }) => {
   );
   expect(errors).toEqual([]);
 });
+
+test('adds a webhook channel and never shows its secrets again', async ({
+  page,
+}) => {
+  const errors = collectPageErrors(page);
+  await page.goto('/alerts/new/webhook');
+
+  await page.getByLabel('Name').fill('Pager');
+  await page.getByLabel('URL').fill('https://hooks.example.com/in/token');
+  await page.getByLabel('Signing secret').fill('a signing secret for tests');
+  await page.getByRole('button', { name: 'Add channel' }).click();
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pager');
+  await expect(
+    page.getByRole('button', { name: 'Replace Signing secret' })
+  ).toBeVisible();
+  const html = await page.content();
+  expect(html).not.toContain('hooks.example.com');
+  expect(html).not.toContain('a signing secret for tests');
+
+  await page.getByRole('button', { name: 'Replace URL' }).click();
+  await expect(page.getByLabel('URL', { exact: true })).toHaveValue('');
+  expect(errors).toEqual([]);
+});

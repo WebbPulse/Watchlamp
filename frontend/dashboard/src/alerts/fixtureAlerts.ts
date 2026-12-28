@@ -84,7 +84,8 @@ export function fixtureChannels(): AlertChannel[] {
 }
 
 /**
- * Works out what a saved channel stores for its settings, as the API would.
+ * Works out what a saved channel stores for its settings, as the API would:
+ * every setting of the kinds other than email is a secret, known only by name.
  *
  * @param channel - The channel, with whether it is on already applied.
  * @param config - The settings as sent.
@@ -94,6 +95,14 @@ function withConfig(
   channel: AlertChannel,
   config: ChannelConfig
 ): AlertChannel {
+  if (channel.type !== 'email') {
+    return {
+      ...channel,
+      secrets_set: [
+        ...new Set([...channel.secrets_set, ...Object.keys(config)]),
+      ].sort(),
+    };
+  }
   const recipients = [config['recipients'] ?? []].flat();
   const known = 'recipient_status' in channel ? channel.recipient_status : [];
   const mailedAt = channel.enabled ? new Date().toISOString() : null;
