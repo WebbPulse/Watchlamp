@@ -1,4 +1,3 @@
-import { RelativeTime } from '@webbpulse/app-shell/time';
 import { useId } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -7,6 +6,8 @@ import { ProductMark } from '../components/ProductMark';
 import { StatusGlyph } from '../../../brand/StatusGlyph';
 import { StreetScene } from '../components/StreetScene';
 import { MonitorActions } from './actions/MonitorActions';
+import { CheckTime } from './CheckTime';
+import { formatMs } from './config';
 import {
   describeGroupCount,
   describeInterval,
@@ -15,6 +16,8 @@ import {
   groupMonitors,
   hasBeenChecked,
   lastCheckedAt,
+  lastResponseMs,
+  NOT_CHECKED_YET,
   reportsLastCheck,
   shortTarget,
   STATE_LABELS,
@@ -39,7 +42,7 @@ interface MonitorCardProps {
 
 /**
  * One monitor as a paper card: its state as a shape and a word, its name and
- * target, its last check when the API reports check times, and its interval.
+ * target, when it was last checked and how long that took, and its interval.
  *
  * @param props - The monitor and whether last checks are reported.
  * @returns The card as a list item.
@@ -48,6 +51,7 @@ function MonitorCard({ monitor, showLastCheck }: MonitorCardProps) {
   const state = displayState(monitor);
   const checked = hasBeenChecked(monitor);
   const checkedAt = lastCheckedAt(monitor);
+  const responseMs = lastResponseMs(monitor);
   return (
     <li className="wl-monitor" data-state={state}>
       <span className="wl-monitor-tile">
@@ -68,12 +72,18 @@ function MonitorCard({ monitor, showLastCheck }: MonitorCardProps) {
       <div className="wl-monitor-facts">
         <span className="wl-monitor-state">
           {state === 'unknown' && !checked
-            ? 'No checks yet'
+            ? NOT_CHECKED_YET
             : STATE_LABELS[state]}
         </span>
         {showLastCheck && checkedAt !== null ? (
-          <RelativeTime value={checkedAt} className="wl-num" />
+          <CheckTime value={checkedAt} />
         ) : null}
+        {responseMs === null ? null : (
+          <span className="wl-num">
+            <span className="wl-visually-hidden">Response time </span>
+            {formatMs(responseMs)}
+          </span>
+        )}
         {showLastCheck && checkedAt === null && checked ? (
           <span>Last check not reported</span>
         ) : null}

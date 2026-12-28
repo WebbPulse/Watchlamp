@@ -33,7 +33,7 @@ describe('StateBadge', () => {
     ['up', false, 'up', 'Up'],
     ['down', false, 'down', 'Down'],
     ['degraded', false, 'degraded', 'Degraded'],
-    ['pending', false, 'unknown', 'No checks yet'],
+    ['pending', false, 'unknown', 'Not checked yet'],
     ['up', true, 'paused', 'Paused'],
   ])(
     'pairs a %s monitor (paused: %s) with the %s shape and the word %s',

@@ -21,6 +21,9 @@ export const STATE_LABELS: Readonly<Record<DisplayState, string>> = {
   unknown: 'Unknown',
 };
 
+/** What stands in for the state of a monitor waiting on its first check. */
+export const NOT_CHECKED_YET = 'Not checked yet';
+
 /**
  * Maps a monitor to the state it is drawn in. A paused monitor reads as
  * paused whatever its last state, and a monitor still waiting on its first
@@ -56,8 +59,8 @@ export function hasBeenChecked(
 }
 
 /**
- * The time of the monitor's last check, when the API reports one. The API
- * adds `last_checked_at` with UPTM-104; until then this is always null.
+ * The time of the monitor's last check. It is null before the first check, and
+ * for a monitor last checked before the API kept the time.
  *
  * @param monitor - The monitor.
  * @returns The ISO timestamp, or null when none is reported.
@@ -69,8 +72,20 @@ export function lastCheckedAt(
 }
 
 /**
- * Whether any of the monitors carries a last-check time, so the column is
- * drawn only once the API reports it.
+ * How long the target took to answer the monitor's last check.
+ *
+ * @param monitor - The monitor.
+ * @returns The milliseconds, or null when none is reported.
+ */
+export function lastResponseMs(
+  monitor: Pick<Monitor, 'last_response_ms'>
+): number | null {
+  return monitor.last_response_ms ?? null;
+}
+
+/**
+ * Whether any of the monitors carries a last-check time, so a list without
+ * one does not repeat that it is missing on every card.
  *
  * @param monitors - The monitors shown.
  * @returns True when at least one has a last-check time.
