@@ -1,5 +1,5 @@
 /** The address for support, privacy, legal and security questions. */
-export const CONTACT_EMAIL = 'support@webbpulse.com';
+export const CONTACT_EMAIL = 'support@watchlamp.dev';
 
 /** Who runs Watchlamp and is the other party to its terms. */
 export const LEGAL_PARTY = 'WebbPulse';
