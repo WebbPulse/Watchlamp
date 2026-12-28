@@ -1,9 +1,9 @@
 """An email sink's recipient confirms through the link staging really mails it.
 
-Staging alone receives mail, so the case skips everywhere else. It is the one case that writes
-to a deployed stage: as the first isolation test account it creates an email sink addressed to a
-label of its own on the staging mailbox, and deletes it afterwards. The recipient's confirmation
-record stays in that test org, because no route deletes one.
+Staging alone receives mail, so the case skips everywhere else. As the first isolation test
+account it creates an email sink addressed to a label of its own on the staging mailbox, and
+deletes it afterwards. The recipient's confirmation record stays in that test org, because no
+route deletes one.
 
 Failures name statuses and counts only, never the message, the link or its token.
 """

@@ -31,6 +31,9 @@ READINESS_PATH: Final = "/ping"
 ACTIVE_TABLE_STATUS: Final = "ACTIVE"
 """The DescribeTable status `/ready` requires of the main table."""
 
+E2E_TARGET_ENVIRONMENT: Final = "staging"
+"""The one environment that serves the switchable e2e target."""
+
 
 def table_ready(settings: Settings) -> bool:
     """Describe the main table and report whether it is active, the `/ready` probe.
@@ -111,6 +114,22 @@ def _alerts_routers() -> Sequence[APIRouter]:
     return [router, deliveries_router, confirmations_router, unsubscribe_router, linear_router]
 
 
+def _e2e_target_routers(settings: Settings) -> Sequence[APIRouter]:
+    """Import and return the switchable e2e target's router on staging, and nothing anywhere else.
+
+    Args:
+        settings: The resolved application settings.
+
+    Returns:
+        The e2e target's router on staging, otherwise no router, so its paths answer 404.
+    """
+    if settings.environment != E2E_TARGET_ENVIRONMENT:
+        return []
+    from app.domains.e2e_target.router import router  # noqa: PLC0415
+
+    return [router]
+
+
 DOMAINS: Final = composition.DomainRegistry(
     [
         composition.Domain(
@@ -146,6 +165,13 @@ DOMAINS: Final = composition.DomainRegistry(
             title="Watchlamp identity",
             load_unprefixed_routers=_identity_routers,
             service_name_template=SERVICE_NAME_TEMPLATE,
+        ),
+        composition.Domain(
+            name="e2e-target",
+            title="Watchlamp staging e2e target",
+            load_unprefixed_routers=_e2e_target_routers,
+            service_name_template=SERVICE_NAME_TEMPLATE,
+            repositories=("main",),
         ),
     ]
 )

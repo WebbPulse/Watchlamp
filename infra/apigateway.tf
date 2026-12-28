@@ -16,7 +16,7 @@ module "api" {
 
   default_integration = null
 
-  routes = {
+  routes = merge({
     "GET /health" = { integration = "api", authorization_type = "NONE" }
     "GET /"       = { integration = "api" }
 
@@ -69,7 +69,7 @@ module "api" {
     "POST /v1/integrations/linear/complete"             = local.tenant_route
     "GET /v1/integrations/linear/sinks/{sink_id}/teams" = local.tenant_route
     "GET /v1/integrations/linear/callback"              = { integration = "api" }
-  }
+  }, local.e2e_target_routes)
 
   authorizer_id = local.staging_gate_enabled ? module.staging_access_gate[0].http_api_authorizer_id : null
 
