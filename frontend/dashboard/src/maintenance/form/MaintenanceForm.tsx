@@ -181,6 +181,7 @@ export function MaintenanceForm({
             edit({ components });
           }}
           error={errors.components}
+          prompt="Choose the monitors this work affects."
         />
         <div className="wl-maintenance-actions">
           <Button type="submit" loading={isBusy}>
