@@ -21,6 +21,7 @@ from app.settings import get_settings
 
 if TYPE_CHECKING:
     from mypy_boto3_dynamodb.service_resource import Table
+    from webbpulse.dynamodb import Page
 
 ORG = "org-a"
 OTHER_ORG = "org-b"
@@ -260,6 +261,69 @@ def test_open_and_recent_incidents_are_read_with_their_updates(
     assert [item["id"] for item in incidents["open"]] == ["i-open"]
     assert [item["id"] for item in incidents["recent"]] == ["i-recent"]
     assert incidents["open"][0]["updates"][0]["body"] == "Looking into it."
+
+
+def test_the_page_is_the_same_once_older_incidents_are_filled_in(
+    refresher: StatusPageRefresher, repositories: dict[str, Any], publisher: InMemoryStatusPublisher
+) -> None:
+    """A long incident resolved after the cutoff shows, whichever way the incidents are read."""
+    repositories["pages"].create(page("api", "mon-api"))
+    for item in (
+        incident("i-open", components=("mon-api",), resolved_at=None),
+        incident("i-long", components=("mon-api",), resolved_at=NOW - timedelta(days=14)),
+        incident("i-old", components=("mon-api",), resolved_at=NOW - timedelta(days=14, seconds=1)),
+    ):
+        repositories["incidents"].create(item, first_update(item))
+
+    refresher.refresh_monitors(ORG, set())
+    before = published(publisher, "api")["incidents"]
+    repositories["incidents"].fill_list_entries(ORG)
+    refresher.refresh_monitors(ORG, set())
+    after = published(publisher, "api")["incidents"]
+
+    assert [item["id"] for item in after["open"]] == ["i-open"]
+    assert [item["id"] for item in after["recent"]] == ["i-long"]
+    assert after == before
+
+
+def test_a_refresh_reads_no_more_incidents_as_history_grows(
+    refresher: StatusPageRefresher, repositories: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Incidents resolved before the cutoff add nothing to what a refresh reads."""
+    incidents: IncidentRepository = repositories["incidents"]
+    query = incidents.query
+    items_read: list[int] = []
+
+    def counted(*args: Any, **kwargs: Any) -> Page:
+        """Run a query and note how many items it read.
+
+        Args:
+            args: As the repository takes them.
+            kwargs: As the repository takes them.
+
+        Returns:
+            The page.
+        """
+        result = query(*args, **kwargs)
+        items_read.append(result.scanned_count)
+        return result
+
+    repositories["pages"].create(page("api", "mon-api"))
+    shown = incident("i-open", components=("mon-api",), resolved_at=None)
+    incidents.create(shown, first_update(shown))
+    incidents.fill_list_entries(ORG)
+    monkeypatch.setattr(incidents, "query", counted)
+
+    refresher.refresh_monitors(ORG, set())
+    before = sum(items_read)
+    items_read.clear()
+    for number in range(20):
+        old = incident(f"i-old-{number}", components=("mon-api",), resolved_at=NOW - timedelta(days=20))
+        incidents.create(old, first_update(old))
+    refresher.refresh_monitors(ORG, set())
+
+    assert before > 0
+    assert sum(items_read) == before
 
 
 def test_the_nightly_pass_rolls_every_page_over_to_the_new_day(

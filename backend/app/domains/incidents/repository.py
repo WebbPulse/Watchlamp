@@ -37,7 +37,7 @@ from app.domains.incidents.models import MonitorState
 from app.domains.incidents.records import Incident, IncidentUpdate
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
     from datetime import datetime
 
     from boto3.dynamodb.conditions import ConditionBase
@@ -51,8 +51,11 @@ STATE_PREFIX: Final = "MST#"
 LIST_SEGMENT: Final = "INCS#"
 ENDED_LIST: Final = "ended"
 STATE_ATTRIBUTE: Final = "state_json"
-LIST_FILLED_KEY: Final = "INCLIST"
-"""The sort key of the marker that an org's older incidents all have a list entry."""
+LIST_FILLED_KEY: Final = "INCLIST2"
+"""The sort key of the marker that an org's older incidents all have every list entry.
+
+Renamed when resolved incidents gained their entry by resolution time, so an org filled in
+before that is filled in once more."""
 FILL_BATCH_SIZE: Final = 25
 """Incidents filled in per transaction, each up to four of the hundred actions one may hold."""
 INTEGER_ATTRIBUTES: Final = ("version",)
@@ -340,26 +343,66 @@ class IncidentRepository(Repository):
         item = self.get(incident_key(org_id, incident_id), consistent=True)
         return _incident_from_item(item) if item is not None else None
 
-    def list_page(
-        self, org_id: str, *, limit: int, start_key: dict[str, Any] | None
-    ) -> tuple[list[Incident], dict[str, Any] | None]:
-        """Read one page of the org's incidents, newest id first.
+    def current(self, org_id: str, *, resolved_since: datetime) -> list[Incident]:
+        """Read the org's open incidents and the ones resolved since a time.
+
+        Reads only those once the org's older incidents have their entries. Until then it
+        reads the whole history, since an incident without an entry would be missed. It never
+        fills the entries in, so a caller needs no more than read access to the table.
+
+        The open list is read before the ended one, so an incident resolved between the two
+        reads is seen twice rather than missed, and only its resolved version is kept.
 
         Args:
             org_id: The org.
-            limit: The most incidents to return.
-            start_key: Where the previous page stopped, or None for the first page.
+            resolved_since: The earliest resolution to include.
 
         Returns:
-            The incidents and the key to resume after, None when there are no more.
+            The incidents, in no set order.
         """
-        page = self.query(
-            Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(INCIDENT_PREFIX),
-            limit=limit,
-            start_key=start_key,
-            ascending=False,
+        if not self._entries_filled(org_id):
+            return [
+                incident
+                for incident in self._all_incidents(org_id)
+                if incident.resolved_at is None or incident.resolved_at >= resolved_since
+            ]
+        since = resolved_since.astimezone(UTC).isoformat(timespec="microseconds")
+        sources = [
+            [_incident_from_item(item) for item in self.iter_all(pages, reason="completeness-check")]
+            for pages in (
+                self.query_pages(Key("PK").eq(list_pk(org_id, "open")), page_size=None, consistent=True),
+                self.query_pages(
+                    Key("PK").eq(ended_pk(org_id)) & Key("SK").gte(since), page_size=None, consistent=True
+                ),
+            )
+        ]
+        return newest_first(sources, limit=sum(map(len, sources))).incidents
+
+    def _entries_filled(self, org_id: str) -> bool:
+        """Say whether every incident of the org has its list entries.
+
+        Args:
+            org_id: The org.
+
+        Returns:
+            Whether the org's marker is stored.
+        """
+        return self.get({"PK": org_pk(org_id), "SK": LIST_FILLED_KEY}, consistent=True) is not None
+
+    def _all_incidents(self, org_id: str) -> Iterator[Incident]:
+        """Read every incident of the org from their own keys.
+
+        Args:
+            org_id: The org.
+
+        Yields:
+            Each incident.
+        """
+        pages = self.query_pages(
+            Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(INCIDENT_PREFIX), page_size=None, consistent=True
         )
-        return [_incident_from_item(item) for item in page.items], page.last_evaluated_key
+        for item in self.iter_all(pages, reason="completeness-check"):
+            yield _incident_from_item(item)
 
     def listed(
         self, org_id: str, wanted: IncidentFilter, *, limit: int, after: IncidentPosition | None
@@ -443,16 +486,11 @@ class IncidentRepository(Repository):
         Args:
             org_id: The org.
         """
-        marker = {"PK": org_pk(org_id), "SK": LIST_FILLED_KEY}
-        if self.get(marker, consistent=True) is not None:
+        if self._entries_filled(org_id):
             return
-        pages = self.query_pages(
-            Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(INCIDENT_PREFIX), page_size=None, consistent=True
-        )
-        incidents = (_incident_from_item(item) for item in self.iter_all(pages, reason="bulk-edit"))
-        for batch in batched(incidents, FILL_BATCH_SIZE, strict=False):
+        for batch in batched(self._all_incidents(org_id), FILL_BATCH_SIZE, strict=False):
             self._fill_batch(batch)
-        self.put(marker)
+        self.put({"PK": org_pk(org_id), "SK": LIST_FILLED_KEY})
 
     def _fill_batch(self, incidents: Sequence[Incident]) -> None:
         """Store the entries of the incidents that have not changed since they were read.

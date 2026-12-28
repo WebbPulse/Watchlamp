@@ -455,7 +455,7 @@ async def test_an_unconfirmed_failure_never_opens(
 
     assert dispatcher.sent == []
     assert len(confirmer.requests) == 6
-    incidents, _ = repository.list_page(ORG, limit=10, start_key=None)
+    incidents, _ = repository.listed(ORG, IncidentFilter(), limit=10, after=None)
     assert incidents == []
 
 
@@ -468,7 +468,7 @@ async def test_a_redelivered_result_opens_nothing_more(
 
     assert again.effects == (NoOp(reason="duplicate"),)
     assert len(opened(dispatcher)) == 1
-    incidents, _ = repository.list_page(ORG, limit=10, start_key=None)
+    incidents, _ = repository.listed(ORG, IncidentFilter(), limit=10, after=None)
     assert len(incidents) == 1
 
 
@@ -486,7 +486,7 @@ async def test_a_lost_race_retries_and_opens_one_incident(
 
     assert outcome.effects == (NoOp(reason="duplicate"),)
     assert dispatcher.sent == []
-    incidents, _ = repository.list_page(ORG, limit=10, start_key=None)
+    incidents, _ = repository.listed(ORG, IncidentFilter(), limit=10, after=None)
     assert len(incidents) == 1
 
 
@@ -533,7 +533,7 @@ async def test_a_flap_reopens_a_new_incident(
     assert first.incident_id != second.incident_id
     assert first.dedup_key != second.dedup_key
     assert second.started_at == at(3)
-    incidents, _ = repository.list_page(ORG, limit=10, start_key=None)
+    incidents, _ = repository.listed(ORG, IncidentFilter(), limit=10, after=None)
     assert sorted(incident.status for incident in incidents) == ["investigating", "resolved"]
 
 

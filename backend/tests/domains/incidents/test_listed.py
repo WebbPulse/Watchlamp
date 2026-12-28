@@ -12,7 +12,7 @@ from app.domains.incidents import repository as repository_module
 from app.domains.incidents.listing import IncidentFilter, IncidentPosition, IncidentState, newest_first
 from app.domains.incidents.models import deterministic_incident_id
 from app.domains.incidents.records import Incident, IncidentUpdate
-from app.domains.incidents.repository import IncidentRepository, incident_key
+from app.domains.incidents.repository import IncidentRepository, incident_key, org_pk
 from app.settings import get_settings
 
 if TYPE_CHECKING:
@@ -281,6 +281,50 @@ def test_older_incidents_are_filled_in_once(repository: ObservedRepository) -> N
     repository.items_read = 0
     repository.listed(ORG, IncidentFilter(state="open"), limit=5, after=None)
     assert repository.items_read == 1
+
+
+def test_current_incidents_cost_no_more_as_history_grows(repository: ObservedRepository) -> None:
+    """Only the open incidents and those resolved since the cutoff are read, however many came before."""
+    cutoff = T0 + timedelta(minutes=200)
+    long_running = _incident(0).model_copy(update={"resolved_at": cutoff})
+    expected = _store(repository, _incident(201), _incident(1, state="open"), long_running)
+    repository.fill_list_entries(ORG)
+
+    def items_read() -> int:
+        """Read the current incidents.
+
+        Returns:
+            How many items the read cost.
+        """
+        repository.items_read = 0
+        current = repository.current(ORG, resolved_since=cutoff)
+        assert {incident.incident_id for incident in current} == set(expected)
+        return repository.items_read
+
+    before = items_read()
+    _store(repository, *(_incident(minute) for minute in range(2, 62)))
+
+    assert before == items_read() == len(expected)
+
+
+def test_current_incidents_include_those_without_entries_before_and_after_the_fill(
+    repository: ObservedRepository,
+) -> None:
+    """An org marked done before the ended entries existed is read whole, then filled in once more."""
+    cutoff = T0 + timedelta(minutes=5)
+    long_running = _incident(1).model_copy(update={"resolved_at": cutoff})
+    expected = _store_without_entry(repository, _incident(6), long_running, _incident(0, state="open"))
+    _store_without_entry(repository, _incident(2), _incident(7, org_id=OTHER_ORG))
+    repository.put({"PK": org_pk(ORG), "SK": "INCLIST"})
+
+    before = repository.current(ORG, resolved_since=cutoff)
+    repository.fill_list_entries(ORG)
+    repository.items_read = 0
+    after = repository.current(ORG, resolved_since=cutoff)
+
+    assert {incident.incident_id for incident in before} == set(expected)
+    assert {incident.incident_id for incident in after} == set(expected)
+    assert repository.items_read == len(expected)
 
 
 def test_a_later_page_fills_in_older_incidents_too(repository: ObservedRepository) -> None:

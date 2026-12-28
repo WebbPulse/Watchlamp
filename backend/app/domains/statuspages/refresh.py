@@ -22,7 +22,6 @@ from app.domains.statuspages.render import RECENT_INCIDENT_DAYS, IncidentHistory
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
     from datetime import date
-    from typing import Any
 
     from app.domains.incidents.listing import UpdatePosition
     from app.domains.incidents.records import Incident, IncidentUpdate
@@ -93,18 +92,15 @@ class StateSource(Protocol):
 class IncidentSource(Protocol):
     """Where incidents and their updates are read from, as `IncidentRepository` reads them."""
 
-    def list_page(
-        self, org_id: str, *, limit: int, start_key: dict[str, Any] | None
-    ) -> tuple[list[Incident], dict[str, Any] | None]:
-        """Read one page of the org's incidents.
+    def current(self, org_id: str, *, resolved_since: datetime) -> list[Incident]:
+        """Read the org's open incidents and the ones resolved since a time.
 
         Args:
             org_id: The org.
-            limit: The most incidents to return.
-            start_key: Where the previous page stopped.
+            resolved_since: The earliest resolution to include.
 
         Returns:
-            The incidents and the key to resume after.
+            The incidents.
         """
         ...
 
@@ -304,8 +300,8 @@ class StatusPageRefresher:
     def _incidents(self, org_id: str, now: datetime) -> list[IncidentHistory]:
         """Read the org's open and recently resolved incidents with their updates.
 
-        Updates are read only for incidents a page can show, so an org's long history costs
-        one read per incident item and none per old update.
+        Only incidents a page can show are read, with their updates, so an org's long history
+        costs nothing once its older incidents have their list entries.
 
         Args:
             org_id: The org.
@@ -315,17 +311,10 @@ class StatusPageRefresher:
             The incidents a page may show.
         """
         cutoff = now - timedelta(days=RECENT_INCIDENT_DAYS)
-        histories: list[IncidentHistory] = []
-        start_key: dict[str, Any] | None = None
-        while True:
-            incidents, start_key = self.incidents.list_page(org_id, limit=READ_PAGE_SIZE, start_key=start_key)
-            histories.extend(
-                IncidentHistory(incident=incident, updates=self._updates(org_id, incident.incident_id))
-                for incident in incidents
-                if incident.resolved_at is None or incident.resolved_at >= cutoff
-            )
-            if start_key is None:
-                return histories
+        return [
+            IncidentHistory(incident=incident, updates=self._updates(org_id, incident.incident_id))
+            for incident in self.incidents.current(org_id, resolved_since=cutoff)
+        ]
 
     def _updates(self, org_id: str, incident_id: str) -> list[IncidentUpdate]:
         """Read every update posted on an incident.
