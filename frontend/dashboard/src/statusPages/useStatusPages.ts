@@ -9,6 +9,7 @@ import { useCallback, useEffect } from 'react';
 import type { WatchlampApi } from '../api/client';
 import { totalOf, useCachedTotal, type ListTotal } from '../api/listTotal';
 import type { StatusPage } from '../api/schemas';
+import { statusPagesKey } from './queryKeys';
 
 /** What {@link useStatusPages} returns. */
 export interface StatusPages {
@@ -26,18 +27,6 @@ export interface StatusPages {
   readonly fetchNext: () => void;
   /** Starts again from page one. */
   readonly refetch: () => void;
-}
-
-/**
- * The query key the status page list is cached under.
- *
- * @param source - The source the client reads from.
- * @returns The key.
- */
-export function statusPagesKey(
-  source: WatchlampApi['source']
-): readonly string[] {
-  return ['status-pages', source];
 }
 
 /**

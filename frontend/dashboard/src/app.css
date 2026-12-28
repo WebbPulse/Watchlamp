@@ -1093,6 +1093,126 @@ code,
   min-width: 0;
 }
 
+.wl-components,
+.wl-preview,
+.wl-preview-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wl-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-component {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  padding: var(--wl-space-sm) var(--wl-space-md);
+  background: var(--wl-surface);
+  border: 1px solid var(--wl-line);
+  border-radius: var(--wl-radius-row);
+}
+
+.wl-component[data-dragged='true'] {
+  opacity: 0.55;
+}
+
+.wl-component[data-drop]::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  height: 3px;
+  border-radius: var(--wl-radius-pill);
+  background: var(--wl-focus);
+}
+
+.wl-component[data-drop='before']::after {
+  top: -0.4rem;
+}
+
+.wl-component[data-drop='after']::after {
+  bottom: -0.4rem;
+}
+
+.wl-component-handle {
+  padding: 0.5rem 0.25rem;
+  color: var(--wl-muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.wl-component-monitor {
+  margin: 0;
+  color: var(--wl-muted);
+  font-size: var(--wl-size-small);
+}
+
+.wl-component-actions {
+  display: flex;
+  align-items: center;
+}
+
+.wl-component-actions [aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.wl-component-fields {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.wl-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.wl-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: var(--wl-space-sm) var(--wl-space-md);
+  background: var(--wl-state-down-soft);
+  border: 2px solid var(--wl-state-down);
+  border-radius: var(--wl-radius-row);
+}
+
+.wl-conflict > p {
+  margin: 0;
+}
+
+.wl-preview-section {
+  padding: var(--wl-space-sm) var(--wl-space-md);
+  border: 1px solid var(--wl-line);
+  border-radius: var(--wl-radius-row);
+}
+
+.wl-preview-group {
+  margin: 0 0 0.375rem;
+  font-weight: 700;
+}
+
+.wl-preview-unnamed {
+  color: var(--wl-muted);
+  font-style: italic;
+}
+
+@media (max-width: 640px) {
+  .wl-component-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .wl-session-pending {
   min-height: 100vh;
   display: grid;

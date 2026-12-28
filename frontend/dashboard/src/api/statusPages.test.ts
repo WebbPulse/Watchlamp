@@ -53,3 +53,18 @@ describe('createStatusPagesApi', () => {
     expect(new URL(seen[0]!.url).pathname).toBe('/v1/status-pages/page%2F1');
   });
 });
+
+describe('update', () => {
+  it('sends the version and components as a PATCH', async () => {
+    const { statusPages, seen } = statusPagesAnswering(page);
+    const { components } = page!;
+
+    await expect(
+      statusPages.update('page/1', { version: 3, components })
+    ).resolves.toEqual(page);
+
+    expect(seen[0]!.method).toBe('PATCH');
+    expect(new URL(seen[0]!.url).pathname).toBe('/v1/status-pages/page%2F1');
+    await expect(seen[0]!.json()).resolves.toEqual({ version: 3, components });
+  });
+});
