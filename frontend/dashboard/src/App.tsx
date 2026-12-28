@@ -28,9 +28,14 @@ import {
 } from './maintenance/paths';
 import { EditMonitorPage } from './monitors/form/EditMonitorPage';
 import { NewMonitorPage } from './monitors/form/NewMonitorPage';
+import { CheckHistoryPage } from './monitors/history/CheckHistoryPage';
 import { MonitorDetailPage } from './monitors/MonitorDetailPage';
 import { MonitorListPage } from './monitors/MonitorListPage';
-import { EDIT_MONITOR_PATH, NEW_MONITOR_PATH } from './monitors/paths';
+import {
+  EDIT_MONITOR_PATH,
+  MONITOR_CHECKS_PATH,
+  NEW_MONITOR_PATH,
+} from './monitors/paths';
 import { NAV_ITEMS } from './navigation';
 import { ComingSoonPage } from './pages/ComingSoonPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -108,6 +113,10 @@ export function App({ api, auth, apiBaseUrl }: AppProps) {
               <Route
                 path="/monitors/:monitorId"
                 element={<MonitorDetailPage />}
+              />
+              <Route
+                path={MONITOR_CHECKS_PATH}
+                element={<CheckHistoryPage />}
               />
               <Route path={ALERTS_PATH} element={<AlertChannelsPage />} />
               <Route

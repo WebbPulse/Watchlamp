@@ -3,6 +3,7 @@ import {
   type PolledQueryResult,
 } from '@webbpulse/api-client/react';
 import { useId, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 
 import { useWatchlampApi } from '../../api/context';
 import type { Monitor } from '../../api/schemas';
@@ -15,6 +16,7 @@ import { CheckFacts } from '../checks/CheckFacts';
 import type { CheckResult, DailyUptime } from '../checks/schemas';
 import { checkKey } from '../checks/words';
 import { hasBeenChecked } from '../display';
+import { monitorChecksPath } from '../paths';
 import './detail.css';
 import { ResponseChart } from './ResponseChart';
 import { UptimeBar } from './UptimeBar';
@@ -207,6 +209,7 @@ function StoredHistory({ monitor }: MonitorHistoryProps) {
         <QueryContent query={recent} subject="recent checks">
           {({ items }) => <RecentChecks checks={items} />}
         </QueryContent>
+        <Link to={monitorChecksPath(monitorId)}>All checks</Link>
       </HistoryCard>
     </>
   );
