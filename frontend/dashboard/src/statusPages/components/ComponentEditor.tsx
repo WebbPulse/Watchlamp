@@ -2,7 +2,7 @@ import { errorMessage } from '@webbpulse/api-client';
 import { Button, Combobox } from '@webbpulse/ui';
 import { useId, useRef, useState, type SyntheticEvent } from 'react';
 
-import type { StatusPage } from '../../api/schemas';
+import type { StatusPageDetail } from '../../api/schemas';
 import { ErrorState } from '../../components/states';
 import { shortTarget } from '../../monitors/display';
 import { ComponentPreview } from './ComponentPreview';
@@ -37,7 +37,7 @@ function dropEdgeAt(drag: Drag | null, index: number): DropEdge | undefined {
 /** Props for {@link ComponentEditor}. */
 export interface ComponentEditorProps {
   /** The status page whose components are edited. */
-  readonly page: StatusPage;
+  readonly page: StatusPageDetail;
 }
 
 /**

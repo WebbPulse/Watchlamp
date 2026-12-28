@@ -4,8 +4,10 @@
 
 import {
   statusPageSchema,
+  type CustomDomainStatus,
   type PageComponent,
   type StatusPage,
+  type StatusPageDetail,
   type StatusPageList,
 } from '../api/schemas';
 import { STATUS_PAGE_LIST_SIZE, type StatusPagesApi } from '../api/statusPages';
@@ -49,6 +51,40 @@ const SEEDS: readonly StatusPageSeed[] = [
     components: [],
   },
 ];
+
+/** The fixture domain whose page record is found and certificate is not. */
+const HALF_SET_UP_DOMAIN = 'status.example.com';
+
+/**
+ * The state of a fixture page's custom domain. The seeded domain still needs
+ * its certificate record, and any other one still needs its first record.
+ *
+ * @param page - The status page.
+ * @returns The state, or null without a custom domain.
+ */
+function fixtureDomainStatus(page: StatusPage): CustomDomainStatus | null {
+  const { custom_domain: domain, page_id: pageId } = page;
+  if (domain === null) {
+    return null;
+  }
+  const isHalfSetUp = domain === HALF_SET_UP_DOMAIN;
+  return {
+    state: 'pending_dns',
+    reason: isHalfSetUp ? 'validation_record_missing' : 'cname_missing',
+    target: {
+      name: domain,
+      type: 'CNAME',
+      value: `${pageId}.status.example.net`,
+    },
+    validation_record: isHalfSetUp
+      ? {
+          name: `_3f1c0a9e7b5d42688c1e.${domain}`,
+          type: 'CNAME',
+          value: '_a94d1c7e20b84f35a6d2.validations.example.net',
+        }
+      : null,
+  };
+}
 
 /**
  * Builds the default scenario's status pages.
@@ -114,7 +150,7 @@ export function createFixtureStatusPages({
         total: cursor === undefined ? pages.length : null,
       };
     },
-    async get(pageId, { signal } = {}): Promise<StatusPage> {
+    async get(pageId, { signal } = {}): Promise<StatusPageDetail> {
       const path = `/v1/status-pages/${pageId}`;
       await answer(path, signal);
       const page = pages.find((item) => item.page_id === pageId);
@@ -126,9 +162,9 @@ export function createFixtureStatusPages({
           path,
         });
       }
-      return page;
+      return { ...page, custom_domain_status: fixtureDomainStatus(page) };
     },
-    async update(pageId, { version, components }): Promise<StatusPage> {
+    async update(pageId, { version, ...change }): Promise<StatusPage> {
       const path = `/v1/status-pages/${pageId}`;
       await answer(path, undefined);
       const index = pages.findIndex((item) => item.page_id === pageId);
@@ -153,7 +189,7 @@ export function createFixtureStatusPages({
       }
       const updated = statusPageSchema.parse({
         ...current,
-        components,
+        ...change,
         version: version + 1,
         updated_at: new Date().toISOString(),
       });
