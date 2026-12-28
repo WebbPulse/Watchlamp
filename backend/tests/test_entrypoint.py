@@ -44,6 +44,8 @@ def test_entrypoint_builds_every_route() -> None:
         "/v1/org/invites/{invite_id}/resend",
         "/v1/org/members",
         "/v1/org/members/{user_id}",
+        "/v1/org/memberships",
+        "/v1/org/switch",
         "/v1/api-keys",
         "/v1/api-keys/{key_id}",
         "/v1/api-keys/{key_id}/rotate",

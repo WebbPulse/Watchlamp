@@ -90,6 +90,7 @@ RESOURCE_KINDS: Final = (
         "sink_id",
         ("/v1/alert-sinks/{sink_id}", "/v1/integrations/linear/sinks/{sink_id}/teams"),
     ),
+    ResourceKind("/v1/org/memberships", "org_id", ()),
     ResourceKind("/v1/org/members", "user_id", ()),
     ResourceKind("/v1/org/invites", "invite_id", ()),
     ResourceKind("/v1/api-keys", "key_id", ()),

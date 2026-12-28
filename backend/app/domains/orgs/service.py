@@ -1,8 +1,9 @@
 """What an org's people may do to its membership.
 
-Any member may list the members and leave. Only an owner may invite, change roles or remove
-someone else. An org whose membership was never written belongs to the account whose users row
-names it; that account's first change writes it down, and a read never does.
+Any member may list the members, leave, and switch to another org they belong to. Only an owner
+may invite, change roles or remove someone else. An org whose membership was never written
+belongs to the account whose users row names it; that account's first change writes it down, and
+a read never does.
 
 An invite works only while its sender owns the org. A sender who stops being an owner has their
 invites revoked right after, and again before they next become one, so a revocation that failed
@@ -26,7 +27,17 @@ from app.domains.identity.users import new_org_id
 from app.domains.monitors.plans import MAX_SEATS
 from app.domains.orgs.invite_mail import INVITE_TTL
 from app.domains.orgs.membership import membership_of, owner_of
-from app.domains.orgs.models import AcceptedInvite, Invite, InviteCreate, Member, MemberList, Role
+from app.domains.orgs.models import (
+    AcceptedInvite,
+    Invite,
+    InviteCreate,
+    Member,
+    MemberList,
+    OrgMembership,
+    OrgMembershipList,
+    Role,
+    SwitchedOrg,
+)
 from app.domains.orgs.refusals import OrgRefusalError, Refusal
 from app.domains.orgs.repository import iso
 
@@ -150,6 +161,58 @@ class OrgService:
         caller = self._caller(person)
         stored = self.repository.members(person.org_id)
         return MemberList(items=stored or [caller], seat_limit=MAX_SEATS[self.repository.plan(person.org_id)])
+
+    def memberships(self, person: Person) -> OrgMembershipList:
+        """List the orgs the caller belongs to, whichever of them the access token names.
+
+        Args:
+            person: The caller.
+
+        Returns:
+            The orgs, the one joined first leading. None is current when the caller was removed
+            from the org the token names.
+        """
+        user = self.users.get(person.user_id)
+        stored = self.repository.orgs_of(person.user_id)
+        unwritten = [user.org_id] if user is not None and user.org_id not in stored else []
+        found = [
+            (org_id, membership_of(self.repository, self.users, org_id=org_id, user_id=person.user_id))
+            for org_id in (*stored, *unwritten)
+        ]
+        items = [
+            OrgMembership(org_id=org_id, role=member.role, joined_at=member.joined_at, current=org_id == person.org_id)
+            for org_id, member in found
+            if member is not None
+        ]
+        return OrgMembershipList(items=sorted(items, key=lambda item: (item.joined_at, item.org_id)))
+
+    def switch(self, person: Person, org_id: str) -> SwitchedOrg:
+        """Act in another org the caller belongs to, from the next access token.
+
+        The org left behind is written down first if it never was, so the caller can return to it.
+
+        Args:
+            person: The caller.
+            org_id: The org to act in.
+
+        Returns:
+            The org and the caller's role in it.
+
+        Raises:
+            OrgRefusalError: `NOT_FOUND` when the caller is not in the org, whether or not it
+                exists, or `CONFLICT` when the account moved meanwhile.
+        """
+        member = membership_of(self.repository, self.users, org_id=org_id, user_id=person.user_id)
+        user = self.users.get(person.user_id)
+        if member is None or user is None:
+            raise OrgRefusalError(Refusal.NOT_FOUND)
+        if user.org_id != org_id:
+            self._write_down(user.org_id, owner_of(user))
+            self.repository.switch(user.id, old=user.org_id, new=org_id)
+            _log.info(
+                "account switched org", extra={"org_id": org_id, "from_org_id": user.org_id, "member_id": user.id}
+            )
+        return SwitchedOrg(org_id=org_id, role=member.role)
 
     def change_role(self, person: Person, user_id: str, role: Role) -> Member:
         """Change a member's role, revoking the pending invites of an owner who is demoted.
