@@ -15,6 +15,7 @@ import {
 } from '../api/client';
 import { monitorSchema, type Monitor, type MonitorPage } from '../api/schemas';
 import { createFixtureStatusPages } from './fixtureStatusPages';
+import { createFixtureMaintenance } from './fixtureMaintenance';
 
 /** Which canned situation the fixture source plays. */
 export type FixtureScenario = 'default' | 'quiet' | 'empty' | 'error';
@@ -320,6 +321,20 @@ export function createFixtureApi(
   return {
     source: 'fixture',
     statusPages: createFixtureStatusPages({ scenario, delayMs }),
+    maintenance: createFixtureMaintenance({
+      refuse: fixtureError,
+      answer: async (path, signal) => {
+        await settle(delayMs, signal);
+        if (scenario === 'error') {
+          throw fixtureError(
+            503,
+            'SERVICE_UNAVAILABLE',
+            'Maintenance is unavailable right now.',
+            path
+          );
+        }
+      },
+    }),
     async listMonitors(list: ListOptions = {}): Promise<MonitorPage> {
       await settle(delayMs, list.signal);
       if (scenario === 'error') {

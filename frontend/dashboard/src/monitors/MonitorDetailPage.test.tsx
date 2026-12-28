@@ -8,7 +8,12 @@ import { describe, expect, it } from 'vitest';
 import type { WatchlampApi } from '../api/client';
 import type { Monitor } from '../api/schemas';
 import { createFixtureApi, fixtureMonitors } from '../fixtures/fixtureApi';
-import { dashboardAt, renderDashboard, unreadStatusPages } from '../test-utils';
+import {
+  dashboardAt,
+  renderDashboard,
+  unreadStatusPages,
+  unusedMaintenanceApi,
+} from '../test-utils';
 
 /**
  * Finds the fixture monitor with the given ID.
@@ -36,6 +41,7 @@ function apiReading(answers: readonly (Monitor | Error)[]) {
   const api: WatchlampApi = {
     source: 'live',
     statusPages: unreadStatusPages(),
+    maintenance: unusedMaintenanceApi,
     listMonitors: () => Promise.reject(new Error('not used')),
     getMonitor: (monitorId) => {
       reads.push(monitorId);
@@ -171,6 +177,7 @@ describe('MonitorDetailPage', () => {
     const api: WatchlampApi = {
       source: 'live',
       statusPages: unreadStatusPages(),
+      maintenance: unusedMaintenanceApi,
       listMonitors: () => Promise.reject(new Error('not used')),
       getMonitor: () => gate.promise,
     };

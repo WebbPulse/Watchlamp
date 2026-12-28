@@ -8,6 +8,10 @@ import type { ApiClient } from '@webbpulse/api-client';
 
 import type { DataSource } from '../config';
 import {
+  createLiveMaintenanceApi,
+  type MaintenanceApi,
+} from '../maintenance/api';
+import {
   monitorPageSchema,
   monitorSchema,
   type Monitor,
@@ -58,6 +62,8 @@ export interface WatchlampApi {
   getMonitor(monitorId: string, options?: ReadOptions): Promise<Monitor>;
   /** The org's status pages. */
   readonly statusPages: StatusPagesApi;
+  /** Schedules, reads, changes and cancels maintenance windows. */
+  readonly maintenance: MaintenanceApi;
 }
 
 /** What {@link createLiveApi} builds the client from. */
@@ -76,6 +82,7 @@ export function createLiveApi({ http }: LiveApiOptions): WatchlampApi {
   return {
     source: 'live',
     statusPages: createStatusPagesApi(http),
+    maintenance: createLiveMaintenanceApi(http),
     async listMonitors(options: ListOptions = {}): Promise<MonitorPage> {
       const response = await http.get(API_ROUTES.listMonitors.path, {
         parse: monitorPageSchema,
