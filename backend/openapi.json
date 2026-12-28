@@ -2552,6 +2552,35 @@
         "title": "SinkCreate",
         "type": "object"
       },
+      "SinkTestResult": {
+        "description": "How a test alert ended.\n\nAttributes:\n    status: Whether the channel accepted the test.\n    detail: Why it failed, or what part of a delivered test was left out.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "status": {
+            "enum": [
+              "delivered",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "SinkTestResult",
+        "type": "object"
+      },
       "SinkUpdate": {
         "additionalProperties": false,
         "description": "The body that changes an alert sink.\n\nAttributes:\n    name: A new label, or None to keep it.\n    enabled: Whether to deliver to it, or None to keep it. Enabling clears why it was\n        disabled.\n    config: A complete replacement configuration, or None to keep it. A secret it\n        leaves out keeps its stored value.\n    version: The sink version the change was written against.",
@@ -3939,6 +3968,54 @@
           }
         ],
         "summary": "Resend Confirmation",
+        "tags": [
+          "alert-sinks"
+        ]
+      }
+    },
+    "/v1/alert-sinks/{sink_id}/test": {
+      "post": {
+        "description": "Send one clearly labelled test alert through one of the caller's alert sinks.\n\nThe answer waits for the channel. No incident is opened, no other channel is used, and a\nfailure never disables the sink. An email sink mails only its confirmed recipients, within\nthe org's daily email allowance.\n\nArgs:\n    sink_id: The sink.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Opens the sink's secrets.\n    registry: The sink types.\n    quota: Counts the sink's tests per hour.\n    dependencies: What the sink draws on.\n\nReturns:\n    Whether the channel accepted the test, and why not.\n\nRaises:\n    HTTPException: 404 for an unknown sink, 409 for a disabled one, 422 for an unavailable\n        type, 429 past the sink's hourly limit, 503 when its secrets are unavailable.",
+        "operationId": "test_sink_v1_alert_sinks__sink_id__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sink_id",
+            "required": true,
+            "schema": {
+              "title": "Sink Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SinkTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "Test Sink",
         "tags": [
           "alert-sinks"
         ]

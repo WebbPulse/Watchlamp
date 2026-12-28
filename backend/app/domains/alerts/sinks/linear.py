@@ -442,4 +442,4 @@ def _build(dependencies: SinkDependencies) -> Sink:
     )
 
 
-SINK: Final = SinkPlugin(type="linear", config_model=LinearConfig, build=_build)
+SINK: Final = SinkPlugin(type="linear", config_model=LinearConfig, build=_build, keeps_alerts_open=True)

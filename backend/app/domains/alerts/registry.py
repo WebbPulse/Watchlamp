@@ -332,11 +332,14 @@ class SinkPlugin:
         type: The sink type.
         config_model: Validates the type's configuration.
         build: Builds the sink from the shared dependencies.
+        keeps_alerts_open: Whether the far end holds an alert open until it is resolved, so a
+            test alert has to be closed again.
     """
 
     type: SinkType
     config_model: type[SinkConfig]
     build: Callable[[SinkDependencies], Sink]
+    keeps_alerts_open: bool = False
 
 
 class DuplicateSinkTypeError(ValueError):

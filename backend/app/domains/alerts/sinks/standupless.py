@@ -223,4 +223,4 @@ def _build(dependencies: SinkDependencies) -> Sink:
     return StanduplessSink(dependencies.standupless_alerts_url, dependencies.clock, dependencies.http_transport)
 
 
-SINK: Final = SinkPlugin(type="standupless", config_model=StanduplessSinkConfig, build=_build)
+SINK: Final = SinkPlugin(type="standupless", config_model=StanduplessSinkConfig, build=_build, keeps_alerts_open=True)

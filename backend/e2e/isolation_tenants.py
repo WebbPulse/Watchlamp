@@ -99,6 +99,7 @@ RESOURCE_KINDS: Final = (
 ACTION_PATHS: Final = (
     "/v1/incidents/{incident_id}/updates",
     "/v1/alert-sinks/{sink_id}/recipients/resend",
+    "/v1/alert-sinks/{sink_id}/test",
     "/v1/org/invites/{invite_id}/resend",
     "/v1/api-keys/{key_id}/rotate",
 )
