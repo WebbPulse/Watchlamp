@@ -25,6 +25,7 @@ from app.domains.incidents.engine import (
     release_open_incident,
 )
 from app.domains.incidents.events import IncidentEvents
+from app.domains.incidents.listing import IncidentFilter
 from app.domains.incidents.models import (
     MonitorState,
     NoOp,
@@ -53,6 +54,7 @@ if TYPE_CHECKING:
     from app.domains.checks.results import StoredCheckResult
     from app.domains.checks.ssrf import VettedTarget
     from app.domains.incidents.engine import ResultRecorder
+    from app.domains.incidents.listing import IncidentState
 
 pytestmark = pytest.mark.anyio
 
@@ -397,6 +399,34 @@ async def test_incident_opens_after_two_confirmed_failures(
     stored = repository.monitor_state(ORG, MONITOR)
     assert stored.state.open_incident is not None
     assert stored.state.open_incident.incident_id == effect.incident_id
+
+
+async def test_the_org_list_follows_an_incident_the_checks_open_and_resolve(
+    engine: IncidentEngine, repository: IncidentRepository
+) -> None:
+    """The engine's own writes move an incident through the open and resolved lists."""
+
+    def listed(state: IncidentState) -> list[str]:
+        """Return the ids in one of the org's lists.
+
+        Args:
+            state: Which list.
+
+        Returns:
+            The incident ids, latest first.
+        """
+        page = repository.listed(ORG, IncidentFilter(state=state), limit=10, after=None)
+        return [incident.incident_id for incident in page.incidents]
+
+    assert listed("open") == []
+
+    await feed(engine, ["down", "down"])
+    [incident_id] = listed("open")
+    assert listed("resolved") == []
+
+    await feed(engine, ["up", "up"], start=2)
+    assert listed("open") == []
+    assert listed("resolved") == [incident_id]
 
 
 @pytest.mark.parametrize(("threshold", "failures_to_open"), [(1, 1), (3, 3), (5, 5)])
