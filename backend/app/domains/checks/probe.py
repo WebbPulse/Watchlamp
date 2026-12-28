@@ -145,13 +145,31 @@ def _classify_http_error(exc: httpx.HTTPError) -> _ProbeError:
         exc: The error from httpx.
 
     Returns:
-        The classified probe error.
+        The classified probe error. A request that breaks HTTP's own rules is described
+        without the library's message, which quotes the offending header value.
     """
     if isinstance(exc, httpx.TimeoutException):
         return _ProbeError(kind="timeout", detail=str(exc) or "request timed out")
+    if isinstance(exc, httpx.LocalProtocolError):
+        return _ProbeError(kind="connect", detail="the request could not be sent; check its headers")
     if _is_tls_error(exc):
         return _ProbeError(kind="tls", detail=str(exc) or "TLS handshake failed")
     return _ProbeError(kind="connect", detail=str(exc) or type(exc).__name__)
+
+
+def _refuse_unencodable_headers(headers: Mapping[str, str]) -> None:
+    """Refuse headers outside ASCII, which httpx raises on instead of sending.
+
+    Args:
+        headers: The check's headers, by name.
+
+    Raises:
+        _ProbeError: When a header is not ASCII. It names the header, never its value.
+    """
+    for name, value in headers.items():
+        if not (name.isascii() and value.isascii()):
+            msg = f"header {name!r} cannot be sent because it is not plain ASCII"
+            raise _ProbeError(kind="connect", detail=msg)
 
 
 async def _read_capped(response: httpx.Response) -> bytes:
@@ -241,8 +259,10 @@ class Prober:
             The final response's status, capped body, URL and timings.
 
         Raises:
-            _ProbeError: For blocked targets, DNS failures, transport errors and oversized bodies.
+            _ProbeError: For blocked targets, DNS failures, unsendable headers, transport
+                errors and oversized bodies.
         """
+        _refuse_unencodable_headers(config.headers)
         timeout_s = config.timeout_ms / 1000
         try:
             request = httpx.Request(

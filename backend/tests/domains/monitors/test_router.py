@@ -8,6 +8,7 @@ import pytest
 
 from app.domains.monitors.models import REDACTED
 from app.domains.monitors.repository import COUNT_ATTRIBUTE, COUNTER_SK, MonitorConflictError, monitor_key, org_pk
+from app.domains.monitors.secrets import seal_headers
 from app.settings import reset_settings_cache
 from tests.domains.monitors.conftest import ORG_A, ORG_B, auth_headers, monitor_body
 
@@ -15,6 +16,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastapi.testclient import TestClient
+    from httpx2 import Response
+    from webbpulse.identity.crypto import SecretEnvelope
 
     from app.domains.monitors.plans import Plan
     from app.domains.monitors.repository import MonitorRepository
@@ -110,6 +113,87 @@ def test_patch_seals_a_replacement_header_value(
     opened = opener.check_for(ORG_A, created["monitor_id"])
     assert opened is not None
     assert opened.headers == {"Authorization": "Bearer n3w", "X-Key": "k3y"}
+
+
+UNSENDABLE = [
+    ("X-Key", "s3cret-caf\u00e9"),
+    ("X-Key", "s3cret\nX-Injected: yes"),
+    ("X-Key", "s3cret\r"),
+    ("X-Key", "s3cret\x00"),
+    ("X-Key", " s3cret"),
+    ("X-Key", "s3cret\t"),
+    ("X-K\u00e9y", "s3cret"),
+    ("X Key", "s3cret"),
+    ("X-Key:", "s3cret"),
+    ("X-Key\n", "s3cret"),
+]
+
+
+def _assert_names_header(response: Response, name: str) -> None:
+    """Assert a response refuses one header by name, on the headers field, without its value.
+
+    Args:
+        response: The API's response.
+        name: The refused header.
+    """
+    assert response.status_code == 422, response.text
+    [detail] = response.json()["details"]
+    assert detail["field"] == "check.headers"
+    assert repr(name) in detail["message"]
+    assert "s3cret" not in response.text
+
+
+@pytest.mark.parametrize(("name", "value"), UNSENDABLE)
+def test_an_unsendable_header_is_refused_on_create(
+    client: TestClient, repository: MonitorRepository, name: str, value: str
+) -> None:
+    """A header no request can carry is refused by name, and nothing is stored."""
+    body = monitor_body(check={"url": "https://example.com/", "headers": {"X-Fine": "ok", name: value}})
+
+    response = client.post("/v1/monitors", json=body, headers=A)
+
+    _assert_names_header(response, name)
+    assert repository.monitor_count(ORG_A) == 0
+
+
+@pytest.mark.parametrize(("name", "value"), UNSENDABLE)
+def test_an_unsendable_header_is_refused_on_patch(client: TestClient, create: Create, name: str, value: str) -> None:
+    """A PATCH cannot bring in a header no request can carry, and the monitor is unchanged."""
+    path = f"/v1/monitors/{create()['monitor_id']}"
+    check = {"url": "https://example.com/health", "headers": {"Authorization": REDACTED, name: value}}
+
+    response = client.patch(path, json={"version": 1, "check": check}, headers=A)
+
+    _assert_names_header(response, name)
+    assert client.get(path, headers=A).json()["version"] == 1
+
+
+def test_every_sendable_header_is_accepted(create: Create, opener: MonitorHeaderOpener) -> None:
+    """Token punctuation in names, and inner spaces, tabs and an empty string in values, are kept."""
+    headers = {"X-Key_1.a!#$%&'*+^`|~": 'a b\tc ~!"', "X-Empty": ""}
+
+    created = create(check={"url": "https://example.com/", "headers": headers})
+
+    check = opener.check_for(ORG_A, created["monitor_id"])
+    assert check is not None
+    assert check.headers == headers
+
+
+def test_a_monitor_stored_with_an_unsendable_header_still_reads(
+    client: TestClient, create: Create, repository: MonitorRepository, envelope: SecretEnvelope
+) -> None:
+    """A row written before the rule reads, lists and takes changes that leave its check alone."""
+    monitor_id = create()["monitor_id"]
+    path = f"/v1/monitors/{monitor_id}"
+    stored = repository.find(ORG_A, monitor_id)
+    assert stored is not None
+    check = stored.monitor.check.model_copy(update={"headers": {"X K\u00e9y": REDACTED}})
+    sealed = seal_headers(envelope, {"X K\u00e9y": "caf\u00e9"}, org_id=ORG_A, monitor_id=monitor_id, stored={})
+    repository.replace(stored.monitor.model_copy(update={"check": check, "version": 2}), sealed, expected_version=1)
+
+    assert client.get(path, headers=A).json()["check"]["headers"] == {"X K\u00e9y": REDACTED}
+    assert len(client.get("/v1/monitors", headers=A).json()["items"]) == 1
+    assert client.patch(path, json={"version": 2, "name": "Renamed"}, headers=A).status_code == 200
 
 
 def test_a_redacted_header_on_create_is_refused(client: TestClient, repository: MonitorRepository) -> None:

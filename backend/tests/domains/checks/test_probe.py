@@ -264,6 +264,33 @@ async def test_request_carries_method_headers_and_body() -> None:
     assert sent.content == b'{"ping":1}'
 
 
+@pytest.mark.parametrize("headers", [{"X-Key": "s3cret-caf\u00e9"}, {"X-K\u00e9y": "s3cret"}])
+async def test_a_header_outside_ascii_is_a_failed_result(headers: dict[str, str]) -> None:
+    """A stored header that cannot be encoded fails its own check and leaves the shard running."""
+    probe, factory, _ = prober(ok)
+    failed, healthy = await probe.run_shard([make_config(headers=headers), make_config()])
+    assert (failed.outcome, failed.error_kind) == ("down", "connect")
+    assert failed.error_detail is not None
+    assert repr(next(iter(headers))) in failed.error_detail
+    assert "s3cret" not in failed.error_detail
+    assert healthy.outcome == "up"
+    assert len(factory.requests) == 1
+
+
+async def test_a_header_the_client_refuses_fails_without_its_value() -> None:
+    """The HTTP client quotes a value it refuses to send, and the result must not repeat it."""
+    backend = RecordingBackend(CANNED_OK)
+    probe = Prober(
+        region=REGION,
+        resolver=FakeResolver({"example.com": [[PUBLIC]]}),
+        transport_factory=lambda target: PinnedTransport(target, network_backend=backend),
+    )
+    result = await probe.check(make_config(headers={"X-Key": "s3cret\nX-Injected: yes"}))
+    assert (result.outcome, result.error_kind) == ("down", "connect")
+    assert result.error_detail == "the request could not be sent; check its headers"
+    assert backend.log.written == []
+
+
 async def test_status_mismatch_is_down() -> None:
     """A status outside the expected set is down with `status_mismatch`."""
     probe, _, _ = prober(lambda _r: httpx.Response(503))
