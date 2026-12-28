@@ -147,7 +147,8 @@ class MonitorUpdate(BaseModel):
     """A partial update to a monitor, guarded by the version the caller last read.
 
     A field left out, or sent as null, is kept as it is. A custom header sent back as the
-    redaction marker keeps its stored value, so a read-modify-write never erases a secret.
+    redaction marker keeps its stored value, so a read-modify-write never erases a secret,
+    unless the URL's scheme, host or port changes: then the marker is refused.
     """
 
     model_config = ConfigDict(extra="forbid")

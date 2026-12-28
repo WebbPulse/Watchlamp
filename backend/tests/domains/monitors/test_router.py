@@ -86,14 +86,77 @@ def test_echoing_a_redacted_check_keeps_the_secret(
 ) -> None:
     """Sending a read check straight back in a PATCH does not overwrite the stored secret."""
     created = create()
-    check = {**created["check"], "url": "https://example.org/"}
+    check = {**created["check"], "url": "https://example.com/status?deep=1"}
 
     response = client.patch(f"/v1/monitors/{created['monitor_id']}", json={"version": 1, "check": check}, headers=A)
 
     assert response.status_code == 200, response.text
     opened = opener.check_for(ORG_A, created["monitor_id"])
     assert opened is not None
-    assert str(opened.url) == "https://example.org/"
+    assert str(opened.url) == "https://example.com/status?deep=1"
+    assert opened.headers == {"Authorization": "Bearer s3cret"}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.com/health",
+        "https://example.org/health",
+        "https://api.example.com/health",
+        "https://example.com:8443/health",
+    ],
+    ids=["scheme", "host", "subdomain", "port"],
+)
+def test_a_new_origin_refuses_stored_header_values(
+    client: TestClient, create: Create, opener: MonitorHeaderOpener, url: str
+) -> None:
+    """A stored secret cannot be pointed at another origin, and the refusal names its header."""
+    monitor_id = create()["monitor_id"]
+    check = {"url": url, "headers": {"X-New": "typed", "Authorization": REDACTED}}
+
+    response = client.patch(f"/v1/monitors/{monitor_id}", json={"version": 1, "check": check}, headers=A)
+
+    assert response.status_code == 422
+    body = response.json()
+    assert body["error_code"] == "INVALID_HEADERS"
+    [detail] = body["details"]
+    assert detail["field"] == "check.headers"
+    assert "'Authorization'" in detail["message"]
+    assert "X-New" not in detail["message"]
+    opened = opener.check_for(ORG_A, monitor_id)
+    assert opened is not None
+    assert str(opened.url) == "https://example.com/health"
+    assert opened.headers == {"Authorization": "Bearer s3cret"}
+
+
+@pytest.mark.parametrize("headers", [{"Authorization": "Bearer n3w"}, {}], ids=["replaced", "removed"])
+def test_a_new_origin_takes_new_or_no_header_values(
+    client: TestClient, create: Create, opener: MonitorHeaderOpener, headers: dict[str, str]
+) -> None:
+    """Moving a monitor works once every header has a new value or is gone."""
+    monitor_id = create()["monitor_id"]
+    check = {"url": "https://example.org/", "headers": headers}
+
+    response = client.patch(f"/v1/monitors/{monitor_id}", json={"version": 1, "check": check}, headers=A)
+
+    assert response.status_code == 200, response.text
+    opened = opener.check_for(ORG_A, monitor_id)
+    assert opened is not None
+    assert opened.headers == headers
+
+
+def test_the_same_origin_written_differently_keeps_the_secret(
+    client: TestClient, create: Create, opener: MonitorHeaderOpener
+) -> None:
+    """Letter case in the host and a spelled-out default port are not a new origin."""
+    monitor_id = create()["monitor_id"]
+    check = {"url": "https://EXAMPLE.com:443/other", "headers": {"Authorization": REDACTED}}
+
+    response = client.patch(f"/v1/monitors/{monitor_id}", json={"version": 1, "check": check}, headers=A)
+
+    assert response.status_code == 200, response.text
+    opened = opener.check_for(ORG_A, monitor_id)
+    assert opened is not None
     assert opened.headers == {"Authorization": "Bearer s3cret"}
 
 

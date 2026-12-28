@@ -20,7 +20,7 @@ from webbpulse.listing import PagedResponse, include_total_query
 from webbpulse.pagination import PageResult
 
 from app.crypto import master_key_source
-from app.domains.checks.models import Outcome
+from app.domains.checks.models import CheckConfig, Outcome
 from app.domains.checks.results import ResultEntry, ResultQuery, ResultRepository, result_repository
 from app.domains.incidents.repository import incident_repository
 from app.domains.monitors import service
@@ -32,7 +32,13 @@ from app.domains.monitors.repository import (
     MonitorRepository,
     monitor_repository,
 )
-from app.domains.monitors.secrets import MissingHeaderValueError, monitor_header_envelope, seal_headers
+from app.domains.monitors.secrets import (
+    MissingHeaderValueError,
+    MovedHeaderValueError,
+    monitor_header_envelope,
+    refuse_moved_values,
+    seal_headers,
+)
 from app.domains.monitors.shards import ShardMembership, shard_membership
 from app.domains.monitors.uptime import MonitorUptime
 from app.domains.statuspages.rollups import RollupRepository, rollup_repository
@@ -232,32 +238,55 @@ def _header_refusal(error: MissingHeaderValueError | MasterKeyUnavailable) -> HT
     return _error(status.HTTP_503_SERVICE_UNAVAILABLE, SECRETS_UNAVAILABLE, message)
 
 
+def _moved_refusal(error: MovedHeaderValueError) -> HTTPException:
+    """Turn stored header values kept across an origin change into a 422 on the headers field.
+
+    Args:
+        error: Which headers need a new value, and why.
+
+    Returns:
+        The exception to raise, with `details` shaped as a validation error's.
+    """
+    message = str(error)
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail={
+            "message": message,
+            "error_code": INVALID_HEADERS,
+            "details": [{"field": "check.headers", "message": message, "type": "moved_header_value"}],
+        },
+    )
+
+
 def _sealed(
     envelope: SecretEnvelope,
-    headers: dict[str, str],
+    check: CheckConfig,
     *,
     org_id: str,
     monitor_id: str,
-    stored: dict[str, SealedSecret],
+    stored: StoredMonitor,
 ) -> dict[str, SealedSecret]:
-    """Seal a request's header values, refusing what cannot be sealed.
+    """Seal a replacement check's header values, refusing what cannot be sealed or kept.
 
     Args:
         envelope: The monitor header envelope.
-        headers: The headers from the request.
+        check: The check from the request.
         org_id: The caller's org.
         monitor_id: The monitor from the request.
-        stored: The sealed values currently stored.
+        stored: The monitor as it is stored.
 
     Returns:
         The sealed value of each header, by name.
 
     Raises:
-        HTTPException: 422 for a redacted header with no stored value, 503 when no master
-            key is available.
+        HTTPException: 422 for a redacted header with no stored value or on a URL with a new
+            origin, 503 when no master key is available.
     """
     try:
-        return seal_headers(envelope, headers, org_id=org_id, monitor_id=monitor_id, stored=stored)
+        refuse_moved_values(check.headers, current=stored.monitor.check.url, target=check.url)
+        return seal_headers(envelope, check.headers, org_id=org_id, monitor_id=monitor_id, stored=stored.sealed_headers)
+    except MovedHeaderValueError as error:
+        raise _moved_refusal(error) from error
     except (MissingHeaderValueError, MasterKeyUnavailable) as error:
         raise _header_refusal(error) from error
 
@@ -457,7 +486,9 @@ def update_monitor(  # noqa: PLR0913
     """Change a monitor, provided it is still at the version the caller read.
 
     Pausing takes the monitor out of its shard and resuming puts it back. Changing an
-    active monitor's interval moves it to a shard for the new interval.
+    active monitor's interval moves it to a shard for the new interval. Stored header values
+    are not kept when the URL's scheme, host or port changes: send every header's value
+    again, or leave the header out.
 
     Args:
         monitor_id: The monitor.
@@ -473,8 +504,8 @@ def update_monitor(  # noqa: PLR0913
 
     Raises:
         HTTPException: 404 when absent, 409 on a stale version, 403 for an interval the
-            plan refuses, 422 for a redacted header with no stored value, and 503 when
-            header values cannot be sealed.
+            plan refuses, 422 for a redacted header with no stored value or on a URL with
+            a new origin, and 503 when header values cannot be sealed.
     """
     stored = _found(repository, org_id, monitor_id)
     current = stored.monitor
@@ -488,7 +519,7 @@ def update_monitor(  # noqa: PLR0913
     changes: dict[str, object] = body.model_dump(exclude={"version", "check"}, exclude_none=True)
     sealed = dict(stored.sealed_headers)
     if body.check is not None:
-        sealed = _sealed(envelope, body.check.headers, org_id=org_id, monitor_id=monitor_id, stored=sealed)
+        sealed = _sealed(envelope, body.check, org_id=org_id, monitor_id=monitor_id, stored=stored)
         changes["check"] = body.check
     paused = body.paused if body.paused is not None else current.paused
     if paused != current.paused:
