@@ -6,6 +6,7 @@ import type { Monitor } from '../api/schemas';
 import { ProductMark } from '../components/ProductMark';
 import { StatusGlyph } from '../../../brand/StatusGlyph';
 import { StreetScene } from '../components/StreetScene';
+import { MonitorActions } from './actions/MonitorActions';
 import {
   describeGroupCount,
   describeInterval,
@@ -85,6 +86,7 @@ function MonitorCard({ monitor, showLastCheck }: MonitorCardProps) {
           </span>
         </span>
       </div>
+      <MonitorActions monitor={monitor} />
     </li>
   );
 }

@@ -1,10 +1,12 @@
 import { Button } from '@webbpulse/ui';
+import { Link } from 'react-router-dom';
 
 import { useWatchlampApi } from '../api/context';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyMessage, ErrorState, LoadingState } from '../components/states';
 import { describeCount } from './display';
 import { MonitorGroups } from './MonitorGroups';
+import { NEW_MONITOR_PATH } from './paths';
 import { useMonitorPages } from './useMonitorPages';
 
 /**
@@ -87,6 +89,11 @@ export function MonitorListPage() {
       <PageHeader
         title="Monitors"
         description="Every endpoint Watchlamp checks, and how it answered last."
+        aside={
+          <Button asChild>
+            <Link to={NEW_MONITOR_PATH}>New monitor</Link>
+          </Button>
+        }
       />
       <MonitorList />
     </section>

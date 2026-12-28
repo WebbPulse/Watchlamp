@@ -14,6 +14,7 @@ import {
   unreadAlertsApi,
   unreadStatusPages,
   unusedMaintenanceApi,
+  unusedMonitorChangesApi,
 } from '../test-utils';
 
 /**
@@ -43,6 +44,7 @@ function apiReading(answers: readonly (Monitor | Error)[]) {
     source: 'live',
     statusPages: unreadStatusPages(),
     maintenance: unusedMaintenanceApi,
+    monitorChanges: unusedMonitorChangesApi,
     alerts: unreadAlertsApi(),
     listMonitors: () => Promise.reject(new Error('not used')),
     getMonitor: (monitorId) => {
@@ -180,6 +182,7 @@ describe('MonitorDetailPage', () => {
       source: 'live',
       statusPages: unreadStatusPages(),
       maintenance: unusedMaintenanceApi,
+      monitorChanges: unusedMonitorChangesApi,
       alerts: unreadAlertsApi(),
       listMonitors: () => Promise.reject(new Error('not used')),
       getMonitor: () => gate.promise,
