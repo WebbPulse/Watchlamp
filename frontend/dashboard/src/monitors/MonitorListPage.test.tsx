@@ -22,6 +22,7 @@ import {
   renderDashboard,
   unreadAlertsApi,
   unreadStatusPages,
+  unusedChecksApi,
   unusedMaintenanceApi,
   unusedMonitorChangesApi,
 } from '../test-utils';
@@ -41,6 +42,7 @@ function apiAnswering(pages: readonly MonitorPage[]) {
     maintenance: unusedMaintenanceApi,
     monitorChanges: unusedMonitorChangesApi,
     alerts: unreadAlertsApi(),
+    checks: unusedChecksApi,
     listMonitors: (options) => {
       cursors.push(options?.cursor);
       const page = pages[cursors.length - 1];
@@ -338,6 +340,7 @@ describe('MonitorListPage', () => {
       maintenance: unusedMaintenanceApi,
       monitorChanges: unusedMonitorChangesApi,
       alerts: unreadAlertsApi(),
+      checks: unusedChecksApi,
       listMonitors: (options) => {
         cursors.push(options?.cursor);
         return (
@@ -402,6 +405,7 @@ describe('MonitorListPage', () => {
       maintenance: unusedMaintenanceApi,
       monitorChanges: unusedMonitorChangesApi,
       alerts: unreadAlertsApi(),
+      checks: unusedChecksApi,
       listMonitors: (options) => {
         cursors.push(options?.cursor);
         const answer = answers[cursors.length - 1];
@@ -568,6 +572,7 @@ describe('MonitorListPage', () => {
       maintenance: unusedMaintenanceApi,
       monitorChanges: unusedMonitorChangesApi,
       alerts: unreadAlertsApi(),
+      checks: unusedChecksApi,
       listMonitors: () => gate.promise,
       getMonitor: () => Promise.reject(new Error('not used')),
     };

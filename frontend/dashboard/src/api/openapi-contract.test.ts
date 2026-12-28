@@ -18,6 +18,14 @@ import {
   emailAlertSinkSchema,
   recipientStateSchema,
 } from '../alerts/schemas';
+import { CHECK_ROUTES } from '../monitors/checks/api';
+import {
+  checkResultPageSchema,
+  checkResultSchema,
+  checkTimingsSchema,
+  dailyUptimeSchema,
+  monitorUptimeSchema,
+} from '../monitors/checks/schemas';
 import { API_ROUTES } from './client';
 import {
   checkConfigSchema,
@@ -110,6 +118,11 @@ describe('the dashboard schemas match backend/openapi.json', () => {
     ['EmailAlertSink', emailAlertSinkSchema],
     ['AlertSinkList', alertSinkListSchema],
     ['RecipientState', recipientStateSchema],
+    ['CheckResultPage', checkResultPageSchema],
+    ['ResultEntry', checkResultSchema],
+    ['Timings', checkTimingsSchema],
+    ['MonitorUptime', monitorUptimeSchema],
+    ['DailyUptime', dailyUptimeSchema],
   ] as const)('%s', (name, schema) => {
     expect(dashboardShape(schema, AHEAD_OF_API[name] ?? [])).toEqual(
       backendShape(name)
@@ -120,6 +133,7 @@ describe('the dashboard schemas match backend/openapi.json', () => {
     Object.entries({
       ...API_ROUTES,
       ...MONITOR_CHANGE_ROUTES,
+      ...CHECK_ROUTES,
       ...ALERT_ROUTES,
       ...STATUS_PAGE_ROUTES,
       ...MAINTENANCE_ROUTES,

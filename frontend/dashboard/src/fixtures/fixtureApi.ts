@@ -14,6 +14,7 @@ import {
 import { createFixtureAlertsApi } from '../alerts/fixtureAlerts';
 import { monitorSchema, type Monitor, type MonitorPage } from '../api/schemas';
 import { createFixtureStatusPages } from './fixtureStatusPages';
+import { createFixtureChecks } from './fixtureChecks';
 import { createFixtureMaintenance } from './fixtureMaintenance';
 import { createFixtureMonitorChanges } from './fixtureMonitorChanges';
 import { fixtureError, settle } from './answers';
@@ -335,6 +336,20 @@ export function createFixtureApi(
       read: () => monitors,
       write: (next) => {
         monitors = [...next].sort(compareInListOrder);
+      },
+    }),
+    checks: createFixtureChecks({
+      read: () => monitors,
+      answer: async (path, signal) => {
+        await settle(delayMs, signal);
+        if (scenario === 'error') {
+          throw fixtureError({
+            status: 503,
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'Check history is unavailable right now.',
+            path,
+          });
+        }
       },
     }),
     async listMonitors(list: ListOptions = {}): Promise<MonitorPage> {
