@@ -72,6 +72,36 @@ describe('createLiveAlertsApi', () => {
     ]);
   });
 
+  it('adds a channel', async () => {
+    const { alerts, seen } = liveAlertsAnswering(201, emailChannel);
+    const channel = {
+      name: 'On-call email',
+      type: 'email',
+      config: { recipients: ['oncall@example.com'] },
+    } as const;
+
+    await expect(alerts.createChannel(channel)).resolves.toEqual(emailChannel);
+    expect(seen).toEqual([
+      { path: '/v1/alert-sinks', method: 'POST', body: channel },
+    ]);
+  });
+
+  it('resends one confirmation and reads the new state', async () => {
+    const state = { address: 'ops@example.com', status: 'pending' };
+    const { alerts, seen } = liveAlertsAnswering(202, state);
+
+    await expect(
+      alerts.resendConfirmation('snk_1', 'ops@example.com')
+    ).resolves.toEqual(state);
+    expect(seen).toEqual([
+      {
+        path: '/v1/alert-sinks/snk_1/recipients/resend',
+        method: 'POST',
+        body: { address: 'ops@example.com' },
+      },
+    ]);
+  });
+
   it('deletes a channel answered with no body', async () => {
     const { alerts, seen } = liveAlertsAnswering(204, null);
 

@@ -5,8 +5,13 @@
 
 import { fixtureError, settle } from '../fixtures/answers';
 import type { FixtureScenario } from '../fixtures/fixtureApi';
-import type { AlertsApi } from './api';
-import { alertChannelSchema, type AlertChannel } from './schemas';
+import type { AlertsApi, ChannelConfig } from './api';
+import { isSameAddress } from './channels';
+import {
+  alertChannelSchema,
+  type AlertChannel,
+  type RecipientState,
+} from './schemas';
 
 /** What {@link createFixtureAlertsApi} plays. */
 export interface FixtureAlertsOptions {
@@ -79,6 +84,34 @@ export function fixtureChannels(): AlertChannel[] {
 }
 
 /**
+ * Works out what a saved channel stores for its settings, as the API would.
+ *
+ * @param channel - The channel, with whether it is on already applied.
+ * @param config - The settings as sent.
+ * @returns The channel with those settings.
+ */
+function withConfig(
+  channel: AlertChannel,
+  config: ChannelConfig
+): AlertChannel {
+  const recipients = [config['recipients'] ?? []].flat();
+  const known = 'recipient_status' in channel ? channel.recipient_status : [];
+  const mailedAt = channel.enabled ? new Date().toISOString() : null;
+  return {
+    ...channel,
+    config: { recipients },
+    recipient_status: recipients.map(
+      (address): RecipientState =>
+        known.find((state) => isSameAddress(state.address, address)) ?? {
+          address,
+          status: 'pending',
+          last_sent_at: mailedAt,
+        }
+    ),
+  };
+}
+
+/**
  * Builds the fixture alerts client.
  *
  * @param options - The scenario and the answer delay.
@@ -88,6 +121,7 @@ export function createFixtureAlertsApi({
   scenario,
   delayMs,
 }: FixtureAlertsOptions): AlertsApi {
+  let created = 0;
   let channels = scenario === 'empty' ? [] : fixtureChannels();
 
   /**
@@ -141,6 +175,28 @@ export function createFixtureAlertsApi({
       await answer('GET', '/v1/alert-sinks', signal);
       return { items: channels };
     },
+    async getChannel(sinkId, { signal } = {}) {
+      await answer('GET', `/v1/alert-sinks/${sinkId}`, signal);
+      return stored(sinkId, 'GET');
+    },
+    async createChannel({ name, type, config }) {
+      await answer('POST', '/v1/alert-sinks');
+      created += 1;
+      const now = new Date().toISOString();
+      const channel = withConfig(
+        {
+          ...SHARED_FIELDS,
+          sink_id: `snk_new_${String(created)}`,
+          name,
+          type,
+          created_at: now,
+          updated_at: now,
+        },
+        config
+      );
+      channels = [...channels, channel];
+      return channel;
+    },
     async updateChannel(sinkId, change) {
       await answer('PATCH', `/v1/alert-sinks/${sinkId}`);
       const current = stored(sinkId, 'PATCH');
@@ -153,13 +209,18 @@ export function createFixtureAlertsApi({
           method: 'PATCH',
         });
       }
-      const next: AlertChannel = {
+      const changed: AlertChannel = {
         ...current,
+        name: change.name ?? current.name,
         enabled: change.enabled ?? current.enabled,
         disabled_reason:
           change.enabled === true ? null : (current.disabled_reason ?? null),
         version: current.version + 1,
       };
+      const next =
+        change.config === undefined
+          ? changed
+          : withConfig(changed, change.config);
       channels = channels.map((channel) =>
         channel.sink_id === sinkId ? next : channel
       );
@@ -169,6 +230,40 @@ export function createFixtureAlertsApi({
       await answer('DELETE', `/v1/alert-sinks/${sinkId}`);
       stored(sinkId, 'DELETE');
       channels = channels.filter((channel) => channel.sink_id !== sinkId);
+    },
+    async resendConfirmation(sinkId, address) {
+      const path = `/v1/alert-sinks/${sinkId}/recipients/resend`;
+      await answer('POST', path);
+      const channel = stored(sinkId, 'POST');
+      const known =
+        'recipient_status' in channel ? channel.recipient_status : [];
+      const recipient = known.find((state) =>
+        isSameAddress(state.address, address)
+      );
+      if (recipient === undefined) {
+        throw fixtureError({
+          status: 404,
+          code: 'NOT_FOUND',
+          message: 'Alert sink not found.',
+          path,
+          method: 'POST',
+        });
+      }
+      const mailed: RecipientState = {
+        ...recipient,
+        last_sent_at: new Date().toISOString(),
+      };
+      channels = channels.map((item) =>
+        item.sink_id === sinkId
+          ? {
+              ...item,
+              recipient_status: known.map((state) =>
+                state === recipient ? mailed : state
+              ),
+            }
+          : item
+      );
+      return mailed;
     },
   };
 }

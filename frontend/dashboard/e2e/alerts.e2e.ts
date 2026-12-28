@@ -58,3 +58,31 @@ for (const width of [390, 1152]) {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 }
+
+test('adds an email channel and resends a confirmation', async ({ page }) => {
+  const errors = collectPageErrors(page);
+  await page.goto('/alerts');
+  await page.getByRole('button', { name: 'Add channel' }).click();
+  await page.getByRole('menuitem', { name: 'Email' }).click();
+
+  await page.getByLabel('Name').fill('Night shift');
+  await page.getByLabel('Add a recipient').fill('night@example.com');
+  await page.getByLabel('Add a recipient').press('Enter');
+  await page.getByRole('button', { name: 'Add channel' }).click();
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Night shift'
+  );
+  await page
+    .getByRole('button', { name: 'Resend confirmation to night@example.com' })
+    .click();
+  await expect(
+    page.getByText('Confirmation email sent to night@example.com.')
+  ).toBeVisible();
+
+  await page.getByRole('link', { name: 'All alert channels' }).click();
+  await expect(channelRow(page, 'Night shift')).toContainText(
+    '0 of 1 confirmed'
+  );
+  expect(errors).toEqual([]);
+});

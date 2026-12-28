@@ -9,6 +9,7 @@ import {
   LoadingState,
 } from '../../components/states';
 import { channelListKey } from '../channels';
+import { AddChannelMenu } from './AddChannelMenu';
 import { ChannelRow } from './ChannelRow';
 
 /** How often the page rereads the channels, in milliseconds. */
@@ -55,6 +56,7 @@ function ChannelList() {
         <EmptyMessage
           title="No alert channels yet"
           message="Until there is a channel, nobody is told when a monitor goes down."
+          action={<AddChannelMenu />}
         />
       ) : (
         <>
@@ -93,6 +95,7 @@ export function AlertChannelsPage() {
       <PageHeader
         title="Alerts"
         description="Where Watchlamp sends alerts. Every channel that is on receives every alert, from every monitor."
+        aside={<AddChannelMenu />}
       />
       <ChannelList />
     </section>
