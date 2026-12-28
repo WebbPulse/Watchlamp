@@ -4,6 +4,8 @@ import { AuthProvider } from '@webbpulse/auth/react';
 import { RequireAuth, RequireGuest } from '@webbpulse/auth/react-router';
 import { Navigate, Route, Routes } from 'react-router-dom';
 
+import { ALERTS_PATH } from './alerts/channels';
+import { AlertChannelsPage } from './alerts/list/AlertChannelsPage';
 import type { WatchlampApi } from './api/client';
 import { WatchlampApiContext } from './api/context';
 import { HOME_PATH, SIGN_IN_PATH } from './auth/paths';
@@ -34,6 +36,7 @@ import { StatusPageListPage } from './statusPages/StatusPageListPage';
 /** The sections with a page of their own; the rest say they are coming. */
 const BUILT_PATHS: ReadonlySet<string> = new Set([
   HOME_PATH,
+  ALERTS_PATH,
   STATUS_PAGES_PATH,
   MAINTENANCE_PATH,
 ]);
@@ -99,6 +102,7 @@ export function App({ api, auth, apiBaseUrl }: AppProps) {
                 path="/monitors/:monitorId"
                 element={<MonitorDetailPage />}
               />
+              <Route path={ALERTS_PATH} element={<AlertChannelsPage />} />
               <Route
                 path={STATUS_PAGES_PATH}
                 element={<StatusPageListPage />}

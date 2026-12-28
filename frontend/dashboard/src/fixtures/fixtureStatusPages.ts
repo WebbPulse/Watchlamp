@@ -9,7 +9,8 @@ import {
   type StatusPageList,
 } from '../api/schemas';
 import { STATUS_PAGE_LIST_SIZE, type StatusPagesApi } from '../api/statusPages';
-import { fixtureError, settle, type FixtureApiOptions } from './fixtureApi';
+import { fixtureError, settle } from './answers';
+import type { FixtureApiOptions } from './fixtureApi';
 
 /** One hand-written fixture status page, before the shared defaults. */
 interface StatusPageSeed {
@@ -93,12 +94,12 @@ export function createFixtureStatusPages({
   async function answer(path: string, signal: AbortSignal | undefined) {
     await settle(delayMs, signal);
     if (scenario === 'error') {
-      throw fixtureError(
-        503,
-        'SERVICE_UNAVAILABLE',
-        'Status pages are unavailable right now.',
-        path
-      );
+      throw fixtureError({
+        status: 503,
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Status pages are unavailable right now.',
+        path,
+      });
     }
   }
 
@@ -118,7 +119,12 @@ export function createFixtureStatusPages({
       await answer(path, signal);
       const page = pages.find((item) => item.page_id === pageId);
       if (page === undefined) {
-        throw fixtureError(404, 'NOT_FOUND', 'Status page not found.', path);
+        throw fixtureError({
+          status: 404,
+          code: 'NOT_FOUND',
+          message: 'Status page not found.',
+          path,
+        });
       }
       return page;
     },

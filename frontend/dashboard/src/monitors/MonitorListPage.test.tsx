@@ -19,6 +19,7 @@ import { createFixtureApi, fixtureMonitors } from '../fixtures/fixtureApi';
 import {
   dashboardAt,
   renderDashboard,
+  unreadAlertsApi,
   unreadStatusPages,
   unusedMaintenanceApi,
 } from '../test-utils';
@@ -36,6 +37,7 @@ function apiAnswering(pages: readonly MonitorPage[]) {
     source: 'live',
     statusPages: unreadStatusPages(),
     maintenance: unusedMaintenanceApi,
+    alerts: unreadAlertsApi(),
     listMonitors: (options) => {
       cursors.push(options?.cursor);
       const page = pages[cursors.length - 1];
@@ -276,6 +278,7 @@ describe('MonitorListPage', () => {
       source: 'live',
       statusPages: unreadStatusPages(),
       maintenance: unusedMaintenanceApi,
+      alerts: unreadAlertsApi(),
       listMonitors: (options) => {
         cursors.push(options?.cursor);
         return (
@@ -338,6 +341,7 @@ describe('MonitorListPage', () => {
       source: 'live',
       statusPages: unreadStatusPages(),
       maintenance: unusedMaintenanceApi,
+      alerts: unreadAlertsApi(),
       listMonitors: (options) => {
         cursors.push(options?.cursor);
         const answer = answers[cursors.length - 1];
@@ -502,6 +506,7 @@ describe('MonitorListPage', () => {
       source: 'live',
       statusPages: unreadStatusPages(),
       maintenance: unusedMaintenanceApi,
+      alerts: unreadAlertsApi(),
       listMonitors: () => gate.promise,
       getMonitor: () => Promise.reject(new Error('not used')),
     };

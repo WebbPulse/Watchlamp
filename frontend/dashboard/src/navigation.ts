@@ -10,6 +10,7 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { label: 'Monitors', path: '/monitors' },
   { label: 'Incidents', path: '/incidents' },
+  { label: 'Alerts', path: '/alerts' },
   { label: 'Maintenance', path: '/maintenance' },
   { label: 'Status page', path: '/status-pages' },
   { label: 'Settings', path: '/settings' },
