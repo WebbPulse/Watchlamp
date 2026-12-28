@@ -6,7 +6,7 @@ import {
 import { useAuthClient } from '@webbpulse/auth/react';
 import { Button, Field, Input } from '@webbpulse/ui';
 import { useState, type FormEvent } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 
 import type { DataSource } from '../config';
 import {
@@ -17,6 +17,7 @@ import {
 import { describePasswordProblem, PASSWORD_HINT } from './passwordRules';
 import { FORGOT_PASSWORD_PATH, SIGN_IN_PATH } from './paths';
 import { SignedOutPage } from './SignedOutPage';
+import { useMailedLink } from './useMailedLink';
 
 /** Props for {@link ResetPasswordPage}. */
 export interface ResetPasswordPageProps {
@@ -49,9 +50,9 @@ export function ResetPasswordPage({
   source,
   apiBaseUrl,
 }: ResetPasswordPageProps) {
-  const { pathname, search } = useLocation();
+  const url = useMailedLink();
   const token = readLinkToken({
-    url: `${pathname}${search}`,
+    url,
     expectedPath: RESET_PASSWORD_PATH,
   });
   const [step, setStep] = useState<ResetStep>(

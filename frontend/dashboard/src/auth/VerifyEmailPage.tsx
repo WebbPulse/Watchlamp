@@ -5,7 +5,7 @@ import {
 } from '@webbpulse/auth/react';
 import { Button, Spinner } from '@webbpulse/ui';
 import { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 
 import type { DataSource } from '../config';
 import { ACCOUNT_MESSAGES } from './accountMessages';
@@ -13,6 +13,7 @@ import { SIGN_IN_MESSAGES } from './messages';
 import { SIGN_IN_PATH } from './paths';
 import { ResendVerification } from './ResendVerification';
 import { SignedOutPage } from './SignedOutPage';
+import { useMailedLink } from './useMailedLink';
 
 /** Props for {@link VerifyEmailPage}. */
 export interface VerifyEmailPageProps {
@@ -30,11 +31,13 @@ export interface VerifyEmailPageProps {
  * @returns The page.
  */
 export function VerifyEmailPage(props: VerifyEmailPageProps) {
+  const url = useMailedLink();
   const [attempt, setAttempt] = useState(0);
   return (
     <VerifyEmailAttempt
       key={attempt}
       {...props}
+      url={url}
       onRetry={() => {
         setAttempt((current) => current + 1);
       }}
@@ -44,6 +47,8 @@ export function VerifyEmailPage(props: VerifyEmailPageProps) {
 
 /** Props for {@link VerifyEmailAttempt}. */
 interface VerifyEmailAttemptProps extends VerifyEmailPageProps {
+  /** The link as it was opened, token included. */
+  readonly url: string;
   /** Starts over with the same link. */
   readonly onRetry: () => void;
 }
@@ -57,14 +62,11 @@ interface VerifyEmailAttemptProps extends VerifyEmailPageProps {
 function VerifyEmailAttempt({
   source,
   apiBaseUrl,
+  url,
   onRetry,
 }: VerifyEmailAttemptProps) {
   const client = useAuthClient();
-  const { pathname, search } = useLocation();
-  const state = useEmailVerificationLink({
-    client,
-    url: `${pathname}${search}`,
-  });
+  const state = useEmailVerificationLink({ client, url });
   return (
     <SignedOutPage
       source={source}

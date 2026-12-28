@@ -25,6 +25,7 @@ test('sets a new password from a link and leads to sign-in', async ({
   page,
 }) => {
   await page.goto('/reset-password?auth=signed-out&token=fixture-link');
+  await expect(page).toHaveURL('/reset-password?auth=signed-out');
   await page.getByLabel('New password').fill('fixture password');
   await page.getByRole('button', { name: 'Set password' }).click();
   await expect(
