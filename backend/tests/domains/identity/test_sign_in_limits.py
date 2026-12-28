@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 INFRA_DIR: Final = BACKEND_DIR.parent / "infra"
 OWNER: Final = "owner@example.com"
 PASSWORD: Final = "a long enough password"  # noqa: S105
+STARTUP_CHECK_ACTIONS: Final = frozenset({"GetItem"})
 
 
 @pytest.fixture
@@ -155,15 +156,18 @@ def test_one_caller_is_refused_past_its_sign_in_limit(issuer: TestClient) -> Non
     assert statuses == [401] * allowed + [429]
 
 
-def test_the_api_role_may_make_exactly_the_calls_the_limiter_makes(
+def test_the_api_role_may_make_exactly_the_limiter_and_startup_check_calls(
     issuer: TestClient, rate_limits: str, calls: list[tuple[str, str]]
 ) -> None:
+    """The grant is what counting needs plus the startup table check, which runs only on Lambda."""
     allowed, _ = LOGIN_EMAIL_LIMIT
 
     for _ in range(allowed + 1):
         _sign_in(issuer, OWNER)
 
-    assert {operation for table, operation in calls if table == rate_limits} == _granted_actions()
+    counting = {operation for table, operation in calls if table == rate_limits}
+    assert counting == {"UpdateItem"}
+    assert _granted_actions() == counting | STARTUP_CHECK_ACTIONS
 
 
 def test_terraform_names_the_table_the_function_counts_in(rate_limits: str) -> None:
