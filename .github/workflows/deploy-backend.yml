@@ -80,6 +80,15 @@ jobs:
             echo "confirmer-deploy-targets=${CONFIRMER_DEPLOY_TARGETS}"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Fail on unpublished deploy values
+        if: steps.values.outputs.enabled == 'true'
+        uses: WebbPulse/.github/actions/require-deploy-values@v3
+        with:
+          environment: ${{ steps.values.outputs.environment }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          values: |
+            vars.LAMBDA_ARTIFACT_BUCKET=${{ vars.LAMBDA_ARTIFACT_BUCKET }}
+
   zip:
     needs: zip-gate
     if: needs.zip-gate.outputs.enabled == 'true'
@@ -143,6 +152,12 @@ jobs:
       s3-bucket: ${{ steps.copy.outputs.s3-bucket }}
       s3-object-version: ${{ steps.copy.outputs.s3-object-version }}
     steps:
+      - name: Fail on unpublished deploy values
+        uses: WebbPulse/.github/actions/require-deploy-values@v3
+        with:
+          environment: ${{ needs.zip-gate.outputs.environment }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -204,6 +219,12 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - name: Fail on unpublished deploy values
+        uses: WebbPulse/.github/actions/require-deploy-values@v3
+        with:
+          environment: ${{ needs.zip-gate.outputs.environment }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
