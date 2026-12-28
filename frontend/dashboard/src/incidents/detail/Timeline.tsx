@@ -5,9 +5,9 @@ import {
   ErrorState,
   LoadingState,
 } from '../../components/states';
-import { unescapeStored } from '../../maintenance/form/draft';
 import { STATUS_LABELS } from '../display';
 import './detail.css';
+import { textAsWritten } from './storedText';
 import { useIncidentUpdates } from './useIncident';
 
 /** Props for {@link Timeline}. */
@@ -75,7 +75,7 @@ function TimelineEntries({ incidentId }: TimelineProps) {
                 <RelativeTime value={update.posted_at} />
               </span>
             </div>
-            <p className="wl-timeline-body">{unescapeStored(update.body)}</p>
+            <p className="wl-timeline-body">{textAsWritten(update.body)}</p>
           </li>
         ))}
       </ol>
