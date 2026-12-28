@@ -16,11 +16,14 @@ from app.db import TABLE
 from app.domains.alerts.linear import issue_id_for
 from app.domains.alerts.registry import DeliveryResult, PermanentDeliveryError, SinkDependencies, SinkPlugin
 from app.domains.alerts.repository import alert_sink_repository
-from app.domains.alerts.router import get_resolver, get_sink_dependencies
+from app.domains.alerts.router import get_resolver, get_sink_dependencies, get_test_quota
 from app.domains.alerts.sink_test import (
     NOT_CLOSED,
+    ORG_TESTS_PER_HOUR,
     TESTS_PER_HOUR,
     TIMED_OUT,
+    QuotaRefusal,
+    SinkTestQuota,
     build_test_event,
     send_test_alert,
     sink_test_quota,
@@ -171,35 +174,82 @@ def api(client: TestClient, table: Table, far: Far, monkeypatch: pytest.MonkeyPa
     reset_settings_cache()
 
 
-def _create(api: TestClient, sink_type: str, config: Mapping[str, object], *, enabled: bool = True) -> str:
-    """Create a sink in org A.
+class _ClockedQuota(SinkTestQuota):
+    """The real quota, reading the time a test sets instead of the caller's."""
+
+    now = datetime(2026, 12, 9, 12, 59, 0, tzinfo=UTC)
+
+    def take(self, org_id: str, sink_id: str, now: datetime) -> QuotaRefusal | None:
+        """Spend a test at the set time.
+
+        Args:
+            org_id: The org.
+            sink_id: The sink.
+            now: The caller's time, unused.
+
+        Returns:
+            The real quota's answer.
+        """
+        del now
+        return super().take(org_id, sink_id, self.now)
+
+
+@pytest.fixture
+def clocked(api: TestClient) -> Iterator[_ClockedQuota]:
+    """Put the route's quota on a clock the test moves.
+
+    Args:
+        api: The test client.
+
+    Yields:
+        The quota, one minute before an hour ends.
+    """
+    settings = get_settings()
+    quota = _ClockedQuota(prefix=settings.dynamodb_table_prefix, endpoint_url=settings.dynamodb_endpoint_url)
+    app: Any = api.app
+    app.dependency_overrides[get_test_quota] = lambda: quota
+    yield quota
+    app.dependency_overrides.pop(get_test_quota, None)
+
+
+def _create(
+    api: TestClient,
+    sink_type: str,
+    config: Mapping[str, object],
+    *,
+    enabled: bool = True,
+    headers: dict[str, str] = A,
+) -> str:
+    """Create a sink, in org A unless told otherwise.
 
     Args:
         api: The test client.
         sink_type: The sink type.
         config: Its configuration, secrets included.
         enabled: Whether it is enabled.
+        headers: The caller.
 
     Returns:
         The sink's id.
     """
     body = {"name": "Channel", "type": sink_type, "config": config, "enabled": enabled}
-    response = api.post(SINKS, json=body, headers=A)
+    response = api.post(SINKS, json=body, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()["sink_id"]
 
 
-def _webhook(api: TestClient, *, enabled: bool = True) -> str:
-    """Create a webhook sink in org A.
+def _webhook(api: TestClient, *, enabled: bool = True, headers: dict[str, str] = A) -> str:
+    """Create a webhook sink, in org A unless told otherwise.
 
     Args:
         api: The test client.
         enabled: Whether it is enabled.
+        headers: The caller.
 
     Returns:
         The sink's id.
     """
-    return _create(api, "webhook", {"url": WEBHOOK_URL, "secret": WEBHOOK_SECRET}, enabled=enabled)
+    return _create(api, "webhook", {"url": WEBHOOK_URL, "secret": WEBHOOK_SECRET}, enabled=enabled, headers=headers)
 
 
 def _email(*recipients: str) -> dict[str, object]:
@@ -456,25 +506,91 @@ def test_the_limit_starts_again_each_hour_and_expires(table: Table) -> None:
     late = datetime(2026, 12, 9, 12, 59, 0, tzinfo=UTC)
     assert [quota.take(ORG_A, "s-1", late) for _ in range(TESTS_PER_HOUR)] == [None] * TESTS_PER_HOUR
 
-    assert quota.take(ORG_A, "s-1", late) == 60
+    assert quota.take(ORG_A, "s-1", late) == QuotaRefusal(scope="sink", retry_after_s=60)
     assert quota.take(ORG_A, "s-1", datetime(2026, 12, 9, 13, 0, tzinfo=UTC)) is None
 
     assert TABLE in table.name
     items = table.scan()["Items"]
-    assert len(items) == 2
+    assert len(items) == 4
     assert all("expires_at" in item for item in items)
 
 
+def _spend_org_cap(api: TestClient) -> list[str]:
+    """Send as many tests from org A as its hourly cap allows, over as few sinks as that takes.
+
+    Args:
+        api: The test client.
+
+    Returns:
+        The sinks used, each out of tests of its own.
+    """
+    sinks = [_webhook(api) for _ in range(ORG_TESTS_PER_HOUR // TESTS_PER_HOUR)]
+    codes = [_test(api, sink_id).status_code for sink_id in sinks for _ in range(TESTS_PER_HOUR)]
+    assert codes == [200] * ORG_TESTS_PER_HOUR
+    return sinks
+
+
+@pytest.mark.usefixtures("clocked")
+def test_the_org_cap_refuses_a_sink_never_tested_before(api: TestClient, far: Far) -> None:
+    """Past the org's cap an untested sink answers 429 with the wait and sends nothing."""
+    _spend_org_cap(api)
+
+    refused = _test(api, _webhook(api))
+
+    assert (refused.status_code, refused.json()["error_code"]) == (429, "TEST_ALERT_LIMIT")
+    assert "organization" in refused.text
+    assert refused.headers["Retry-After"] == "60"
+    assert len(far.webhooks.requests) == ORG_TESTS_PER_HOUR
+
+
+@pytest.mark.usefixtures("clocked")
+def test_recreating_a_sink_does_not_get_round_the_org_cap(api: TestClient, far: Far) -> None:
+    """A deleted sink's tests still count, so its replacement is refused."""
+    for sink_id in _spend_org_cap(api):
+        assert api.delete(f"{SINKS}/{sink_id}", headers=A).status_code == 204
+
+    assert _test(api, _webhook(api)).status_code == 429
+    assert len(far.webhooks.requests) == ORG_TESTS_PER_HOUR
+
+
+def test_the_org_cap_starts_again_the_next_hour(api: TestClient, clocked: _ClockedQuota) -> None:
+    """An org at its cap can test again once the hour turns."""
+    sink_id = _spend_org_cap(api)[0]
+    assert _test(api, _webhook(api)).status_code == 429
+
+    clocked.now = datetime(2026, 12, 9, 13, 0, tzinfo=UTC)
+
+    assert _test(api, sink_id).status_code == 200
+
+
+@pytest.mark.usefixtures("clocked")
+def test_one_org_at_its_cap_leaves_another_alone(api: TestClient) -> None:
+    """Org B still tests its own channel after org A runs out."""
+    _spend_org_cap(api)
+    assert _test(api, _webhook(api)).status_code == 429
+
+    assert _test(api, _webhook(api, headers=B), headers=B).status_code == 200
+
+
+@pytest.mark.usefixtures("clocked")
+def test_a_sink_out_of_tests_uses_none_of_the_org_cap(api: TestClient) -> None:
+    """Asking again and again for one refused sink does not lock the org's other sinks."""
+    first = _webhook(api)
+    codes = [_test(api, first).status_code for _ in range(ORG_TESTS_PER_HOUR + TESTS_PER_HOUR)]
+    assert codes == [200] * TESTS_PER_HOUR + [429] * ORG_TESTS_PER_HOUR
+
+    assert _test(api, _webhook(api)).status_code == 200
+
+
 def test_a_test_opens_no_incident_and_records_no_delivery(api: TestClient, table: Table) -> None:
-    """Besides the sink itself, a test leaves only its hourly counter behind."""
+    """Besides the sink itself, a test leaves only its two hourly counters behind."""
     sink_id = _webhook(api)
     before = {(str(item["PK"]), str(item["SK"])) for item in table.scan()["Items"]}
 
     _test(api, sink_id)
 
     added = {(str(item["PK"]), str(item["SK"])) for item in table.scan()["Items"]} - before
-    assert len(added) == 1
-    assert all(sort_key.startswith(f"TEST_ALERT#{sink_id}#") for _, sort_key in added)
+    assert {sort_key.rpartition("#")[0] for _, sort_key in added} == {f"TEST_ALERT#{sink_id}", "TEST_ALERT_ORG"}
 
 
 def test_unreadable_secrets_fail_the_test(api: TestClient, far: Far) -> None:
