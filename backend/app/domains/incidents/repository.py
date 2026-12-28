@@ -9,10 +9,16 @@ The state machine's view of each monitor lives beside the org's incidents, `ORG#
 `MST#<monitor>`, versioned so that the state and the incident it opens or resolves are
 written in one transaction, and a writer that read a stale state loses instead of opening a
 second incident.
+
+Each incident is also stored whole as a list entry, `ORG#<org>#INCS#<open or resolved>` /
+`<started_at>#<id>`, so one state's list is a partition of its own in the order the incidents
+started. The entry is written in the same transaction as the incident, and resolving moves it
+from one partition to the other, so an entry never disagrees with its incident.
 """
 
 from __future__ import annotations
 
+from datetime import UTC
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from boto3.dynamodb.conditions import Attr, Key
@@ -25,6 +31,7 @@ from app.domains.incidents.records import Incident, IncidentUpdate
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
+    from datetime import datetime
 
     from boto3.dynamodb.conditions import ConditionBase
     from webbpulse.listing import ListTotal
@@ -35,6 +42,7 @@ if TYPE_CHECKING:
 INCIDENT_PREFIX: Final = "INC#"
 UPDATE_PREFIX: Final = "UPD#"
 STATE_PREFIX: Final = "MST#"
+LIST_SEGMENT: Final = "INCS#"
 STATE_ATTRIBUTE: Final = "state_json"
 STATE_CONDITIONS: Final[Mapping[IncidentState, ConditionBase]] = {
     "open": Attr("resolved_at").not_exists(),
@@ -126,6 +134,35 @@ def monitor_state_key(org_id: str, monitor_id: str) -> dict[str, str]:
         The `PK` and `SK` pair.
     """
     return {"PK": org_pk(org_id), "SK": f"{STATE_PREFIX}{monitor_id}"}
+
+
+def list_pk(org_id: str, state: IncidentState) -> str:
+    """Return the partition key holding the list entries of an org's open or resolved incidents.
+
+    Args:
+        org_id: The org that owns the incidents.
+        state: Which of its lists.
+
+    Returns:
+        The partition key.
+    """
+    return f"{org_pk(org_id)}#{LIST_SEGMENT}{state}"
+
+
+def list_entry_key(org_id: str, state: IncidentState, started_at: datetime, incident_id: str) -> dict[str, str]:
+    """Return the primary key of an incident's list entry, ordered by when it started.
+
+    Args:
+        org_id: The org that owns the incident.
+        state: The list the entry is in.
+        started_at: When the incident started.
+        incident_id: The incident, which breaks ties between equal starts.
+
+    Returns:
+        The `PK` and `SK` pair.
+    """
+    started = started_at.astimezone(UTC).isoformat(timespec="microseconds")
+    return {"PK": list_pk(org_id, state), "SK": f"{started}#{incident_id}"}
 
 
 def _incident_item(incident: Incident) -> dict[str, Any]:
@@ -345,8 +382,30 @@ class IncidentRepository(Repository):
         condition = "attribute_not_exists(PK)" if expected_version == 0 else Attr("version").eq(expected_version)
         return self.put_action(item, condition=condition)
 
+    def list_entry_actions(self, incident: Incident) -> list[dict[str, Any]]:
+        """Build the writes that put an incident in the list its state belongs to.
+
+        Args:
+            incident: The incident as it is about to be stored.
+
+        Returns:
+            The transaction actions: the entry's write and, for a resolved incident, the
+            removal of its open entry.
+        """
+        state: IncidentState = "open" if incident.resolved_at is None else "resolved"
+        entry = {
+            **_incident_item(incident),
+            **list_entry_key(incident.org_id, state, incident.started_at, incident.incident_id),
+        }
+        actions = [self.put_action(entry)]
+        if state == "resolved":
+            actions.append(
+                self.delete_action(list_entry_key(incident.org_id, "open", incident.started_at, incident.incident_id))
+            )
+        return actions
+
     def create_actions(self, incident: Incident, first_update: IncidentUpdate) -> list[dict[str, Any]]:
-        """Build the writes of a new incident and its first update.
+        """Build the writes of a new incident, its list entry and its first update.
 
         Args:
             incident: The incident.
@@ -357,13 +416,14 @@ class IncidentRepository(Repository):
         """
         return [
             self.put_action(_incident_item(incident), condition="attribute_not_exists(PK)"),
+            *self.list_entry_actions(incident),
             self.put_action(_update_item(first_update), condition="attribute_not_exists(PK)"),
         ]
 
     def post_actions(
         self, incident: Incident, update: IncidentUpdate, *, expected_version: int
     ) -> list[dict[str, Any]]:
-        """Build the writes of an update and the incident's next state.
+        """Build the writes of an update, the incident's next state and its list entry.
 
         Args:
             incident: The incident's next state, carrying its next version.
@@ -375,6 +435,7 @@ class IncidentRepository(Repository):
         """
         return [
             self.put_action(_incident_item(incident), condition=Attr("version").eq(expected_version)),
+            *self.list_entry_actions(incident),
             self.put_action(_update_item(update), condition="attribute_not_exists(PK)"),
         ]
 
