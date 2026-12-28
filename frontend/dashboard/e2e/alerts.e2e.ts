@@ -110,3 +110,21 @@ test('adds a webhook channel and never shows its secrets again', async ({
   await expect(page.getByLabel('URL', { exact: true })).toHaveValue('');
   expect(errors).toEqual([]);
 });
+
+test('adds a Standupless channel and never shows its key again', async ({
+  page,
+}) => {
+  const errors = collectPageErrors(page);
+  await page.goto('/alerts/new/standupless');
+
+  await page.getByLabel('Name').fill('On-call');
+  await page.getByLabel('Integration key').fill('integration-key-for-tests');
+  await page.getByRole('button', { name: 'Add channel' }).click();
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('On-call');
+  await expect(
+    page.getByRole('button', { name: 'Replace Integration key' })
+  ).toBeVisible();
+  expect(await page.content()).not.toContain('integration-key-for-tests');
+  expect(errors).toEqual([]);
+});
