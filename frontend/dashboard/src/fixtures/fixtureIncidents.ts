@@ -229,6 +229,7 @@ export function createFixtureIncidents({
   delayMs,
 }: Required<FixtureApiOptions>): IncidentsApi {
   const updates = new Map<string, readonly IncidentUpdate[]>();
+  let declared = 0;
   let incidents: readonly Incident[] =
     scenario === 'empty'
       ? []
@@ -285,6 +286,24 @@ export function createFixtureIncidents({
   }
 
   return {
+    async declare({ title, severity, status, body, components = [] }) {
+      await answer('/v1/incidents', undefined);
+      const now = new Date().toISOString();
+      declared += 1;
+      const incident = incidentFrom({
+        id: `inc_declared_${String(declared)}`,
+        title,
+        severity,
+        status,
+        monitorId: null,
+        components,
+        startedAt: now,
+      });
+      const update = updateFrom(incident, 0, status, body, now);
+      updates.set(incident.incident_id, [update]);
+      incidents = [incident, ...incidents];
+      return { ...update, incident };
+    },
     async get(incidentId, { signal } = {}) {
       await answer(`/v1/incidents/${incidentId}`, signal);
       return found(incidentId);

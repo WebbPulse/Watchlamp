@@ -95,4 +95,29 @@ describe('createLiveIncidentsApi', () => {
     expect(urls[0]?.pathname).toBe('/v1/incidents/inc_1/updates');
     expect(sent).toEqual([body]);
   });
+
+  it('declares an incident', async () => {
+    const [incident] = fixtureIncidents();
+    const update = {
+      update_id: 'upd_1',
+      incident_id: 'inc_1',
+      org_id: 'org_1',
+      status: 'investigating',
+      body: 'Looking.',
+      posted_at: '2026-12-27T00:00:00Z',
+    };
+    const { api, urls, sent } = liveApiAnswering({ ...update, incident });
+    const body = {
+      title: 'Sign-in fails',
+      severity: 'error',
+      status: 'investigating',
+      body: 'Looking.',
+      components: ['mon_auth'],
+    } as const;
+
+    await api.declare({ ...body, components: [...body.components] });
+
+    expect(urls[0]?.pathname).toBe('/v1/incidents');
+    expect(sent).toEqual([body]);
+  });
 });

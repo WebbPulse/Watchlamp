@@ -9,6 +9,7 @@ import {
   incidentUpdatePageSchema,
   postedUpdateSchema,
   type Incident,
+  type IncidentCreate,
   type IncidentPage,
   type IncidentUpdateCreate,
   type IncidentUpdatePage,
@@ -21,6 +22,7 @@ export const INCIDENT_PAGE_SIZE = 25;
 /** Every incident route the live client calls, checked against the OpenAPI document. */
 export const INCIDENT_ROUTES = {
   listIncidents: { method: 'get', path: '/v1/incidents' },
+  declareIncident: { method: 'post', path: '/v1/incidents' },
   getIncident: { method: 'get', path: '/v1/incidents/{incident_id}' },
   listIncidentUpdates: {
     method: 'get',
@@ -45,6 +47,8 @@ export interface IncidentListOptions extends ListOptions {
 export interface IncidentsApi {
   /** Lists one page of the org's open or resolved incidents, newest first. */
   list(options: IncidentListOptions): Promise<IncidentPage>;
+  /** Declares a manual incident with its first update. */
+  declare(body: IncidentCreate): Promise<PostedUpdate>;
   /** Reads one incident. */
   get(incidentId: string, options?: ReadOptions): Promise<Incident>;
   /** Lists one page of an incident's updates, newest first. */
@@ -84,6 +88,14 @@ export function createLiveIncidentsApi(http: ApiClient): IncidentsApi {
         query: { state, limit: limit ?? INCIDENT_PAGE_SIZE, cursor },
         ...(signal === undefined ? {} : { signal }),
       });
+      return response.data;
+    },
+    async declare(body) {
+      const response = await http.post(
+        INCIDENT_ROUTES.declareIncident.path,
+        body,
+        { parse: postedUpdateSchema }
+      );
       return response.data;
     },
     async get(incidentId, { signal } = {}) {

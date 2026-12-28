@@ -61,6 +61,17 @@ export const incidentUpdateCreateSchema = z.object({
   version: z.number().int(),
 });
 
+/** The body that declares a manual incident with its first update. */
+export const incidentCreateSchema = z.object({
+  title: z.string(),
+  severity: z.enum(['critical', 'error', 'warning', 'info']).default('error'),
+  status: z
+    .enum(['investigating', 'identified', 'monitoring'])
+    .default('investigating'),
+  body: z.string(),
+  components: z.array(z.string()).optional(),
+});
+
 /** An incident. */
 export type Incident = z.infer<typeof incidentSchema>;
 /** How bad an incident is. */
@@ -77,3 +88,5 @@ export type IncidentUpdatePage = z.infer<typeof incidentUpdatePageSchema>;
 export type PostedUpdate = z.infer<typeof postedUpdateSchema>;
 /** The body that posts an update. */
 export type IncidentUpdateCreate = z.infer<typeof incidentUpdateCreateSchema>;
+/** The body that declares a manual incident. */
+export type IncidentCreate = z.infer<typeof incidentCreateSchema>;
