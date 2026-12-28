@@ -340,19 +340,20 @@ class OrgRepository(Repository):
             condition=condition,
         )
 
-    def _still_owner(self, org_id: str, user_id: str) -> GuardedAction:
-        """Build the check that the account making a change still owns the org.
+    def _still_owner(self, org_id: str, user_id: str, refusal: Refusal = Refusal.OWNER_REQUIRED) -> GuardedAction:
+        """Build the check that an account a change depends on still owns the org.
 
         Args:
             org_id: The org.
             user_id: The account.
+            refusal: Why the request is refused when it does not.
 
         Returns:
             The action.
         """
         return (
             self.condition_check(member_key(org_id, user_id), condition=Attr("role").eq("owner")),
-            Refusal.OWNER_REQUIRED,
+            refusal,
         )
 
     def start_roster(self, org_id: str, owner: Member) -> None:
@@ -504,17 +505,22 @@ class OrgRepository(Repository):
         return stored if stored is not None and stored.expires_epoch > now.timestamp() else None
 
     def put_invite(self, org_id: str, invite: Invite, *, token_hash: str, expires: datetime) -> None:
-        """Store a new invite.
+        """Store a new invite, provided its sender still owns the org.
 
         Args:
             org_id: The org.
             invite: The invite.
             token_hash: The SHA-256 of its link's secret.
             expires: When the link stops working.
+
+        Raises:
+            OrgRefusalError: `OWNER_REQUIRED` when the sender was demoted or removed meanwhile, or
+                `CONFLICT` when their membership was being written.
         """
         fields = invite.model_dump(exclude_none=True)
         key = invite_key(org_id, invite.invite_id)
-        self.put({**fields, **key, "token_hash": token_hash, "expires_at": ttl_at(expires)})
+        stored = self.put_action({**fields, **key, "token_hash": token_hash, "expires_at": ttl_at(expires)})
+        self._commit([(stored, Refusal.CONFLICT), self._still_owner(org_id, invite.invited_by)])
 
     def renew_invite(self, org_id: str, stored: StoredInvite, *, token_hash: str, expires: datetime) -> None:
         """Replace an invite's link, so the one before it stops working.
@@ -621,8 +627,8 @@ class OrgRepository(Repository):
 
         Raises:
             OrgRefusalError: `INVALID_INVITE` when it was used, revoked, renewed or expired
-                meanwhile, `ALREADY_MEMBER`, `SEAT_LIMIT` when the org is full, or `CONFLICT`
-                when the account moved meanwhile.
+                meanwhile or its sender no longer owns the org, `ALREADY_MEMBER`, `SEAT_LIMIT`
+                when the org is full, or `CONFLICT` when the account moved meanwhile.
         """
         seats: dict[str, int] = {"floor": 0} if max_seats is None else {"floor": 0, "seats": max_seats}
         condition = "#owners > :floor" if max_seats is None else "#owners > :floor AND #members < :seats"
@@ -634,6 +640,7 @@ class OrgRepository(Repository):
         self._commit(
             [
                 (used, Refusal.INVALID_INVITE),
+                self._still_owner(org_id, stored.invite.invited_by, Refusal.INVALID_INVITE),
                 *self._membership_actions(org_id, member),
                 (self._count(org_id, members=1, owners=owners, condition=condition, **seats), Refusal.SEAT_LIMIT),
                 self._rebind(member.user_id, old=acts_in, new=org_id),
