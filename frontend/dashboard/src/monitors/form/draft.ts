@@ -8,6 +8,7 @@ import {
   expectationsFrom,
   type ExpectationDraft,
 } from './expectations';
+import { checkHeaders, headerRowsFrom, type HeaderRow } from './headerRows';
 import { checkTarget } from './target';
 
 /** The longest name the API takes. */
@@ -37,6 +38,8 @@ export interface MonitorDraft extends ExpectationDraft {
   readonly followRedirects: boolean;
   /** Slower than this is degraded, in milliseconds; empty for no limit. */
   readonly maxLatencyMs: string;
+  /** The request headers, holding no stored value. */
+  readonly headers: readonly HeaderRow[];
 }
 
 /** The message under each field that needs fixing. */
@@ -57,6 +60,7 @@ export const EMPTY_DRAFT: MonitorDraft = {
   timeoutMs: '10000',
   followRedirects: false,
   maxLatencyMs: '',
+  headers: [],
   ...EMPTY_EXPECTATIONS,
 };
 
@@ -78,6 +82,7 @@ export function draftFrom(monitor: Monitor): MonitorDraft {
     followRedirects: check.follow_redirects,
     maxLatencyMs:
       check.max_latency_ms === null ? '' : String(check.max_latency_ms),
+    headers: headerRowsFrom(check.headers),
     ...expectationsFrom(check),
   };
 }
@@ -99,7 +104,8 @@ function wholeNumber(value: string, min: number, max: number): number | null {
 }
 
 /**
- * Checks a draft against the API's own limits. The parts of a stored check
+ * Checks a draft against the API's own limits. Header rows that need fixing
+ * hold the body back but are worded by {@link checkHeaders}, per row. The parts of a stored check
  * that the form does not show are sent back as they were read, because the
  * API replaces a check as a whole.
  *
@@ -112,6 +118,7 @@ export function checkDraft(
   stored: Monitor | null
 ): CheckedDraft {
   const expectations = checkExpectations(draft);
+  const { headers } = checkHeaders(draft.headers);
   const errors: DraftErrors = { ...expectations.errors };
   const name = draft.name.trim();
   const url = draft.url.trim();
@@ -144,6 +151,7 @@ export function checkDraft(
     threshold === null ||
     timeoutMs === null ||
     expectations.check === null ||
+    headers === null ||
     Object.keys(errors).length > 0
   ) {
     return { body: null, errors };
@@ -155,6 +163,7 @@ export function checkDraft(
         ...stored?.check,
         method: draft.method,
         url,
+        headers,
         timeout_ms: timeoutMs,
         ...expectations.check,
         follow_redirects: draft.followRedirects,

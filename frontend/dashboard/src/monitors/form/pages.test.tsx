@@ -95,6 +95,7 @@ describe('creating a monitor', () => {
       check: {
         method: 'GET',
         url: 'https://search.example.com/health',
+        headers: {},
         timeout_ms: 10000,
         expected_status: [{ low: 200, high: 399 }],
         assertion: null,

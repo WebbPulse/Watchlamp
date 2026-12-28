@@ -42,6 +42,7 @@ const INPUT_OF_FIELD: ReadonlyMap<string, keyof MonitorDraft> = new Map([
   ['check.timeout_ms', 'timeoutMs'],
   ['check.follow_redirects', 'followRedirects'],
   ['check.max_latency_ms', 'maxLatencyMs'],
+  ['check.headers', 'headers'],
   ['check.expected_status', 'expectedStatus'],
   ['check.assertion', 'bodyCheck'],
   ['check.assertion.keyword.keyword', 'keyword'],
