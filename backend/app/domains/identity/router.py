@@ -117,7 +117,7 @@ def build_routers(settings: Settings) -> Sequence[APIRouter]:
         endpoint_url=endpoint_url,
         service=IDENTITY_SERVICE_NAME,
         version=VERSION,
-        email_sender=identity_email_sender(identity_settings),
+        email_sender=identity_email_sender(identity_settings, settings),
     )
     router.routes[:] = [route for route in router.routes if _is_served(route)]
     return [router]

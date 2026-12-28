@@ -7,7 +7,15 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from fastapi.testclient import TestClient
-from webbpulse.identity.email import EmailSendFailed, RecipientNotAllowed, RecordingEmailSender, render_password_reset
+from webbpulse.identity.email import (
+    EmailSendFailed,
+    RecipientNotAllowed,
+    RecordingEmailSender,
+    render_password_changed,
+    render_password_reset,
+    render_registration_notice,
+    render_verification,
+)
 from webbpulse.identity.glue import create_identity_tables, dynamo_stores
 from webbpulse.identity.router import RESET_EMAIL_LIMIT, RESET_IP_LIMIT, VERIFY_EMAIL_LIMIT, VERIFY_IP_LIMIT
 from webbpulse.identity.storage import CredentialRecord
@@ -37,7 +45,7 @@ INVALID_LINK: Final = "INVALID_LINK"
 
 @pytest.fixture
 def outbox(monkeypatch: pytest.MonkeyPatch) -> RecordingEmailSender:
-    """Record the issuer's mail instead of sending it, and answer requests without the timing floor.
+    """Record the mail the per-address cap lets through, and answer requests without the timing floor.
 
     Args:
         monkeypatch: The pytest monkeypatch fixture.
@@ -49,7 +57,9 @@ def outbox(monkeypatch: pytest.MonkeyPatch) -> RecordingEmailSender:
     monkeypatch.setenv("IDENTITY_FRONTEND_BASE_URL", DASHBOARD)
     monkeypatch.setenv("IDENTITY_PRODUCT_NAME", "Watchlamp")
     monkeypatch.setenv("IDENTITY_EMAIL_REQUEST_MIN_SECONDS", "0")
-    monkeypatch.setattr(router, "identity_email_sender", lambda _settings: sender)
+    monkeypatch.setattr(
+        router, "identity_email_sender", lambda _identity, settings: mail.capped_email_sender(sender, settings)
+    )
     return sender
 
 
@@ -254,6 +264,23 @@ def test_one_caller_cannot_work_through_many_addresses(issuer: TestClient, path:
     assert statuses == [200] * allowed + [429]
 
 
+@pytest.mark.usefixtures("owner_id", "rate_limits")
+def test_an_address_is_mailed_no_more_links_than_its_cap_and_the_answer_does_not_say_so(
+    issuer: TestClient, outbox: RecordingEmailSender
+) -> None:
+    requests = ["/verify-email"] * VERIFY_EMAIL_LIMIT[0] + ["/reset"] * RESET_EMAIL_LIMIT[0]
+    assert len(requests) > mail.REQUESTED_MAIL_PER_ADDRESS
+
+    known = [_post(issuer, path, email=OWNER) for path in requests]
+    unknown = [_post(issuer, path, email=STRANGER) for path in requests]
+
+    assert [sent.to for sent in outbox.sent] == [OWNER] * mail.REQUESTED_MAIL_PER_ADDRESS
+    assert {response.status_code for response in known} == {200}
+    assert [(response.status_code, response.json()) for response in known] == [
+        (response.status_code, response.json()) for response in unknown
+    ]
+
+
 def test_registration_stays_closed_and_mails_nobody(issuer: TestClient, outbox: RecordingEmailSender) -> None:
     response = _post(issuer, "/register", email=STRANGER, password=NEW_PASSWORD)
 
@@ -288,19 +315,58 @@ class FakeSes:
         return {"MessageId": "ses-1"}
 
 
+@pytest.mark.usefixtures("rate_limits")
 def test_mail_goes_through_ses_from_the_configured_address(monkeypatch: pytest.MonkeyPatch) -> None:
     ses = FakeSes()
     monkeypatch.setattr("boto3.client", lambda _service: ses)
     monkeypatch.setenv("IDENTITY_EMAIL_FROM", "no-reply@watchlamp.dev")
     monkeypatch.setenv("IDENTITY_SES_CONFIGURATION_SET", "watchlamp-test-alert-email")
     settings = build_identity_settings(get_settings())
-    sender = mail.identity_email_sender(settings)
+    sender = mail.identity_email_sender(settings, get_settings())
 
     sender.send(render_password_reset(settings, to=OWNER, link=DASHBOARD, expiry="1 hour"))
 
     assert [(sent["FromEmailAddress"], sent["ConfigurationSetName"], sent["Destination"]) for sent in ses.requests] == [
         ("no-reply@watchlamp.dev", "watchlamp-test-alert-email", {"ToAddresses": [OWNER]})
     ]
+
+
+@pytest.mark.usefixtures("rate_limits")
+def test_one_address_past_its_cap_never_reaches_ses_and_others_still_do(monkeypatch: pytest.MonkeyPatch) -> None:
+    ses = FakeSes()
+    monkeypatch.setattr("boto3.client", lambda _service: ses)
+    monkeypatch.setenv("IDENTITY_EMAIL_FROM", "no-reply@watchlamp.dev")
+    settings = build_identity_settings(get_settings())
+    sender = mail.identity_email_sender(settings, get_settings())
+    requested = [
+        render_verification(settings, to=OWNER, link=DASHBOARD, expiry="1 day"),
+        render_password_reset(settings, to=OWNER.upper(), link=DASHBOARD, expiry="1 hour"),
+        render_registration_notice(settings, to=OWNER, link=DASHBOARD),
+    ]
+
+    accepted = [bool(sender.send(requested[n % len(requested)])) for n in range(mail.REQUESTED_MAIL_PER_ADDRESS + 1)]
+    sender.send(render_password_reset(settings, to=STRANGER, link=DASHBOARD, expiry="1 hour"))
+
+    assert accepted == [True] * mail.REQUESTED_MAIL_PER_ADDRESS + [False]
+    assert len(ses.requests) == mail.REQUESTED_MAIL_PER_ADDRESS + 1
+    assert ses.requests[-1]["Destination"] == {"ToAddresses": [STRANGER]}
+
+
+@pytest.mark.usefixtures("rate_limits")
+def test_a_flood_of_links_cannot_silence_a_password_change_notice(monkeypatch: pytest.MonkeyPatch) -> None:
+    ses = FakeSes()
+    monkeypatch.setattr("boto3.client", lambda _service: ses)
+    monkeypatch.setenv("IDENTITY_EMAIL_FROM", "no-reply@watchlamp.dev")
+    settings = build_identity_settings(get_settings())
+    sender = mail.identity_email_sender(settings, get_settings())
+    link = render_password_reset(settings, to=OWNER, link=DASHBOARD, expiry="1 hour")
+    notice = render_password_changed(settings, to=OWNER, link=DASHBOARD)
+    for _ in range(mail.REQUESTED_MAIL_PER_ADDRESS + 1):
+        sender.send(link)
+
+    accepted = [bool(sender.send(notice)) for _ in range(mail.ACCOUNT_NOTICES_PER_ADDRESS + 1)]
+
+    assert accepted == [True] * mail.ACCOUNT_NOTICES_PER_ADDRESS + [False]
 
 
 def test_mail_to_a_reserved_domain_never_reaches_ses(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -311,7 +377,7 @@ def test_mail_to_a_reserved_domain_never_reaches_ses(monkeypatch: pytest.MonkeyP
     message = render_password_reset(settings, to="tenant-a@isolation.invalid", link=DASHBOARD, expiry="1 hour")
 
     with pytest.raises(RecipientNotAllowed):
-        mail.identity_email_sender(settings).send(message)
+        mail.identity_email_sender(settings, get_settings()).send(message)
 
     assert ses.requests == []
 
@@ -321,7 +387,7 @@ def test_an_environment_with_no_from_address_refuses_every_send() -> None:
     message = render_password_reset(settings, to=OWNER, link=DASHBOARD, expiry="1 hour")
 
     with pytest.raises(EmailSendFailed):
-        mail.identity_email_sender(settings).send(message)
+        mail.identity_email_sender(settings, get_settings()).send(message)
 
 
 def test_a_failed_send_is_not_disclosed(

@@ -9,6 +9,7 @@ import pytest
 from botocore.client import BaseClient
 from fastapi.testclient import TestClient
 from webbpulse.dynamodb import table_name
+from webbpulse.identity.email import EmailMessage, RecordingEmailSender
 from webbpulse.identity.glue import create_identity_tables, dynamo_stores
 from webbpulse.identity.router import LOGIN_EMAIL_LIMIT, LOGIN_IP_LIMIT
 from webbpulse.identity.storage import CredentialRecord
@@ -16,6 +17,7 @@ from webbpulse.ratelimit import RATE_LIMIT_TABLE, TTL_ATTRIBUTE
 from webbpulse.security import hash_password
 
 from app.domains.identity.hooks import WatchlampIdentityHooks
+from app.domains.identity.mail import REQUESTED_MAIL_PER_ADDRESS, capped_email_sender
 from app.domains.identity.users import WatchlampUser
 from app.settings import get_settings
 from app.wiring import build_app
@@ -162,6 +164,19 @@ def test_the_api_role_may_make_exactly_the_calls_the_limiter_makes(
 
     for _ in range(allowed + 1):
         _sign_in(issuer, OWNER)
+
+    assert {operation for table, operation in calls if table == rate_limits} == _granted_actions()
+
+
+def test_the_api_role_may_make_exactly_the_calls_the_email_cap_makes(
+    rate_limits: str, calls: list[tuple[str, str]]
+) -> None:
+    sender = capped_email_sender(RecordingEmailSender(), get_settings())
+
+    for _ in range(REQUESTED_MAIL_PER_ADDRESS + 1):
+        sender.send(
+            EmailMessage(to=OWNER, subject="Reset", text="Reset", html="Reset", tags={"purpose": "reset_password"})
+        )
 
     assert {operation for table, operation in calls if table == rate_limits} == _granted_actions()
 
