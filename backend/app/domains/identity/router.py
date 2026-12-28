@@ -1,4 +1,6 @@
-"""Mounts the `webbpulse.identity` issuer router: discovery, JWKS and sign-in under `/api/auth`.
+"""Mounts the `webbpulse.identity` issuer router under `/api/auth`.
+
+It serves discovery, JWKS, password sign-in, email verification and password reset.
 
 The router declares the issuer's own paths, so it mounts unprefixed. Deployed functions
 read every `IDENTITY_*` value Terraform sets and sign in KMS. A workstation or test run
@@ -13,8 +15,10 @@ from typing import TYPE_CHECKING, Final
 
 from webbpulse.config import DEPLOYED_ENVIRONMENTS
 from webbpulse.identity import IdentitySettings, build_dynamo_router
+from webbpulse.identity.router import EMAIL_CHANGE_CONFIRM_PATH, EMAIL_CHANGE_PATH
 
 from app.domains.identity.hooks import WatchlampIdentityHooks
+from app.domains.identity.mail import identity_email_sender
 from app.domains.identity.users import WatchlampUser
 from app.version import VERSION
 
@@ -22,6 +26,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from fastapi import APIRouter
+    from starlette.routing import BaseRoute
 
     from app.settings import Settings
 
@@ -40,12 +45,16 @@ LOCAL_AUDIENCE: Final = "watchlamp-local-api"
 LOCAL_SIGNING_KEY_ARN: Final = "arn:aws:kms:us-west-2:000000000000:key/watchlamp-local"
 """A placeholder key id for the in-process signer, which never calls KMS."""
 
+UNSERVED_PATHS: Final = (EMAIL_CHANGE_PATH, EMAIL_CHANGE_CONFIRM_PATH)
+"""Email routes the package mounts with the rest that no screen uses, so none is served."""
+
 
 def build_identity_settings(settings: Settings) -> IdentitySettings:
     """Build the issuer's settings for this deployment.
 
     Sign-up, passkeys, TOTP and social sign-in stay off until the features that need
-    them land, so only password sign-in and the e2e user routes can mount.
+    them land. Only password sign-in, email verification, password reset and the e2e user
+    routes can mount, and registration answers that it is closed.
 
     Args:
         settings: The application settings naming the environment.
@@ -75,6 +84,19 @@ def build_identity_settings(settings: Settings) -> IdentitySettings:
     )
 
 
+def _is_served(route: BaseRoute) -> bool:
+    """Tell whether Watchlamp serves a route the identity package mounted.
+
+    Args:
+        route: The route.
+
+    Returns:
+        False for the sign-in address change routes.
+    """
+    path: str = getattr(route, "path", "")
+    return not path.endswith(UNSERVED_PATHS)
+
+
 def build_routers(settings: Settings) -> Sequence[APIRouter]:
     """Build the issuer router over this deployment's identity and users tables.
 
@@ -87,12 +109,15 @@ def build_routers(settings: Settings) -> Sequence[APIRouter]:
     prefix = settings.dynamodb_table_prefix
     endpoint_url = settings.dynamodb_endpoint_url
     hooks = WatchlampIdentityHooks(model=WatchlampUser, prefix=prefix, endpoint_url=endpoint_url)
+    identity_settings = build_identity_settings(settings)
     router = build_dynamo_router(
-        build_identity_settings(settings),
+        identity_settings,
         hooks,
         prefix=prefix,
         endpoint_url=endpoint_url,
         service=IDENTITY_SERVICE_NAME,
         version=VERSION,
+        email_sender=identity_email_sender(identity_settings),
     )
+    router.routes[:] = [route for route in router.routes if _is_served(route)]
     return [router]
