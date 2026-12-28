@@ -99,6 +99,35 @@ test('adds a body check and keeps it', async ({ page }) => {
   await expect(page.getByText('200–299, 404')).toBeVisible();
 });
 
+test('adds, replaces and removes a header without showing its value', async ({
+  page,
+}) => {
+  await createMonitor(page);
+  await page
+    .getByRole('navigation')
+    .getByRole('link', { name: 'Monitors' })
+    .first()
+    .click();
+  await choose(page, 'Aardvark API', 'Edit');
+  await page.getByRole('button', { name: 'Add header' }).click();
+  await page.getByLabel(/^Header/).fill('X-Api-Key');
+  await page.getByLabel(/^Value/).fill('first-value');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Changes saved.')).toBeVisible();
+  await expect(page.getByText('Value set')).toBeVisible();
+  expect(await page.content()).not.toContain('first-value');
+
+  await page.getByRole('button', { name: 'Replace X-Api-Key' }).click();
+  await page.getByLabel(/^New value for X-Api-Key/).fill('second-value');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Value set')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Remove X-Api-Key' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Changes saved.')).toBeVisible();
+  await expect(page.getByText('X-Api-Key')).toBeHidden();
+});
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`fits a phone in ${colorScheme}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -106,6 +135,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.goto('/monitors/new');
     await page.getByRole('combobox', { name: 'Response body' }).click();
     await page.getByRole('option', { name: 'JSON path equals' }).click();
+    await page.getByRole('button', { name: 'Add header' }).click();
     await page.getByRole('button', { name: 'Create monitor' }).click();
     await expect(page.getByText('Enter a name.')).toBeVisible();
     await expect(page.getByText('Enter the expected value.')).toBeVisible();

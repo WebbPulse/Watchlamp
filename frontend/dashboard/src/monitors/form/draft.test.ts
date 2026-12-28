@@ -39,6 +39,7 @@ describe('checkDraft', () => {
         check: {
           method: 'GET',
           url: 'https://example.com/health',
+          headers: {},
           timeout_ms: 10000,
           expected_status: [{ low: 200, high: 399 }],
           assertion: null,

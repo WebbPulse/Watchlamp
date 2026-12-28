@@ -30,6 +30,8 @@ import {
   type MonitorDraft,
 } from './draft';
 import './form.css';
+import { Headers } from './Headers';
+import { checkHeaders, type HeaderRowErrors } from './headerRows';
 import type { SaveProblem } from './problems';
 
 /** The methods a check can send, as the select lists them. */
@@ -45,6 +47,9 @@ const INTERVAL_OPTIONS = [...monitorSchema.shape.interval_s.values].map(
     label: describeInterval(seconds).replace(/^e/, 'E'),
   })
 );
+
+/** No header needs fixing. */
+const NO_HEADER_ERRORS: ReadonlyMap<number, HeaderRowErrors> = new Map();
 
 /** Props for {@link MonitorForm}. */
 export interface MonitorFormProps {
@@ -277,6 +282,17 @@ export function MonitorForm({
             )}
           </Field>
         </div>
+        <Headers
+          rows={draft.headers}
+          errors={
+            (refusals > 0 ? checkHeaders(draft.headers).errors : null) ??
+            NO_HEADER_ERRORS
+          }
+          refusal={errors.headers}
+          onChange={(headers) => {
+            edit({ headers });
+          }}
+        />
         <Assertions draft={draft} errors={errors} onEdit={edit} />
         <div className="wl-monitor-form-actions">
           <Button type="submit" loading={isSaving}>
