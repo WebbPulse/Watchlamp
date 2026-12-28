@@ -117,7 +117,7 @@ def test_create_and_read_back(client: TestClient, repository: StatusPageReposito
     assert created["theme"] == {"mode": "auto", "accent_color": "#2563eb"}
     assert created["custom_domain"] is None
     fetched = client.get(f"/v1/status-pages/{created['page_id']}", headers=A).json()
-    assert fetched == created
+    assert fetched == {**created, "custom_domain_status": None}
     claim = repository.claim_for_slug("acme")
     assert claim is not None
     assert (claim.org_id, claim.page_id) == (ORG_A, created["page_id"])
@@ -366,14 +366,11 @@ def routes(client: TestClient, repository: StatusPageRepository) -> Iterator[InM
 def test_hostnames_route_to_the_page(
     client: TestClient, plans: MonitorRepository, routes: InMemoryHostRouteStore
 ) -> None:
-    """Creating a page routes its slug host and its custom domain to it."""
+    """Creating a page routes its slug host, and not the custom domain it has yet to prove."""
     _set_plan(plans, "team")
     created = _create(client, custom_domain="status.acme.com")
 
-    assert routes.routes == {
-        f"acme.{STATUS_DOMAIN}": created["page_id"],
-        "status.acme.com": created["page_id"],
-    }
+    assert routes.routes == {f"acme.{STATUS_DOMAIN}": created["page_id"]}
 
 
 def test_changing_hostnames_reroutes_the_page(

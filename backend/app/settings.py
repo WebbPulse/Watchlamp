@@ -56,6 +56,10 @@ class Settings(BaseServiceSettings):
             `<slug>.<status_domain>`, empty where none is served.
         status_hosts_kvs_arn: The CloudFront KeyValueStore the status host router reads,
             empty to keep host routes in memory.
+        status_certificate_arn: The ACM certificate the status page distribution serves,
+            empty where there is none.
+        status_pending_certificate_arn: The ACM certificate of custom domains awaiting
+            validation, empty where none is pending.
         status_page_bucket: The S3 bucket each page's rendered `status.json` is written to,
             empty to keep the documents in memory.
         check_schedule_group: The EventBridge Scheduler group every shard's schedule is
@@ -94,6 +98,8 @@ class Settings(BaseServiceSettings):
     standupless_alerts_url: str = ""
     status_domain: str = ""
     status_hosts_kvs_arn: str = ""
+    status_certificate_arn: str = ""
+    status_pending_certificate_arn: str = ""
     status_page_bucket: str = ""
     check_schedule_group: str = ""
     check_scheduler_role_arn: str = ""

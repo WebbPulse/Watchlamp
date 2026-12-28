@@ -12,6 +12,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 from app.domains.incidents.records import ComponentId
 
 ThemeMode = Literal["light", "dark", "auto"]
+CustomDomainState = Literal["pending_dns", "validating", "active", "failed"]
 Slug = Annotated[
     str,
     StringConstraints(strip_whitespace=True, to_lower=True, pattern=r"^[a-zA-Z0-9](?:[a-zA-Z0-9-]{1,61}[a-zA-Z0-9])$"),
@@ -232,6 +233,9 @@ class StatusPage(_Strict):
     components: tuple[PageComponent, ...]
     theme: Theme
     custom_domain: str | None
+    custom_domain_verified_at: AwareDatetime | None = Field(default=None, exclude=True)
+    """When DNS first proved the custom domain points at this page and it was routed, or None
+    while it is not routed. Kept out of every response and of the API document."""
     version: int = Field(ge=1)
     created_at: AwareDatetime
     updated_at: AwareDatetime
@@ -254,3 +258,63 @@ class StatusPage(_Strict):
             Their ids.
         """
         return frozenset(component.monitor_id for component in self.components)
+
+
+class DnsRecord(_Strict):
+    """A DNS record a tenant publishes.
+
+    Attributes:
+        name: The record's name.
+        type: The record's type.
+        value: What it points at.
+    """
+
+    name: str
+    type: Literal["CNAME"]
+    value: str
+
+
+class CustomDomainStatus(_Strict):
+    """How far a page's custom domain is from serving it.
+
+    Attributes:
+        state: `pending_dns` while the tenant has a record to publish, `validating` while the
+            remaining step is Watchlamp's, `active` once it serves the page, and `failed` when
+            the certificate authority gave up.
+        reason: Why it is not active: `cname_missing`, `cname_mismatch` or
+            `validation_record_missing` for `pending_dns`; `certificate_not_requested`,
+            `certificate_not_attached` or `route_pending` for `validating`; ACM's own reason
+            for `failed`. None when active.
+        target: The CNAME that points the domain at this page.
+        validation_record: The CNAME that validates its certificate, or None until one has
+            been requested.
+    """
+
+    state: CustomDomainState
+    reason: str | None
+    target: DnsRecord
+    validation_record: DnsRecord | None
+
+
+class StatusPageDetail(StatusPage):
+    """One status page read on its own, with the state of its custom domain.
+
+    Attributes:
+        custom_domain_status: The custom domain's state. None without a custom domain, and
+            also when there is one but DNS or the certificate could not be checked.
+    """
+
+    custom_domain_status: CustomDomainStatus | None
+
+    @classmethod
+    def of(cls, page: StatusPage, custom_domain_status: CustomDomainStatus | None) -> Self:
+        """Add the state of its custom domain to a page.
+
+        Args:
+            page: The page.
+            custom_domain_status: The state, or None.
+
+        Returns:
+            The page with the state.
+        """
+        return cls.model_validate({**dict(page), "custom_domain_status": custom_domain_status})
