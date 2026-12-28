@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import ssl
 import time
 from dataclasses import dataclass, field
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from app.domains.checks.ssrf import Resolver
     from app.domains.checks.transport import TransportFactory
 
+logger = logging.getLogger(__name__)
 
 SHARD_BUDGET_S = 45.0
 
@@ -224,7 +226,9 @@ class Prober:
             The open hop; the caller closes it.
 
         Raises:
-            _ProbeError: When the target is blocked or does not resolve.
+            _ProbeError: When the target is blocked or does not resolve, or its redirect sets
+                a cookie httpx cannot encode. httpx prepares the next request even when
+                redirects are not followed.
         """
         timer = _HopTimer()
         started = time.perf_counter()
@@ -244,6 +248,10 @@ class Prober:
         )
         try:
             response = await client.send(request, stream=True)
+        except UnicodeEncodeError as exc:
+            await client.aclose()
+            msg = "the response redirects with a cookie that is not plain ASCII"
+            raise _ProbeError(kind="connect", detail=msg) from exc
         except BaseException:
             await client.aclose()
             raise
@@ -298,7 +306,7 @@ class Prober:
                 await hop.aclose()
 
     async def check(self, config: CheckConfig) -> CheckResult:
-        """Run one check under its timeout and classify the result.
+        """Run one check, reporting any error it did not expect as that check's own failure.
 
         Args:
             config: The check to run.
@@ -306,6 +314,21 @@ class Prober:
         Returns:
             The result: `down` with an error kind on any failure, `degraded`
             when healthy but slower than `max_latency_ms`, otherwise `up`.
+        """
+        started = _Started(checked_at=datetime.now(UTC), perf=time.perf_counter())
+        try:
+            return await self._run(config)
+        except Exception as exc:  # noqa: BLE001
+            return self._unexpected(config, started, exc)
+
+    async def _run(self, config: CheckConfig) -> CheckResult:
+        """Run one check under its timeout and classify the failures a check can expect.
+
+        Args:
+            config: The check to run.
+
+        Returns:
+            The check's result.
         """
         checked_at = datetime.now(UTC)
         started = time.perf_counter()
@@ -355,7 +378,8 @@ class Prober:
 
         Checks still running or still waiting for a slot when the budget ends
         are cancelled and reported `down` with the `timeout` error kind;
-        checks that finished keep their real results.
+        checks that finished keep their real results. `check` turns any error into
+        that check's own result, so one check never ends the others early.
 
         Args:
             configs: Up to `MAX_SHARD_SIZE` checks.
@@ -399,7 +423,7 @@ class Prober:
 
         tasks = [asyncio.create_task(limited(index, config)) for index, config in enumerate(configs)]
         try:
-            done, _ = await asyncio.wait(tasks, timeout=budget_s, return_when=asyncio.FIRST_EXCEPTION)
+            done, _ = await asyncio.wait(tasks, timeout=budget_s)
         finally:
             unfinished = [task for task in tasks if not task.done()]
             for task in unfinished:
@@ -411,6 +435,33 @@ class Prober:
             else self._over_budget(config, started.get(index), budget_s)
             for index, (task, config) in enumerate(zip(tasks, configs, strict=True))
         ]
+
+    def _unexpected(self, config: CheckConfig, started: _Started, exc: Exception) -> CheckResult:
+        """Report a check that raised an error the probe does not classify.
+
+        The error's message can quote what the monitored site sent, so only its class is
+        logged and neither reaches the result.
+
+        Args:
+            config: The check that failed.
+            started: When the check started.
+            exc: The error it raised.
+
+        Returns:
+            A `down` result with the `connect` error kind.
+        """
+        logger.error("a check failed with an unexpected %s", type(exc).__name__)
+        return CheckResult(
+            outcome="down",
+            status_code=None,
+            latency_ms=(time.perf_counter() - started.perf) * 1000,
+            timings=Timings(),
+            error_kind="connect",
+            error_detail="the check could not be completed because of an unexpected error",
+            final_url=str(config.url),
+            region=self.region,
+            checked_at=started.checked_at,
+        )
 
     def _over_budget(self, config: CheckConfig, started: _Started | None, budget_s: float) -> CheckResult:
         """Report a check cancelled because its shard ran out of budget.
