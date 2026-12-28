@@ -140,7 +140,13 @@ describe('the route guard', () => {
     await screen.findByLabelText('Email');
     expect(
       screen.getAllByRole('link').map((link) => link.getAttribute('href'))
-    ).toEqual([`mailto:${CONTACT_EMAIL}`, '/privacy', '/terms', '/contact']);
+    ).toEqual([
+      '/forgot-password',
+      `mailto:${CONTACT_EMAIL}`,
+      '/privacy',
+      '/terms',
+      '/contact',
+    ]);
     expect(screen.queryByText(/sign up|create|register/i)).toBeNull();
   });
 });

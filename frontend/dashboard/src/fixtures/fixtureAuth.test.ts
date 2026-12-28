@@ -57,6 +57,21 @@ describe('createFixtureAuth', () => {
       await auth.confirmEmailVerification({ token: 'other' })
     ).toMatchObject({ ok: false, reason: 'invalid-link' });
   });
+
+  it('accepts only its own reset token', async () => {
+    const auth = createFixtureAuth({ signedIn: false });
+    const newPassword = 'fixture password';
+
+    expect(
+      await auth.confirmPasswordReset({
+        token: FIXTURE_LINK_TOKEN,
+        newPassword,
+      })
+    ).toMatchObject({ ok: true });
+    expect(
+      await auth.confirmPasswordReset({ token: 'other', newPassword })
+    ).toMatchObject({ ok: false, reason: 'invalid-link' });
+  });
 });
 
 describe('fixtureSignedInFrom', () => {
