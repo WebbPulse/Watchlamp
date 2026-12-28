@@ -47,7 +47,7 @@ locals {
       condition = {
         "ForAllValues:StringEquals" = {
           "dynamodb:LeadingKeys" = [for tenant in local.e2e_isolation_tenants : tenant.user_id]
-          "dynamodb:Attributes"  = ["id", "email", "email_lower", "display_name", "email_verified", "disabled", "is_admin", "e2e_user", "created_at", "org_id"]
+          "dynamodb:Attributes"  = ["id", "email", "email_lower", "display_name", "email_verified", "disabled", "e2e_user", "created_at", "org_id"]
         }
       }
     },

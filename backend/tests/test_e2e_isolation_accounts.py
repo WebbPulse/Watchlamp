@@ -24,6 +24,7 @@ from webbpulse.identity.glue import create_identity_tables
 from webbpulse.tenancy.core import parse_org_id
 
 from app.domains.checks.models import CheckConfig
+from app.domains.identity.users import WatchlampUser
 from app.domains.monitors.models import Monitor
 from app.domains.monitors.repository import _to_item, monitor_repository
 from app.settings import get_settings
@@ -180,3 +181,16 @@ def test_the_seed_grants_allow_exactly_the_attributes_the_rows_carry() -> None:
     assert granted_attributes("E2ESeedIsolationMonitors") == list(MONITOR_ATTRIBUTES)
     assert set(user_item(FIXTURE, tenant, email_of(tenant))) == set(USER_ATTRIBUTES)
     assert main_attributes == set(MONITOR_ATTRIBUTES)
+
+
+def test_the_seed_can_not_make_an_account_a_product_admin() -> None:
+    assert "is_admin" not in granted_attributes("E2ESeedIsolationUsers")
+    assert "is_admin" not in user_item(FIXTURE, TENANTS["tenant-a"], email_of(TENANTS["tenant-a"]))
+
+
+def test_a_seeded_user_row_loads_as_a_non_admin() -> None:
+    tenant = TENANTS["tenant-a"]
+
+    user = WatchlampUser.model_validate(user_item(FIXTURE, tenant, email_of(tenant)))
+
+    assert user.is_admin is False
