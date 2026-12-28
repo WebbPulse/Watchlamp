@@ -8,13 +8,14 @@ locals {
 
   status_page_aliases = local.status_page_domain_enabled ? concat([local.status_page_wildcard], var.status_page_custom_domains) : []
 
-  status_page_api_environment = {
-    STATUS_DOMAIN        = var.status_page_domain == null ? "" : var.status_page_domain
-    STATUS_HOSTS_KVS_ARN = aws_cloudfront_key_value_store.status_hosts.arn
-
-    STATUS_CERTIFICATE_ARN         = local.status_page_domain_enabled ? module.status_page_certificate.certificate_arn : ""
-    STATUS_PENDING_CERTIFICATE_ARN = local.status_page_pending_enabled ? module.status_page_pending_certificate.certificate_arn : ""
-  }
+  status_page_api_environment = merge(
+    {
+      STATUS_DOMAIN        = var.status_page_domain == null ? "" : var.status_page_domain
+      STATUS_HOSTS_KVS_ARN = aws_cloudfront_key_value_store.status_hosts.arn
+    },
+    local.status_page_domain_enabled ? { STATUS_CERTIFICATE_ARN = module.status_page_certificate.certificate_arn } : {},
+    local.status_page_pending_enabled ? { STATUS_PENDING_CERTIFICATE_ARN = module.status_page_pending_certificate.certificate_arn } : {},
+  )
 
   status_certificate_arns = concat(
     local.status_page_domain_enabled ? [module.status_page_certificate.certificate_arn] : [],
