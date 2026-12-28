@@ -11,6 +11,7 @@ from webbpulse.identity.users import DynamoUsersRepository
 
 from app.domains.alerts.email_confirmations import daily_email_cap, email_recipient_repository
 from app.domains.alerts.ses import EmailSender, SesEmailSender
+from app.domains.apikeys.store import api_key_store
 from app.domains.identity.users import WatchlampUser
 from app.domains.orgs.invite_mail import InviteMailer
 from app.domains.orgs.models import (
@@ -116,6 +117,7 @@ def get_service(sender: Annotated[EmailSender, Depends(get_sender)]) -> OrgServi
             dashboard_url=settings.dashboard_url,
             cap=daily_email_cap(settings, recipients),
         ),
+        api_keys=api_key_store(settings),
     )
 
 

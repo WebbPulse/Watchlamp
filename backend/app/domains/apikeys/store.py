@@ -22,6 +22,22 @@ LAST_USED_RESOLUTION: Final = timedelta(hours=1)
 class HourlyApiKeyStore(DynamoApiKeyStore):
     """The shared store, recording a key's last use at most once per hour."""
 
+    def revoke_all_of_member(self, org_id: str, user_id: str) -> int:
+        """Revoke every live key one person made in one org.
+
+        Args:
+            org_id: The org.
+            user_id: The person.
+
+        Returns:
+            How many keys were revoked.
+        """
+        return sum(
+            self.revoke(record.key_hash) is not None
+            for record in self.list_for_tenant(org_id)
+            if record.user_id == user_id and not record.is_revoked
+        )
+
     def touch(self, key_hash: str, *, used_at: str | None = None) -> None:
         """Record that a key was used, unless its recorded use is recent enough.
 

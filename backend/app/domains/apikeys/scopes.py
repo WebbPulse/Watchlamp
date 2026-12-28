@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
 from webbpulse.identity.users import DynamoUsersRepository
@@ -63,8 +64,26 @@ def current_membership(settings: Settings, *, org_id: str, user_id: str) -> Memb
     return membership_of(org_repository(settings), users, org_id=org_id, user_id=user_id)
 
 
+def _made_since_joining(record: ApiKeyRecord, member: Member) -> bool:
+    """Report whether a key was made during its maker's current membership.
+
+    Args:
+        record: The key.
+        member: Its maker's membership now.
+
+    Returns:
+        True when it was, False when the key is older or does not say when it was made.
+    """
+    if not record.created_at:
+        return False
+    return datetime.fromisoformat(record.created_at) >= datetime.fromisoformat(member.joined_at)
+
+
 def live_scopes(settings: Settings, record: ApiKeyRecord) -> frozenset[str]:
     """Return the scopes a key's maker holds now, none once they have left the org.
+
+    A key made before its maker last joined belongs to a membership that ended, so it holds
+    nothing even when revoking it on their way out failed.
 
     Args:
         settings: The settings naming the table prefix and endpoint.
@@ -74,4 +93,6 @@ def live_scopes(settings: Settings, record: ApiKeyRecord) -> frozenset[str]:
         The scopes.
     """
     member = current_membership(settings, org_id=record.tenant_id, user_id=record.user_id)
-    return ROLE_SCOPES[member.role] if member is not None else frozenset()
+    if member is None or not _made_since_joining(record, member):
+        return frozenset()
+    return ROLE_SCOPES[member.role]
