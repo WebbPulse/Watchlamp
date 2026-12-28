@@ -4,8 +4,8 @@ The shared kit in `webbpulse.e2e.isolation` walks every route the application re
 route added later is covered with no change here. Watchlamp takes the org from the verified
 credential, never from the path, so no route carries a tenant path parameter: each probe sends
 the owner's resource ids as the intruder, which must answer 403 or 404 and name nothing of the
-owner's. The seeding hook creates a monitor, a status page, an incident, a maintenance window
-and an alert sink in an org through the API.
+owner's. The seeding hook creates a monitor, a status page, an incident, a maintenance window,
+an alert sink and an invite in an org through the API.
 """
 
 from __future__ import annotations
@@ -32,17 +32,21 @@ from webbpulse.e2e.isolation import (
     isolation_exempt,
 )
 from webbpulse.identity import create_identity_tables
+from webbpulse.identity.users import DynamoUsersRepository
 from webbpulse.tenancy.core import Org, OrgId
 
 from app.domains.alerts.router import get_resolver
+from app.domains.identity.users import WatchlampUser
 from app.domains.incidents.dispatch import InMemoryDispatcher
 from app.domains.incidents.events import IncidentEvents
 from app.domains.incidents.router import get_dispatcher, get_events
+from app.domains.monitors.repository import monitor_repository
 from app.domains.monitors.router import get_shard_membership
+from app.domains.orgs.router import get_sender
 from app.events import InMemoryEventPublisher
 from app.settings import get_settings, reset_settings_cache
 from app.wiring import build_app
-from tests.domains.alerts.fakes import PUBLIC_IP, WEBHOOK_HOST, WEBHOOK_SECRET, WEBHOOK_URL
+from tests.domains.alerts.fakes import PUBLIC_IP, WEBHOOK_HOST, WEBHOOK_SECRET, WEBHOOK_URL, FakeEmailSender
 from tests.domains.checks.fakes import FakeResolver
 from tests.domains.monitors.conftest import MASTER_KEY, RecordingShards, auth_headers
 
@@ -57,6 +61,9 @@ pytest_plugins = ["webbpulse.e2e.isolation"]
 
 ORG_IDS: Final = ("01JB0000000000000000000AAA", "01JB0000000000000000000BBB")
 """The two orgs the kit runs as, in canonical ULID form."""
+
+OWNER_IDS: Final = ("isolation-owner-a", "isolation-owner-b")
+"""The account owning each org, in the same order."""
 
 CONFIRMATION_PATH: Final = "/v1/email-confirmations"
 """The email recipient confirmation page and its post, which reads no credential at all."""
@@ -121,14 +128,23 @@ def isolation_app(
     """
     _ = (aws_credentials, table)
     monkeypatch.setenv("ENVELOPE_MASTER_KEY", MASTER_KEY)
+    monkeypatch.setenv("ALERT_EMAIL_FROM", "alerts@watchlamp.dev")
+    monkeypatch.setenv("DASHBOARD_URL", "https://app.watchlamp.dev")
     reset_settings_cache()
-    create_identity_tables(dynamodb_resource.meta.client, get_settings().dynamodb_table_prefix)
+    settings = get_settings()
+    create_identity_tables(dynamodb_resource.meta.client, settings.dynamodb_table_prefix)
+    users = DynamoUsersRepository(model=WatchlampUser, prefix=settings.dynamodb_table_prefix)
+    for org_id, owner_id in zip(ORG_IDS, OWNER_IDS, strict=True):
+        users.create(WatchlampUser(id=owner_id, email=f"{owner_id}@acme.dev", org_id=org_id))
+        monitor_repository(settings).set_plan(org_id, "team")
     app = build_app()
     with TestClient(app):
         shards = RecordingShards()
         dispatcher = InMemoryDispatcher()
         events = IncidentEvents(InMemoryEventPublisher())
         resolver = FakeResolver({WEBHOOK_HOST: [[PUBLIC_IP]]})
+        sender = FakeEmailSender()
+        app.dependency_overrides[get_sender] = lambda: sender
         app.dependency_overrides[get_shard_membership] = lambda: shards
         app.dependency_overrides[get_resolver] = lambda: resolver
         app.dependency_overrides[get_dispatcher] = lambda: dispatcher
@@ -158,7 +174,7 @@ def isolation_orgs() -> tuple[IsolationOrg, ...]:
             status="active",
             created_at=datetime.now(UTC),
         )
-        orgs.append(IsolationOrg(org=org, owner_user_id=f"isolation-owner-{'ab'[index]}", markers=(org.name,)))
+        orgs.append(IsolationOrg(org=org, owner_user_id=OWNER_IDS[index], markers=(org.name,)))
     return tuple(orgs)
 
 
@@ -287,6 +303,7 @@ def _seed(tenant: Tenant) -> IsolationSeeding:
             },
         )
     )
+    invite = _created(owner.request("POST", "/v1/org/invites", json={"email": f"{suffix}@acme.dev"}))
     incident_body = incident.get("incident")
     incident_id = _id(incident_body, "incident_id") if isinstance(incident_body, dict) else _id(incident, "incident_id")
     params = {
@@ -295,6 +312,8 @@ def _seed(tenant: Tenant) -> IsolationSeeding:
         "incident_id": incident_id,
         "maintenance_id": _id(window, "maintenance_id"),
         "sink_id": _id(sink, "sink_id"),
+        "user_id": tenant.owner_user_id,
+        "invite_id": _id(invite, "invite_id"),
         "family_id": f"family-{suffix}",
     }
     return IsolationSeeding(params=params)

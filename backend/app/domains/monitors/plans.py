@@ -1,4 +1,4 @@
-"""Plan entitlements: how many monitors an org may hold, how often they run, and custom domains.
+"""Plan entitlements: monitors, check intervals, custom domains and member seats.
 
 The tiers and quotas are the UPTM-2 pricing decision: Free, Starter, Team and Business.
 Custom status page domains are a paid feature: every plan but Free may attach one.
@@ -44,6 +44,14 @@ CUSTOM_DOMAINS: Final[Mapping[Plan, bool]] = {
     "team": True,
     "business": True,
 }
+
+MAX_SEATS: Final[Mapping[Plan, int | None]] = {
+    "free": 1,
+    "starter": 3,
+    "team": 10,
+    "business": None,
+}
+"""The most members an org may hold on each plan, None where the plan sets no limit."""
 
 _PLANS_BY_NAME: Final[Mapping[str, Plan]] = {plan: plan for plan in PLAN_LIMITS}
 

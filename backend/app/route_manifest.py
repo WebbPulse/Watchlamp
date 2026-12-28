@@ -34,6 +34,14 @@ ROUTE_TEMPLATES: Final[Mapping[str, tuple[str, ...]]] = {
         "/v1/integrations/linear/install",
         "/v1/integrations/linear/sinks/{sink_id}/teams",
     ),
+    "orgs": (
+        "/v1/org/invites",
+        "/v1/org/invites/accept",
+        "/v1/org/invites/{invite_id}",
+        "/v1/org/invites/{invite_id}/resend",
+        "/v1/org/members",
+        "/v1/org/members/{user_id}",
+    ),
     "identity": (
         "/api/auth/.well-known/jwks.json",
         "/api/auth/.well-known/openid-configuration",

@@ -90,12 +90,15 @@ RESOURCE_KINDS: Final = (
         "sink_id",
         ("/v1/alert-sinks/{sink_id}", "/v1/integrations/linear/sinks/{sink_id}/teams"),
     ),
+    ResourceKind("/v1/org/members", "user_id", ()),
+    ResourceKind("/v1/org/invites", "invite_id", ()),
 )
 """Every tenant read route the gateway serves, grouped by the resource it reads."""
 
 ACTION_PATHS: Final = (
     "/v1/incidents/{incident_id}/updates",
     "/v1/alert-sinks/{sink_id}/recipients/resend",
+    "/v1/org/invites/{invite_id}/resend",
 )
 """Every tenant route that acts on a resource by id with a POST."""
 

@@ -101,6 +101,17 @@ def _statuspages_routers() -> Sequence[APIRouter]:
     return [router]
 
 
+def _orgs_routers() -> Sequence[APIRouter]:
+    """Import and return the org membership domain's routers.
+
+    Returns:
+        The org membership domain's routers.
+    """
+    from app.domains.orgs.router import router  # noqa: PLC0415
+
+    return [router]
+
+
 def _alerts_routers() -> Sequence[APIRouter]:
     """Import and return the alert sinks domain's routers.
 
@@ -157,6 +168,13 @@ DOMAINS: Final = composition.DomainRegistry(
             name="alerts",
             title="Watchlamp alert sinks",
             load_routers=_alerts_routers,
+            service_name_template=SERVICE_NAME_TEMPLATE,
+            repositories=("main",),
+        ),
+        composition.Domain(
+            name="orgs",
+            title="Watchlamp org membership",
+            load_routers=_orgs_routers,
             service_name_template=SERVICE_NAME_TEMPLATE,
             repositories=("main",),
         ),
