@@ -19,7 +19,13 @@ from app.domains.incidents.models import (
     deterministic_incident_id,
 )
 from app.domains.incidents.records import Incident
-from app.domains.incidents.repository import IncidentRepository, incident_key, incident_repository, list_entry_key
+from app.domains.incidents.repository import (
+    IncidentRepository,
+    incident_key,
+    incident_repository,
+    list_entry_key,
+    updates_pk,
+)
 from app.domains.incidents.router import get_clock, get_dispatcher, get_events
 from app.events import InMemoryEventPublisher, PublishedEvent
 from app.settings import get_settings
@@ -29,6 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from fastapi.testclient import TestClient
+    from httpx2 import Response
     from mypy_boto3_dynamodb.service_resource import Table
 
 A = auth_headers(ORG_A)
@@ -484,6 +491,82 @@ def test_a_cursor_without_a_position_is_refused(key: dict[str, str]) -> None:
     """A decoded cursor that holds no storable aware start and incident id is invalid."""
     with pytest.raises(InvalidStartKey):
         IncidentPosition.from_key(key)
+
+
+def _updates(client: TestClient, incident_id: str, **params: str | int) -> Response:
+    """Ask for a page of an incident's updates as org A.
+
+    Args:
+        client: The test client.
+        incident_id: The incident.
+        params: The query parameters.
+
+    Returns:
+        The response.
+    """
+    return client.get(f"/v1/incidents/{incident_id}/updates", params=params, headers=A)
+
+
+def test_updates_page_to_the_end_of_the_timeline(client: TestClient, clock: Clock) -> None:
+    """Pages of updates join into the whole timeline, and two posted at once are both kept."""
+    incident_id = _declare(client)["incident_id"]
+    for version in range(1, 5):
+        clock.advance(version % 2)
+        _post(client, incident_id, "monitoring", version, body=f"Update {version}.")
+
+    bodies: list[str] = []
+    params: dict[str, str | int] = {"limit": 2}
+    while True:
+        page = _updates(client, incident_id, **params).json()
+        bodies.extend(item["body"] for item in page["items"])
+        if page["next_cursor"] is None:
+            break
+        params["cursor"] = page["next_cursor"]
+
+    everything = [item["body"] for item in _updates(client, incident_id).json()["items"]]
+    assert len(everything) == 5
+    assert bodies == everything
+
+
+@pytest.mark.usefixtures("clock")
+def test_a_forged_updates_cursor_never_leaves_the_incident(client: TestClient) -> None:
+    """Keys of another org's timeline in a correctly scoped cursor are refused, or ignored beside a position."""
+    mine = _declare(client)["incident_id"]
+    theirs = _declare(client, B)["incident_id"]
+    own = _updates(client, mine).json()["items"]
+    foreign_key = {"PK": updates_pk(ORG_B, theirs), "SK": "UPD#9999"}
+    position = {"posted_at": (T0 + timedelta(days=1)).isoformat(), "update_id": "z"}
+    scope = f"{ORG_A}:{mine}"
+
+    bare = _updates(client, mine, cursor=encode_start_key(foreign_key, scope=scope) or "")
+    beside = _updates(client, mine, cursor=encode_start_key({**foreign_key, **position}, scope=scope) or "")
+
+    assert (bare.status_code, bare.json()["error_code"]) == (400, "INVALID_CURSOR")
+    assert beside.status_code == 200, beside.text
+    assert beside.json()["items"] == own
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        {"PK": f"ORG#{ORG_A}#INC#i", "SK": "UPD#2026-12-09T12:00:00.000000+00:00#u"},
+        {"posted_at": "2026-12-09T12:00:00+00:00"},
+        {"posted_at": "soon", "update_id": "u"},
+        {"posted_at": "2026-12-09T12:00:00", "update_id": "u"},
+        {"posted_at": "2026-12-09T12:00:00+00:00", "update_id": "u" * 513},
+        {"posted_at": "2026-12-09T12:00:00+00:00", "update_id": "\ud800"},
+    ],
+)
+@pytest.mark.usefixtures("clock")
+def test_an_updates_cursor_without_a_position_is_refused(client: TestClient, key: dict[str, str]) -> None:
+    """A cursor issued before positions, or holding no storable position, gets 400."""
+    incident_id = _declare(client)["incident_id"]
+    cursor = encode_start_key(key, scope=f"{ORG_A}:{incident_id}")
+    assert cursor is not None
+
+    response = _updates(client, incident_id, cursor=cursor)
+
+    assert (response.status_code, response.json()["error_code"]) == (400, "INVALID_CURSOR")
 
 
 @pytest.mark.usefixtures("clock")

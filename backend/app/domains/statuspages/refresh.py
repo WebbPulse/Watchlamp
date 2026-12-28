@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from datetime import date
     from typing import Any
 
+    from app.domains.incidents.listing import UpdatePosition
     from app.domains.incidents.records import Incident, IncidentUpdate
     from app.domains.incidents.repository import StoredMonitorState
     from app.domains.maintenance.models import MaintenanceWindow
@@ -108,18 +109,18 @@ class IncidentSource(Protocol):
         ...
 
     def updates_page(
-        self, org_id: str, incident_id: str, *, limit: int, start_key: dict[str, Any] | None
-    ) -> tuple[list[IncidentUpdate], dict[str, Any] | None]:
+        self, org_id: str, incident_id: str, *, limit: int, after: UpdatePosition | None
+    ) -> tuple[list[IncidentUpdate], UpdatePosition | None]:
         """Read one page of an incident's updates.
 
         Args:
             org_id: The org.
             incident_id: The incident.
             limit: The most updates to return.
-            start_key: Where the previous page stopped.
+            after: The position the previous page ended at.
 
         Returns:
-            The updates and the key to resume after.
+            The updates and the position to resume after.
         """
         ...
 
@@ -337,11 +338,9 @@ class StatusPageRefresher:
             The updates.
         """
         updates: list[IncidentUpdate] = []
-        start_key: dict[str, Any] | None = None
+        after: UpdatePosition | None = None
         while True:
-            page, start_key = self.incidents.updates_page(
-                org_id, incident_id, limit=READ_PAGE_SIZE, start_key=start_key
-            )
+            page, after = self.incidents.updates_page(org_id, incident_id, limit=READ_PAGE_SIZE, after=after)
             updates.extend(page)
-            if start_key is None:
+            if after is None:
                 return updates
