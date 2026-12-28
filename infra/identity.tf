@@ -1,12 +1,17 @@
 locals {
   identity_issuer             = "${local.api_public_url}/api/auth"
   identity_registrable_domain = local.environment_domain
+  identity_email_from         = "accounts@${local.environment_domain}"
+  identity_support_email      = "tyler@webbpulse.com"
 
   identity_api_environment = merge(module.identity.identity_environment, {
     IDENTITY_ENVIRONMENT             = var.environment
     IDENTITY_PRODUCT_NAME            = "Watchlamp"
     IDENTITY_RP_NAME                 = "Watchlamp"
     IDENTITY_FRONTEND_BASE_URL       = module.dashboard.frontend_url
+    IDENTITY_EMAIL_FROM              = local.identity_email_from
+    IDENTITY_SES_CONFIGURATION_SET   = local.alert_email_configuration_set_name
+    IDENTITY_SUPPORT_EMAIL           = local.identity_support_email
     IDENTITY_EPHEMERAL_USERS_ENABLED = tostring(var.environment != "production")
   })
 }
