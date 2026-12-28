@@ -14,6 +14,10 @@ Each incident is also stored whole as a list entry, `ORG#<org>#INCS#<open or res
 `<started_at>#<id>`, so one state's list is a partition of its own in the order the incidents
 started. The entry is written in the same transaction as the incident, and resolving moves it
 from one partition to the other, so an entry never disagrees with its incident.
+
+A resolved incident is stored once more by when it was resolved, `ORG#<org>#INCS#ended` /
+`<resolved_at>#<id>`, so the recently resolved ones are one range however long ago they
+started. A resolved incident takes no more updates, so that entry is written once.
 """
 
 from __future__ import annotations
@@ -45,11 +49,12 @@ INCIDENT_PREFIX: Final = "INC#"
 UPDATE_PREFIX: Final = "UPD#"
 STATE_PREFIX: Final = "MST#"
 LIST_SEGMENT: Final = "INCS#"
+ENDED_LIST: Final = "ended"
 STATE_ATTRIBUTE: Final = "state_json"
 LIST_FILLED_KEY: Final = "INCLIST"
 """The sort key of the marker that an org's older incidents all have a list entry."""
 FILL_BATCH_SIZE: Final = 25
-"""Incidents filled in per transaction, each up to three of the hundred actions one may hold."""
+"""Incidents filled in per transaction, each up to four of the hundred actions one may hold."""
 INTEGER_ATTRIBUTES: Final = ("version",)
 """Numeric attributes DynamoDB hands back as `Decimal`, read back as integers."""
 
@@ -163,6 +168,33 @@ def list_entry_key(org_id: str, state: IncidentState, started_at: datetime, inci
     """
     started = started_at.astimezone(UTC).isoformat(timespec="microseconds")
     return {"PK": list_pk(org_id, state), "SK": f"{started}#{incident_id}"}
+
+
+def ended_pk(org_id: str) -> str:
+    """Return the partition key holding an org's resolved incidents by when they were resolved.
+
+    Args:
+        org_id: The org that owns the incidents.
+
+    Returns:
+        The partition key.
+    """
+    return f"{org_pk(org_id)}#{LIST_SEGMENT}{ENDED_LIST}"
+
+
+def ended_entry_key(org_id: str, resolved_at: datetime, incident_id: str) -> dict[str, str]:
+    """Return the primary key of a resolved incident's entry, ordered by when it was resolved.
+
+    Args:
+        org_id: The org that owns the incident.
+        resolved_at: When the incident was resolved.
+        incident_id: The incident, which breaks ties between equal times.
+
+    Returns:
+        The `PK` and `SK` pair.
+    """
+    resolved = resolved_at.astimezone(UTC).isoformat(timespec="microseconds")
+    return {"PK": ended_pk(org_id), "SK": f"{resolved}#{incident_id}"}
 
 
 def _incident_item(incident: Incident) -> dict[str, Any]:
@@ -548,26 +580,24 @@ class IncidentRepository(Repository):
         return self.put_action(item, condition=condition)
 
     def list_entry_actions(self, incident: Incident) -> list[dict[str, Any]]:
-        """Build the writes that put an incident in the list its state belongs to.
+        """Build the writes that put an incident in the lists its state belongs to.
 
         Args:
             incident: The incident as it is about to be stored.
 
         Returns:
             The transaction actions: the entry's write and, for a resolved incident, the
-            removal of its open entry.
+            write of its entry by resolution time and the removal of its open entry.
         """
-        state: IncidentState = "open" if incident.resolved_at is None else "resolved"
-        entry = {
-            **_incident_item(incident),
-            **list_entry_key(incident.org_id, state, incident.started_at, incident.incident_id),
-        }
-        actions = [self.put_action(entry)]
-        if state == "resolved":
-            actions.append(
-                self.delete_action(list_entry_key(incident.org_id, "open", incident.started_at, incident.incident_id))
-            )
-        return actions
+        org_id, incident_id, item = incident.org_id, incident.incident_id, _incident_item(incident)
+        open_key = list_entry_key(org_id, "open", incident.started_at, incident_id)
+        if incident.resolved_at is None:
+            return [self.put_action({**item, **open_key})]
+        return [
+            self.put_action({**item, **list_entry_key(org_id, "resolved", incident.started_at, incident_id)}),
+            self.put_action({**item, **ended_entry_key(org_id, incident.resolved_at, incident_id)}),
+            self.delete_action(open_key),
+        ]
 
     def create_actions(self, incident: Incident, first_update: IncidentUpdate) -> list[dict[str, Any]]:
         """Build the writes of a new incident, its list entry and its first update.

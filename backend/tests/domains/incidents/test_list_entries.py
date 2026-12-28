@@ -13,6 +13,8 @@ from app.domains.incidents.records import Incident, IncidentCreate, IncidentUpda
 from app.domains.incidents.repository import (
     IncidentConflictError,
     IncidentRepository,
+    ended_entry_key,
+    ended_pk,
     incident_repository,
     list_entry_key,
     list_pk,
@@ -114,6 +116,19 @@ def test_an_update_refreshes_the_entry_and_resolving_moves_it(repository: Incide
     assert _entries(repository, "resolved") == [("a", 3)]
 
 
+def test_resolved_incidents_are_stored_in_the_order_they_were_resolved(repository: IncidentRepository) -> None:
+    """An incident enters the ended list only once resolved, sorted by that time and not its start."""
+    long_running = _declared(repository, "long", T0)
+    short = _declared(repository, "short", T0 + timedelta(days=1))
+    _declared(repository, "open", T0)
+
+    _posted(repository, short, "resolved", T0 + timedelta(days=2))
+    _posted(repository, long_running, "resolved", T0 + timedelta(days=20))
+
+    page = repository.query(Key("PK").eq(ended_pk(ORG)))
+    assert [(item["incident_id"], int(item["version"])) for item in page.items] == [("short", 2), ("long", 2)]
+
+
 def test_a_refused_update_leaves_the_entry_alone(repository: IncidentRepository) -> None:
     """An update that loses its race changes neither the incident nor its entry."""
     incident = _declared(repository, "a", T0)
@@ -131,3 +146,4 @@ def test_the_entry_key_is_the_same_in_every_time_zone() -> None:
     elsewhere = T0.astimezone(timezone(timedelta(hours=-8)))
 
     assert list_entry_key(ORG, "open", elsewhere, "a") == list_entry_key(ORG, "open", T0, "a")
+    assert ended_entry_key(ORG, elsewhere, "a") == ended_entry_key(ORG, T0, "a")
