@@ -1,5 +1,5 @@
 import { clearPolledQueryCache } from '@webbpulse/api-client/react';
-import type { AuthClient } from '@webbpulse/auth';
+import { VERIFY_EMAIL_PATH, type AuthClient } from '@webbpulse/auth';
 import { AuthProvider } from '@webbpulse/auth/react';
 import { RequireAuth, RequireGuest } from '@webbpulse/auth/react-router';
 import { Navigate, Route, Routes } from 'react-router-dom';
@@ -10,9 +10,11 @@ import { ALERTS_PATH } from './alerts/channels';
 import { AlertChannelsPage } from './alerts/list/AlertChannelsPage';
 import type { WatchlampApi } from './api/client';
 import { WatchlampApiContext } from './api/context';
-import { HOME_PATH, SIGN_IN_PATH } from './auth/paths';
+import { HOME_PATH, SIGN_IN_PATH, SIGN_UP_PATH } from './auth/paths';
 import { SessionPending } from './auth/SessionPending';
 import { SignInPage } from './auth/SignInPage';
+import { SignUpPage } from './auth/SignUpPage';
+import { VerifyEmailPage } from './auth/VerifyEmailPage';
 import { AppFrame } from './components/AppFrame';
 import { ContactPage } from './legal/ContactPage';
 import { CONTACT_PATH, PRIVACY_PATH, TERMS_PATH } from './legal/facts';
@@ -50,7 +52,7 @@ const BUILT_PATHS: ReadonlySet<string> = new Set([
 export interface AppProps {
   /** The client every page reads through. */
   readonly api: WatchlampApi;
-  /** The session every route but sign-in and the public pages requires. */
+  /** The session every route but the account and public pages requires. */
   readonly auth: AuthClient<unknown>;
   /** The API origin this build talks to. */
   readonly apiBaseUrl: string;
@@ -58,7 +60,7 @@ export interface AppProps {
 
 /**
  * The Watchlamp dashboard: the frame and its routes behind sign-in,
- * and the public privacy, terms and contact pages.
+ * the signed-out account pages, and the public privacy, terms and contact pages.
  * A router must be provided above it. What one session read is dropped from
  * the shared cache when it ends, so the next one never sees it.
  *
@@ -74,6 +76,12 @@ export function App({ api, auth, apiBaseUrl }: AppProps) {
           <Route path={TERMS_PATH} element={<TermsPage />} />
           <Route path={CONTACT_PATH} element={<ContactPage />} />
           <Route
+            path={VERIFY_EMAIL_PATH}
+            element={
+              <VerifyEmailPage source={api.source} apiBaseUrl={apiBaseUrl} />
+            }
+          />
+          <Route
             element={
               <RequireGuest
                 home={HOME_PATH}
@@ -87,6 +95,12 @@ export function App({ api, auth, apiBaseUrl }: AppProps) {
               path={SIGN_IN_PATH}
               element={
                 <SignInPage source={api.source} apiBaseUrl={apiBaseUrl} />
+              }
+            />
+            <Route
+              path={SIGN_UP_PATH}
+              element={
+                <SignUpPage source={api.source} apiBaseUrl={apiBaseUrl} />
               }
             />
           </Route>

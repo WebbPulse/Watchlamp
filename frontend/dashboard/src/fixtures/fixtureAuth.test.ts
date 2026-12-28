@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   createFixtureAuth,
+  FIXTURE_CLOSED_EMAIL,
+  FIXTURE_LINK_TOKEN,
   FIXTURE_REFUSALS,
   fixtureSignedInFrom,
 } from './fixtureAuth';
@@ -32,6 +34,28 @@ describe('createFixtureAuth', () => {
     await expect(auth.login({ email, password: 'x' })).rejects.toMatchObject({
       status,
     });
+  });
+
+  it.each([
+    ['ada@example.com', 'EMAIL_VERIFICATION_REQUIRED'],
+    [FIXTURE_CLOSED_EMAIL, 'REGISTRATION_DISABLED'],
+  ])('answers a sign-up by %s with %s', async (email, code) => {
+    const auth = createFixtureAuth({ signedIn: false });
+
+    await expect(auth.register({ email, password: 'x' })).rejects.toMatchObject(
+      { status: 403, body: { error_code: code } }
+    );
+  });
+
+  it('accepts only its own verification token', async () => {
+    const auth = createFixtureAuth({ signedIn: false });
+
+    expect(
+      await auth.confirmEmailVerification({ token: FIXTURE_LINK_TOKEN })
+    ).toMatchObject({ ok: true });
+    expect(
+      await auth.confirmEmailVerification({ token: 'other' })
+    ).toMatchObject({ ok: false, reason: 'invalid-link' });
   });
 });
 
