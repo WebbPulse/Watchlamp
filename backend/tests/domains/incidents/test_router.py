@@ -429,10 +429,13 @@ def test_a_cursor_is_bound_to_its_filters(client: TestClient) -> None:
         {"PK": "x"},
         {"started_at": "soon", "incident_id": "i"},
         {"started_at": "2026-12-09T12:00:00", "incident_id": "i"},
+        {"started_at": "0001-01-01T00:00:00+01:00", "incident_id": "i"},
+        {"started_at": "2026-12-09T12:00:00+00:00", "incident_id": "i" * 513},
+        {"started_at": "2026-12-09T12:00:00+00:00", "incident_id": "\ud800"},
     ],
 )
 def test_a_cursor_without_a_position_is_refused(key: dict[str, str]) -> None:
-    """A decoded cursor that holds no aware start and incident id is invalid."""
+    """A decoded cursor that holds no storable aware start and incident id is invalid."""
     with pytest.raises(InvalidStartKey):
         IncidentPosition.from_key(key)
 

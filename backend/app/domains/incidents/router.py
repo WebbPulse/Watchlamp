@@ -25,7 +25,7 @@ from app.domains.incidents.dispatch import IncidentDispatch, IncidentDispatcher
 from app.domains.incidents.engine import release_open_incident
 from app.domains.incidents.events import IncidentEvents, incident_events
 from app.domains.incidents.lifecycle import IncidentResolvedError, declare, post_update
-from app.domains.incidents.listing import IncidentFilter, IncidentPosition, IncidentState, newest_first
+from app.domains.incidents.listing import IncidentFilter, IncidentPosition, IncidentState
 from app.domains.incidents.records import Incident, IncidentCreate, IncidentUpdate, IncidentUpdateCreate
 from app.domains.incidents.repository import (
     IncidentConflictError,
@@ -234,7 +234,8 @@ def list_incidents(  # noqa: PLR0913
             for the first.
 
     Returns:
-        One page of incidents, the next cursor and, on the first page, the list's total.
+        One page of incidents, the next cursor and, on the first page, the list's total,
+        which is a lower bound once a list is too long to count within the page budget.
 
     Raises:
         HTTPException: 400 when the cursor is malformed or was issued for another list.
@@ -244,15 +245,18 @@ def list_incidents(  # noqa: PLR0913
     start_key = _start_key(cursor, scope)
     try:
         after = IncidentPosition.from_key(start_key) if start_key is not None else None
+        listed = repository.listed(org_id, wanted, limit=limit, after=after)
     except InvalidStartKey as error:
         raise _error(status.HTTP_400_BAD_REQUEST, INVALID_CURSOR, str(error)) from error
-    listed = newest_first(repository.matching(org_id, wanted), limit=limit, after=after)
     page = PageResult(
         items=listed.incidents,
         next_cursor=encode_start_key(listed.last.to_key() if listed.last is not None else None, scope=scope),
     )
     return IncidentPage.from_result(
-        page, request_cursor=cursor, total=lambda: listed.total, include_total=include_total
+        page,
+        request_cursor=cursor,
+        total=partial(repository.listed_total, org_id, wanted),
+        include_total=include_total,
     )
 
 

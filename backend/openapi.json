@@ -3900,7 +3900,7 @@
     },
     "/v1/incidents": {
       "get": {
-        "description": "List the caller's incidents one page at a time, the latest to start first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The incident repository.\n    include_total: Whether to answer the list's total on the first page, `?include_total`.\n    state: `open` or `resolved` incidents only, or None for both.\n    monitor_id: The monitor the incidents belong to, or None for every incident.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, issued for the same filters, or None\n        for the first.\n\nReturns:\n    One page of incidents, the next cursor and, on the first page, the list's total.\n\nRaises:\n    HTTPException: 400 when the cursor is malformed or was issued for another list.",
+        "description": "List the caller's incidents one page at a time, the latest to start first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The incident repository.\n    include_total: Whether to answer the list's total on the first page, `?include_total`.\n    state: `open` or `resolved` incidents only, or None for both.\n    monitor_id: The monitor the incidents belong to, or None for every incident.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, issued for the same filters, or None\n        for the first.\n\nReturns:\n    One page of incidents, the next cursor and, on the first page, the list's total,\n    which is a lower bound once a list is too long to count within the page budget.\n\nRaises:\n    HTTPException: 400 when the cursor is malformed or was issued for another list.",
         "operationId": "list_incidents_v1_incidents_get",
         "parameters": [
           {
