@@ -1,17 +1,17 @@
 /** The address for support, privacy, legal and security questions. */
-export const CONTACT_EMAIL = 'tyler@webbpulse.com';
+export const CONTACT_EMAIL = 'support@webbpulse.com';
 
 /** Who runs Watchlamp and is the other party to its terms. */
-export const LEGAL_PARTY = 'Tyler Webb, doing business as WebbPulse';
+export const LEGAL_PARTY = 'WebbPulse';
 
 /** The state whose law governs the terms. */
 export const GOVERNING_STATE = 'California';
 
 /** The day the current privacy policy and terms took effect. */
-export const EFFECTIVE_DATE = 'December 27, 2026';
+export const EFFECTIVE_DATE = 'December 28, 2026';
 
 /** {@link EFFECTIVE_DATE} as `YYYY-MM-DD`. */
-export const EFFECTIVE_DATE_ISO = '2026-12-27';
+export const EFFECTIVE_DATE_ISO = '2026-12-28';
 
 /** The route of the privacy policy. */
 export const PRIVACY_PATH = '/privacy';

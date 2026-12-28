@@ -34,6 +34,13 @@ function expectFooter(): void {
   ).toHaveAttribute('href', `mailto:${CONTACT_EMAIL}`);
 }
 
+/** Asserts that nothing rendered, links included, names a person. */
+function expectNoIndividual(): void {
+  expect(screen.getByRole('contentinfo')).toHaveTextContent('WebbPulse');
+  expect(document.title).not.toMatch(/tyler/i);
+  expect(document.body.innerHTML).not.toMatch(/tyler/i);
+}
+
 describe('the public pages', () => {
   it.each([
     ['/privacy', 'Privacy Policy'],
@@ -49,6 +56,16 @@ describe('the public pages', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expectFooter();
   });
+
+  it.each(['/privacy', '/terms', '/contact'])(
+    'names WebbPulse and no individual on %s',
+    (path) => {
+      open(path);
+
+      expect(screen.getByRole('article')).toHaveTextContent('WebbPulse');
+      expectNoIndividual();
+    }
+  );
 
   it('does not wait for the session check', () => {
     open('/privacy', 'loading');
@@ -70,7 +87,9 @@ describe('the public pages', () => {
     open('/terms');
 
     const terms = screen.getByRole('article');
-    expect(terms).toHaveTextContent('Tyler Webb, doing business as WebbPulse');
+    expect(terms).toHaveTextContent(
+      'an agreement between you and WebbPulse (“we”), which runs Watchlamp'
+    );
     expect(terms).toHaveTextContent('laws of the State of California');
   });
 
@@ -90,5 +109,6 @@ describe('the sign-in page', () => {
 
     expect(await screen.findByLabelText('Email')).toBeInTheDocument();
     expectFooter();
+    expectNoIndividual();
   });
 });
