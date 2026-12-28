@@ -14,6 +14,8 @@ import { HOME_PATH, SIGN_IN_PATH } from './auth/paths';
 import { SessionPending } from './auth/SessionPending';
 import { SignInPage } from './auth/SignInPage';
 import { AppFrame } from './components/AppFrame';
+import { IncidentListPage } from './incidents/IncidentListPage';
+import { INCIDENTS_PATH } from './incidents/paths';
 import { ContactPage } from './legal/ContactPage';
 import { CONTACT_PATH, PRIVACY_PATH, TERMS_PATH } from './legal/facts';
 import { PrivacyPage } from './legal/PrivacyPage';
@@ -41,6 +43,7 @@ import { StatusPageListPage } from './statusPages/StatusPageListPage';
 /** The sections with a page of their own; the rest say they are coming. */
 const BUILT_PATHS: ReadonlySet<string> = new Set([
   HOME_PATH,
+  INCIDENTS_PATH,
   ALERTS_PATH,
   STATUS_PAGES_PATH,
   MAINTENANCE_PATH,
@@ -109,6 +112,7 @@ export function App({ api, auth, apiBaseUrl }: AppProps) {
                 path="/monitors/:monitorId"
                 element={<MonitorDetailPage />}
               />
+              <Route path={INCIDENTS_PATH} element={<IncidentListPage />} />
               <Route path={ALERTS_PATH} element={<AlertChannelsPage />} />
               <Route
                 path={`${ALERTS_PATH}/new/:type`}

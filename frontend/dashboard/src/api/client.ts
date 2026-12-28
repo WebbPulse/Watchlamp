@@ -8,6 +8,7 @@ import type { ApiClient } from '@webbpulse/api-client';
 
 import { createLiveAlertsApi, type AlertsApi } from '../alerts/api';
 import type { DataSource } from '../config';
+import { createLiveIncidentsApi, type IncidentsApi } from '../incidents/api';
 import {
   createLiveMaintenanceApi,
   type MaintenanceApi,
@@ -73,6 +74,8 @@ export interface WatchlampApi {
   readonly maintenance: MaintenanceApi;
   /** Creates, changes and deletes monitors. */
   readonly monitorChanges: MonitorChangesApi;
+  /** The org's incidents. */
+  readonly incidents: IncidentsApi;
 }
 
 /** What {@link createLiveApi} builds the client from. */
@@ -92,6 +95,7 @@ export function createLiveApi({ http }: LiveApiOptions): WatchlampApi {
     source: 'live',
     statusPages: createStatusPagesApi(http),
     maintenance: createLiveMaintenanceApi(http),
+    incidents: createLiveIncidentsApi(http),
     alerts: createLiveAlertsApi(http),
     monitorChanges: createLiveMonitorChangesApi(http),
     async listMonitors(options: ListOptions = {}): Promise<MonitorPage> {

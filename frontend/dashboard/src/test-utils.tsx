@@ -8,6 +8,7 @@ import type { AlertsApi } from './alerts/api';
 import type { WatchlampApi } from './api/client';
 import type { StatusPagesApi } from './api/statusPages';
 import { App } from './App';
+import type { IncidentsApi } from './incidents/api';
 import type { MaintenanceApi } from './maintenance/api';
 import type { MonitorChangesApi } from './monitors/api';
 
@@ -28,6 +29,11 @@ export const unusedMonitorChangesApi: MonitorChangesApi = {
   create: () => Promise.reject(new Error('not used')),
   update: () => Promise.reject(new Error('not used')),
   remove: () => Promise.reject(new Error('not used')),
+};
+
+/** An incidents client that refuses every call, for tests of other pages. */
+export const unusedIncidentsApi: IncidentsApi = {
+  list: () => Promise.reject(new Error('not used')),
 };
 
 /**

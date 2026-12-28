@@ -14,6 +14,7 @@ import {
 import { createFixtureAlertsApi } from '../alerts/fixtureAlerts';
 import { monitorSchema, type Monitor, type MonitorPage } from '../api/schemas';
 import { createFixtureStatusPages } from './fixtureStatusPages';
+import { createFixtureIncidents } from './fixtureIncidents';
 import { createFixtureMaintenance } from './fixtureMaintenance';
 import { createFixtureMonitorChanges } from './fixtureMonitorChanges';
 import { fixtureError, settle } from './answers';
@@ -291,6 +292,7 @@ export function createFixtureApi(
         }
       },
     }),
+    incidents: createFixtureIncidents({ scenario, delayMs }),
     alerts: createFixtureAlertsApi({ scenario, delayMs }),
     monitorChanges: createFixtureMonitorChanges({
       delayMs,

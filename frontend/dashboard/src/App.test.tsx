@@ -7,6 +7,7 @@ import {
   renderDashboard,
   TEST_API_BASE_URL,
   unreadStatusPages,
+  unusedIncidentsApi,
   unusedMaintenanceApi,
   unusedMonitorChangesApi,
   unreadAlertsApi,
@@ -24,6 +25,7 @@ function unreadApi(): WatchlampApi {
     statusPages: unreadStatusPages(),
     maintenance: unusedMaintenanceApi,
     monitorChanges: unusedMonitorChangesApi,
+    incidents: unusedIncidentsApi,
     alerts: unreadAlertsApi(),
     listMonitors: () => Promise.reject(new Error('not used')),
     getMonitor: () => Promise.reject(new Error('not used')),
@@ -64,10 +66,10 @@ describe('App frame', () => {
   });
 
   it('marks a section that is not built yet as coming soon', () => {
-    renderDashboard(unreadApi(), '/incidents');
+    renderDashboard(unreadApi(), '/settings');
 
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Incidents' })
+      screen.getByRole('heading', { level: 1, name: 'Settings' })
     ).toBeInTheDocument();
     expect(screen.getByText('Coming soon')).toBeInTheDocument();
   });
@@ -87,7 +89,7 @@ describe('App frame', () => {
   });
 
   it('marks fixture data on the page', () => {
-    renderDashboard(createFixtureApi({ delayMs: 0 }), '/incidents');
+    renderDashboard(createFixtureApi({ delayMs: 0 }), '/settings');
 
     expect(screen.getByTestId('fixture-badge')).toHaveTextContent(
       'Fixture data'

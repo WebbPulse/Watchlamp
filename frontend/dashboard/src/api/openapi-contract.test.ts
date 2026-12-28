@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import openapi from '../../../../backend/openapi.json';
+import { INCIDENT_ROUTES } from '../incidents/api';
+import { incidentPageSchema, incidentSchema } from '../incidents/schemas';
 import { MAINTENANCE_ROUTES } from '../maintenance/api';
 import {
   maintenanceCreateSchema,
@@ -106,6 +108,8 @@ describe('the dashboard schemas match backend/openapi.json', () => {
     ['MaintenancePage', maintenancePageSchema],
     ['MaintenanceCreate', maintenanceCreateSchema],
     ['MaintenanceUpdate', maintenanceUpdateSchema],
+    ['Incident', incidentSchema],
+    ['IncidentPage', incidentPageSchema],
     ['AlertSink', alertSinkSchema],
     ['EmailAlertSink', emailAlertSinkSchema],
     ['AlertSinkList', alertSinkListSchema],
@@ -123,6 +127,7 @@ describe('the dashboard schemas match backend/openapi.json', () => {
       ...ALERT_ROUTES,
       ...STATUS_PAGE_ROUTES,
       ...MAINTENANCE_ROUTES,
+      ...INCIDENT_ROUTES,
     })
   )('the API serves the %s route', (_name, route) => {
     expect(Object.keys(document.paths[route.path] ?? {})).toContain(
