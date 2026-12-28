@@ -10,6 +10,7 @@ import type { StatusPagesApi } from './api/statusPages';
 import { App } from './App';
 import type { MaintenanceApi } from './maintenance/api';
 import type { MonitorChangesApi } from './monitors/api';
+import type { ChecksApi } from './monitors/checks/api';
 
 /** The API origin the tests bind the dashboard to. */
 export const TEST_API_BASE_URL = 'https://api.example.test';
@@ -28,6 +29,12 @@ export const unusedMonitorChangesApi: MonitorChangesApi = {
   create: () => Promise.reject(new Error('not used')),
   update: () => Promise.reject(new Error('not used')),
   remove: () => Promise.reject(new Error('not used')),
+};
+
+/** A checks client that refuses every call, for tests of other pages. */
+export const unusedChecksApi: ChecksApi = {
+  list: () => Promise.reject(new Error('not used')),
+  uptime: () => Promise.reject(new Error('not used')),
 };
 
 /**
