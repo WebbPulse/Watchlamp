@@ -6,7 +6,8 @@ names it; that account's first change writes it down, and a read never does.
 
 An invite works only while its sender owns the org. A sender who stops being an owner has their
 invites revoked right after, and again before they next become one, so a revocation that failed
-in between never brings an old link back.
+in between never brings an old link back. The API keys a member made in the org are revoked when
+they go.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
     from webbpulse.identity.users import DynamoUsersRepository
 
     from app.domains.alerts.email_confirmations import EmailRecipientRepository
+    from app.domains.apikeys.store import HourlyApiKeyStore
     from app.domains.identity.users import WatchlampUser
     from app.domains.orgs.invite_mail import InviteMailer
     from app.domains.orgs.repository import OrgRepository
@@ -67,6 +69,7 @@ class OrgService:
         users: Reads accounts.
         recipients: Knows which addresses reported the org's email as spam.
         mailer: Emails invite links.
+        api_keys: Holds the org's API keys.
         clock: The current time.
     """
 
@@ -74,6 +77,7 @@ class OrgService:
     users: DynamoUsersRepository[WatchlampUser]
     recipients: EmailRecipientRepository
     mailer: InviteMailer
+    api_keys: HourlyApiKeyStore
     clock: Callable[[], datetime] = field(default=_utc_now)
 
     def _caller(self, person: Person) -> Member:
@@ -183,7 +187,8 @@ class OrgService:
         """Remove a member, or leave.
 
         An account that acted in this org next acts in the one it has belonged to longest, or
-        in a new empty org of its own. The pending invites it sent in this org are revoked.
+        in a new empty org of its own. The pending invites it sent and the API keys it
+        made in this org are revoked.
 
         Args:
             person: The caller: an owner, or the member leaving.
@@ -209,6 +214,12 @@ class OrgService:
             fresh_org=new_org_id(),
         )
         _log.info("org member removed", extra={"org_id": org_id, "actor_id": person.user_id, "member_id": user_id})
+        revoked = self.api_keys.revoke_all_of_member(org_id, user_id)
+        if revoked:
+            _log.info(
+                "API keys revoked with their maker's membership",
+                extra={"org_id": org_id, "member_id": user_id, "revoked": revoked},
+            )
         self._revoke_invites_from(org_id, user_id)
 
     def invites(self, person: Person) -> list[Invite]:

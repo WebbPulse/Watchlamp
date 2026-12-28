@@ -5,12 +5,15 @@ from __future__ import annotations
 import hashlib
 import logging
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from app.domains.apikeys import router as apikeys_router
-from app.domains.apikeys.store import api_key_store
+from app.domains.apikeys.store import HourlyApiKeyStore, api_key_store
+from app.domains.orgs import router as orgs_router
+from app.domains.orgs.service import OrgService
 from app.settings import get_settings
 from tests.domains.monitors.conftest import auth_headers
 
@@ -227,6 +230,98 @@ def test_a_key_stops_working_when_its_maker_leaves_the_org(world: OrgWorld) -> N
     refused = _with_key(world, secret, "GET", "/v1/monitors")
     assert refused.status_code in {401, 403}
     assert len(_as_person(world, "ada", "GET").json()["items"]) == 1
+
+
+def _works(world: OrgWorld, secret: str) -> bool:
+    """Report whether a key is accepted.
+
+    Args:
+        world: The API.
+        secret: The plaintext key.
+
+    Returns:
+        True when a read with it succeeds.
+    """
+    return _with_key(world, secret, "GET", "/v1/monitors").status_code == 200
+
+
+def _rejoin(world: OrgWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have `bob` join `ada`'s org again as an owner, a minute from now.
+
+    Args:
+        world: The API.
+        monkeypatch: Moves the clock memberships are stamped with.
+    """
+    later = datetime.now(UTC) + timedelta(minutes=1)
+    world.orgs.clear_mail_cooldown("org-ada", "bob@acme.dev")
+    with monkeypatch.context() as patch:
+        patch.setattr(orgs_router, "OrgService", partial(OrgService, clock=lambda: later))
+        world.join("ada", "bob", role="owner")
+
+
+@pytest.mark.parametrize("remover", ["ada", "bob"])
+def test_the_keys_of_someone_who_left_or_was_removed_stay_refused_after_they_rejoin(
+    world: OrgWorld, monkeypatch: pytest.MonkeyPatch, remover: str
+) -> None:
+    world.account("bob")
+    org_id = world.join("ada", "bob", role="owner")
+    theirs, others = _mint(world, "bob")["secret"], _mint(world)["secret"]
+
+    assert world.call(remover, "DELETE", "/members/bob", org_id=org_id).status_code == 204
+
+    record = api_key_store(get_settings()).get(_hash(theirs))
+    assert record is not None
+    assert record.is_revoked
+    assert not _works(world, theirs)
+    _rejoin(world, monkeypatch)
+    assert not _works(world, theirs)
+    assert _works(world, others)
+
+
+def test_keys_the_same_person_made_in_another_org_keep_working(world: OrgWorld) -> None:
+    world.account("bob")
+    elsewhere = _mint(world, "bob")["secret"]
+    org_id = world.join("ada", "bob", role="owner")
+    here = _mint(world, "bob")["secret"]
+
+    assert world.call("ada", "DELETE", "/members/bob", org_id=org_id).status_code == 204
+
+    assert not _works(world, here)
+    assert _works(world, elsewhere)
+
+
+def test_a_refused_removal_revokes_no_key(world: OrgWorld) -> None:
+    secret = _mint(world)["secret"]
+
+    assert _refusal(world.call("ada", "DELETE", "/members/ada")) == (409, "LAST_OWNER")
+
+    assert _works(world, secret)
+
+
+def test_an_interrupted_revocation_never_brings_a_key_back(world: OrgWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    world.account("bob")
+    world.join("ada", "bob", role="owner")
+    old = _mint(world, "bob")["secret"]
+
+    def interrupted(_self: HourlyApiKeyStore, _org_id: str, _user_id: str) -> int:
+        """Fail the way a lost connection would.
+
+        Raises:
+            ConnectionError: Always.
+        """
+        raise ConnectionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(HourlyApiKeyStore, "revoke_all_of_member", interrupted)
+        with pytest.raises(ConnectionError):
+            world.call("ada", "DELETE", "/members/bob")
+
+    record = api_key_store(get_settings()).get(_hash(old))
+    assert record is not None
+    assert not record.is_revoked
+    assert not _works(world, old)
+    _rejoin(world, monkeypatch)
+    assert not _works(world, old)
 
 
 def test_a_scope_outside_the_vocabulary_is_refused(world: OrgWorld) -> None:
