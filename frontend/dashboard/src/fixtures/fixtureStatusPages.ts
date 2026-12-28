@@ -1,0 +1,126 @@
+/**
+ * The fixture source's status pages, shaped exactly like the API's.
+ */
+
+import {
+  statusPageSchema,
+  type PageComponent,
+  type StatusPage,
+  type StatusPageList,
+} from '../api/schemas';
+import { STATUS_PAGE_LIST_SIZE, type StatusPagesApi } from '../api/statusPages';
+import { fixtureError, settle, type FixtureApiOptions } from './fixtureApi';
+
+/** One hand-written fixture status page, before the shared defaults. */
+interface StatusPageSeed {
+  readonly id: string;
+  readonly slug: string;
+  readonly title: string;
+  readonly customDomain?: string;
+  readonly components: readonly PageComponent[];
+}
+
+const SEEDS: readonly StatusPageSeed[] = [
+  {
+    id: 'page_storefront',
+    slug: 'example-store',
+    title: 'Example Store status',
+    components: [
+      { monitor_id: 'mon_marketing_site', name: 'Website', group: null },
+      { monitor_id: 'mon_checkout_api', name: 'Checkout', group: 'Shopping' },
+      { monitor_id: 'mon_search', name: 'Product search', group: 'Shopping' },
+      { monitor_id: 'mon_auth', name: 'Sign-in', group: 'Accounts' },
+    ],
+  },
+  {
+    id: 'page_developers',
+    slug: 'example-developers',
+    title: 'Developer platform',
+    customDomain: 'status.example.com',
+    components: [
+      { monitor_id: 'mon_docs', name: 'Documentation', group: null },
+    ],
+  },
+  {
+    id: 'page_new',
+    slug: 'example-internal',
+    title: 'Internal tools',
+    components: [],
+  },
+];
+
+/**
+ * Builds the default scenario's status pages.
+ *
+ * @returns The status pages in list order.
+ */
+export function fixtureStatusPages(): readonly StatusPage[] {
+  return SEEDS.map((seed, index) => {
+    const created = Date.UTC(2026, 10, 9, 9, 0) + index * 3_600_000;
+    return statusPageSchema.parse({
+      page_id: seed.id,
+      org_id: 'org_fixture',
+      slug: seed.slug,
+      title: seed.title,
+      components: seed.components,
+      theme: {},
+      custom_domain: seed.customDomain ?? null,
+      version: 1,
+      created_at: new Date(created).toISOString(),
+      updated_at: new Date(created + 86_400_000).toISOString(),
+    });
+  });
+}
+
+/**
+ * Builds the fixture status page calls.
+ *
+ * @param options - The scenario and the answer delay.
+ * @returns The status page client.
+ */
+export function createFixtureStatusPages({
+  scenario,
+  delayMs,
+}: Required<FixtureApiOptions>): StatusPagesApi {
+  const pages = scenario === 'empty' ? [] : fixtureStatusPages();
+
+  /**
+   * Waits, then fails when the scenario fails every call.
+   *
+   * @param path - The path called.
+   * @param signal - Aborts the wait.
+   */
+  async function answer(path: string, signal: AbortSignal | undefined) {
+    await settle(delayMs, signal);
+    if (scenario === 'error') {
+      throw fixtureError(
+        503,
+        'SERVICE_UNAVAILABLE',
+        'Status pages are unavailable right now.',
+        path
+      );
+    }
+  }
+
+  return {
+    async list({ cursor, limit, signal } = {}): Promise<StatusPageList> {
+      await answer('/v1/status-pages', signal);
+      const start = cursor === undefined ? 0 : Number(cursor);
+      const end = start + (limit ?? STATUS_PAGE_LIST_SIZE);
+      return {
+        items: pages.slice(start, end),
+        next_cursor: end < pages.length ? String(end) : null,
+        total: cursor === undefined ? pages.length : null,
+      };
+    },
+    async get(pageId, { signal } = {}): Promise<StatusPage> {
+      const path = `/v1/status-pages/${pageId}`;
+      await answer(path, signal);
+      const page = pages.find((item) => item.page_id === pageId);
+      if (page === undefined) {
+        throw fixtureError(404, 'NOT_FOUND', 'Status page not found.', path);
+      }
+      return page;
+    },
+  };
+}

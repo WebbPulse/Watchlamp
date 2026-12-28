@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import type { WatchlampApi } from '../api/client';
 import type { Monitor, MonitorPage } from '../api/schemas';
 import { createFixtureApi, fixtureMonitors } from '../fixtures/fixtureApi';
-import { dashboardAt, renderDashboard } from '../test-utils';
+import { dashboardAt, renderDashboard, unreadStatusPages } from '../test-utils';
 import { describeCount } from './display';
 
 /**
@@ -29,6 +29,7 @@ function apiAnswering(pages: readonly MonitorPage[]) {
   const cursors: (string | undefined)[] = [];
   const api: WatchlampApi = {
     source: 'live',
+    statusPages: unreadStatusPages(),
     listMonitors: (options) => {
       cursors.push(options?.cursor);
       const page = pages[cursors.length - 1];
@@ -267,6 +268,7 @@ describe('MonitorListPage', () => {
     const cursors: (string | undefined)[] = [];
     const api: WatchlampApi = {
       source: 'live',
+      statusPages: unreadStatusPages(),
       listMonitors: (options) => {
         cursors.push(options?.cursor);
         return (
@@ -327,6 +329,7 @@ describe('MonitorListPage', () => {
     ];
     const api: WatchlampApi = {
       source: 'live',
+      statusPages: unreadStatusPages(),
       listMonitors: (options) => {
         cursors.push(options?.cursor);
         const answer = answers[cursors.length - 1];
@@ -489,6 +492,7 @@ describe('MonitorListPage', () => {
     const gate = createPendingGate<MonitorPage>();
     const api: WatchlampApi = {
       source: 'live',
+      statusPages: unreadStatusPages(),
       listMonitors: () => gate.promise,
       getMonitor: () => Promise.reject(new Error('not used')),
     };

@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 
 import { createFixtureApi } from './fixtures/fixtureApi';
 import { NAV_ITEMS } from './navigation';
-import { renderDashboard, TEST_API_BASE_URL } from './test-utils';
+import {
+  renderDashboard,
+  TEST_API_BASE_URL,
+  unreadStatusPages,
+} from './test-utils';
 import type { WatchlampApi } from './api/client';
 
 /**
@@ -14,6 +18,7 @@ import type { WatchlampApi } from './api/client';
 function unreadApi(): WatchlampApi {
   return {
     source: 'live',
+    statusPages: unreadStatusPages(),
     listMonitors: () => Promise.reject(new Error('not used')),
     getMonitor: () => Promise.reject(new Error('not used')),
   };

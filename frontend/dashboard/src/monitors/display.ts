@@ -6,6 +6,7 @@
 
 import { formatCount } from '@webbpulse/api-client';
 
+import type { ListTotal } from '../api/listTotal';
 import type { Monitor } from '../api/schemas';
 
 /** The five states the dashboard draws a monitor in. */
@@ -116,12 +117,6 @@ export function describeInterval(seconds: number): string {
  */
 export function shortTarget(url: string): string {
   return url.replace(/^https:\/\//, '');
-}
-
-/** What the API said about the size of the whole list. */
-export interface ListTotal {
-  readonly total: number;
-  readonly isLowerBound: boolean;
 }
 
 /**

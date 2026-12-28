@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 
 import type { WatchlampApi } from './api/client';
+import type { StatusPagesApi } from './api/statusPages';
 import { App } from './App';
 
 /** The API origin the tests bind the dashboard to. */
@@ -46,6 +47,18 @@ export function dashboardAt(
       <App api={api} auth={auth} apiBaseUrl={TEST_API_BASE_URL} />
     </MemoryRouter>
   );
+}
+
+/**
+ * A status pages client that refuses every call, for tests of other pages.
+ *
+ * @returns The client.
+ */
+export function unreadStatusPages(): StatusPagesApi {
+  return {
+    list: () => Promise.reject(new Error('not used')),
+    get: () => Promise.reject(new Error('not used')),
+  };
 }
 
 /**

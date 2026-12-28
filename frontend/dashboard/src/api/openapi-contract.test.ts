@@ -9,8 +9,13 @@ import {
   keywordAssertionSchema,
   monitorPageSchema,
   monitorSchema,
+  pageComponentSchema,
+  pageThemeSchema,
+  statusPageListSchema,
+  statusPageSchema,
   statusRangeSchema,
 } from './schemas';
+import { STATUS_PAGE_ROUTES } from './statusPages';
 
 /** The shape of one OpenAPI component the drift test reads. */
 const componentShape = z.object({
@@ -69,13 +74,17 @@ describe('the dashboard schemas match backend/openapi.json', () => {
     ['StatusRange', statusRangeSchema],
     ['KeywordAssertion', keywordAssertionSchema],
     ['JsonPathAssertion', jsonPathAssertionSchema],
+    ['PageComponent', pageComponentSchema],
+    ['Theme', pageThemeSchema],
+    ['StatusPage', statusPageSchema],
+    ['StatusPagePage', statusPageListSchema],
   ] as const)('%s', (name, schema) => {
     expect(dashboardShape(schema, AHEAD_OF_API[name] ?? [])).toEqual(
       backendShape(name)
     );
   });
 
-  it.each(Object.entries(API_ROUTES))(
+  it.each(Object.entries({ ...API_ROUTES, ...STATUS_PAGE_ROUTES }))(
     'the API serves the %s route',
     (_name, route) => {
       expect(Object.keys(document.paths[route.path] ?? {})).toContain(
