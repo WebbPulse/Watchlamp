@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from webbpulse.identity.email import EmailSendFailed, RecipientNotAllowed, RecordingEmailSender, render_password_reset
 from webbpulse.identity.glue import create_identity_tables, dynamo_stores
+from webbpulse.identity.router import RESET_EMAIL_LIMIT, RESET_IP_LIMIT, VERIFY_EMAIL_LIMIT, VERIFY_IP_LIMIT
 from webbpulse.identity.storage import CredentialRecord
 from webbpulse.security import hash_password
 
@@ -228,6 +229,29 @@ def test_a_request_answers_alike_whether_or_not_the_address_has_an_account(
     assert known.status_code == 200
     assert outbox.last_for(OWNER) is not None
     assert outbox.last_for(STRANGER) is None
+
+
+@pytest.mark.usefixtures("owner_id", "rate_limits")
+@pytest.mark.parametrize(("path", "limit"), [("/verify-email", VERIFY_EMAIL_LIMIT), ("/reset", RESET_EMAIL_LIMIT)])
+def test_one_address_is_mailed_only_up_to_the_limit(
+    issuer: TestClient, outbox: RecordingEmailSender, path: str, limit: tuple[int, int]
+) -> None:
+    allowed, _ = limit
+
+    statuses = [_post(issuer, path, email=OWNER).status_code for _ in range(allowed + 1)]
+
+    assert statuses == [200] * allowed + [429]
+    assert len(outbox.sent) == allowed
+
+
+@pytest.mark.usefixtures("rate_limits")
+@pytest.mark.parametrize(("path", "limit"), [("/verify-email", VERIFY_IP_LIMIT), ("/reset", RESET_IP_LIMIT)])
+def test_one_caller_cannot_work_through_many_addresses(issuer: TestClient, path: str, limit: tuple[int, int]) -> None:
+    allowed, _ = limit
+
+    statuses = [_post(issuer, path, email=f"user{n}@example.com").status_code for n in range(allowed + 1)]
+
+    assert statuses == [200] * allowed + [429]
 
 
 def test_registration_stays_closed_and_mails_nobody(issuer: TestClient, outbox: RecordingEmailSender) -> None:
