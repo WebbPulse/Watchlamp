@@ -3,6 +3,10 @@
 Any member may list the members and leave. Only an owner may invite, change roles or remove
 someone else. An org whose membership was never written belongs to the account whose users row
 names it; that account's first change writes it down, and a read never does.
+
+An invite works only while its sender owns the org. A sender who stops being an owner has their
+invites revoked right after, and again before they next become one, so a revocation that failed
+in between never brings an old link back.
 """
 
 from __future__ import annotations
@@ -116,6 +120,20 @@ class OrgService:
         if not self.repository.has_roster(org_id):
             self.repository.start_roster(org_id, owner)
 
+    def _revoke_invites_from(self, org_id: str, sender_id: str) -> None:
+        """Revoke every pending invite one account sent in an org.
+
+        Args:
+            org_id: The org.
+            sender_id: The account.
+        """
+        for invite in self.repository.invites(org_id, now=self.clock()):
+            if invite.invited_by == sender_id and self.repository.revoke_invite(org_id, invite.invite_id):
+                _log.info(
+                    "org invite revoked with its sender's ownership",
+                    extra={"org_id": org_id, "member_id": sender_id, "invite_id": invite.invite_id},
+                )
+
     def members(self, person: Person) -> MemberList:
         """List the org's members.
 
@@ -130,7 +148,7 @@ class OrgService:
         return MemberList(items=stored or [caller], seat_limit=MAX_SEATS[self.repository.plan(person.org_id)])
 
     def change_role(self, person: Person, user_id: str, role: Role) -> Member:
-        """Change a member's role.
+        """Change a member's role, revoking the pending invites of an owner who is demoted.
 
         Args:
             person: The caller, an owner.
@@ -150,18 +168,22 @@ class OrgService:
             raise OrgRefusalError(Refusal.NOT_FOUND)
         if member.role == role:
             return member
+        if role == "owner":
+            self._revoke_invites_from(person.org_id, user_id)
         changed = self.repository.change_role(person.org_id, member, role, actor_id=person.user_id)
         _log.info(
             "org member role changed",
             extra={"org_id": person.org_id, "actor_id": person.user_id, "member_id": user_id, "role": role},
         )
+        if role == "member":
+            self._revoke_invites_from(person.org_id, user_id)
         return changed
 
     def remove(self, person: Person, user_id: str) -> None:
         """Remove a member, or leave.
 
         An account that acted in this org next acts in the one it has belonged to longest, or
-        in a new empty org of its own.
+        in a new empty org of its own. The pending invites it sent in this org are revoked.
 
         Args:
             person: The caller: an owner, or the member leaving.
@@ -187,6 +209,7 @@ class OrgService:
             fresh_org=new_org_id(),
         )
         _log.info("org member removed", extra={"org_id": org_id, "actor_id": person.user_id, "member_id": user_id})
+        self._revoke_invites_from(org_id, user_id)
 
     def invites(self, person: Person) -> list[Invite]:
         """List the org's pending invites.
@@ -290,7 +313,11 @@ class OrgService:
             created_at=iso(now),
             expires_at=iso(expires),
         )
-        self.repository.put_invite(org_id, invite, token_hash=token_hash, expires=expires)
+        try:
+            self.repository.put_invite(org_id, invite, token_hash=token_hash, expires=expires)
+        except OrgRefusalError:
+            self.repository.clear_mail_cooldown(org_id, body.email)
+            raise
         _log.info("org invite created", extra={"org_id": org_id, "actor_id": person.user_id, "invite_id": invite_id})
         return self._deliver(org_id, invite, inviter=owner.email, token=token, token_hash=token_hash)
 
@@ -356,13 +383,16 @@ class OrgService:
 
         Raises:
             OrgRefusalError: `INVALID_INVITE` when the token is malformed, unknown, used,
-                revoked or expired, `WRONG_ACCOUNT` when it was sent to another address,
-                `ALREADY_MEMBER`, or `SEAT_LIMIT` when the org has no seat left.
+                revoked or expired or its sender no longer owns the org, `WRONG_ACCOUNT` when it
+                was sent to another address, `ALREADY_MEMBER`, or `SEAT_LIMIT` when the org has no seat left.
         """
         now = self.clock()
         claim = parse_token(token) if len(token) <= MAX_TOKEN_LENGTH else None
         stored = self.repository.invite(claim.org_id, claim.address, now=now) if claim is not None else None
         if claim is None or stored is None or not hmac.compare_digest(stored.token_hash, hash_secret(claim.secret)):
+            raise OrgRefusalError(Refusal.INVALID_INVITE)
+        sender = self.repository.member(claim.org_id, stored.invite.invited_by)
+        if sender is None or sender.role != "owner":
             raise OrgRefusalError(Refusal.INVALID_INVITE)
         user = self.users.get(person.user_id)
         if user is None or user.email_lower != stored.invite.email:
@@ -371,6 +401,8 @@ class OrgService:
             raise OrgRefusalError(Refusal.ALREADY_MEMBER)
         self._write_down(user.org_id, owner_of(user))
         role = stored.invite.role
+        if role == "owner":
+            self._revoke_invites_from(claim.org_id, user.id)
         self.repository.accept(
             claim.org_id,
             stored,
