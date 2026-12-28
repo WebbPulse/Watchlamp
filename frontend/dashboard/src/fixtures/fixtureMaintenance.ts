@@ -5,10 +5,10 @@
 
 import type { ApiError } from '@webbpulse/api-client';
 
-import type { MaintenanceApi } from '../maintenance/api';
+import { MAINTENANCE_PAGE_SIZE, type MaintenanceApi } from '../maintenance/api';
 import type { MaintenanceWindow } from '../maintenance/schemas';
 
-/** A window that exists in every scenario. */
+/** An upcoming window, in every scenario but the empty one. */
 export const FIXTURE_WINDOW: MaintenanceWindow = {
   maintenance_id: 'mnt_database_upgrade',
   org_id: 'org_fixture',
@@ -22,8 +22,43 @@ export const FIXTURE_WINDOW: MaintenanceWindow = {
   updated_at: '2026-12-20T09:00:00Z',
 };
 
+/** How many milliseconds are in an hour. */
+const HOUR_MS = 3_600_000;
+
+/**
+ * Builds the default scenario's windows, one in each phase, oldest first.
+ *
+ * @param now - The moment they are built around, in epoch milliseconds.
+ * @returns The windows.
+ */
+function seedWindows(now: number): readonly MaintenanceWindow[] {
+  const hoursFromNow = (hours: number) =>
+    new Date(now + hours * HOUR_MS).toISOString();
+  return [
+    {
+      ...FIXTURE_WINDOW,
+      maintenance_id: 'mnt_certificate_renewal',
+      title: 'Certificate renewal',
+      description: '',
+      starts_at: hoursFromNow(-50),
+      ends_at: hoursFromNow(-49),
+    },
+    FIXTURE_WINDOW,
+    {
+      ...FIXTURE_WINDOW,
+      maintenance_id: 'mnt_search_reindex',
+      title: 'Search reindex',
+      description: '',
+      starts_at: hoursFromNow(-1),
+      ends_at: hoursFromNow(2),
+    },
+  ];
+}
+
 /** What {@link createFixtureMaintenance} shares with the rest of the fixture source. */
 export interface FixtureMaintenanceOptions {
+  /** Whether the org starts with no windows. */
+  readonly isEmpty: boolean;
   /** Waits out the answer delay, or fails the call. */
   readonly answer: (path: string, signal?: AbortSignal) => Promise<void>;
   /** Builds an error in the API's envelope. */
@@ -42,10 +77,16 @@ export interface FixtureMaintenanceOptions {
  * @returns The client.
  */
 export function createFixtureMaintenance({
+  isEmpty,
   answer,
   refuse,
 }: FixtureMaintenanceOptions): MaintenanceApi {
-  const windows = new Map([[FIXTURE_WINDOW.maintenance_id, FIXTURE_WINDOW]]);
+  const windows = new Map(
+    (isEmpty ? [] : seedWindows(Date.now())).map((window) => [
+      window.maintenance_id,
+      window,
+    ])
+  );
   let scheduled = 0;
 
   /**
@@ -66,6 +107,18 @@ export function createFixtureMaintenance({
   };
 
   return {
+    async list({ cursor, limit = MAINTENANCE_PAGE_SIZE, signal } = {}) {
+      await answer('/v1/maintenance', signal);
+      const newestFirst = [...windows.values()].reverse();
+      const start = cursor === undefined ? 0 : Number(cursor);
+      const end = start + limit;
+      return {
+        items: newestFirst.slice(start, end),
+        next_cursor: end < newestFirst.length ? String(end) : null,
+        total: cursor === undefined ? newestFirst.length : null,
+        total_is_lower_bound: false,
+      };
+    },
     async schedule(body) {
       await answer('/v1/maintenance');
       scheduled += 1;

@@ -2,14 +2,14 @@ import { Button } from '@webbpulse/ui';
 import { Link } from 'react-router-dom';
 
 import { PageHeader } from '../components/PageHeader';
-import { EmptyMessage } from '../components/states';
+import { MaintenanceList } from './list/MaintenanceList';
 import './maintenance.css';
 import { useMaintenanceNotice } from './notice';
 import { NEW_MAINTENANCE_PATH } from './paths';
 
 /**
- * The maintenance section's landing page: the way into scheduling a window,
- * and an honest placeholder where the list of windows will go.
+ * The maintenance section's landing page: every window by phase, and the way
+ * into scheduling another.
  *
  * @returns The page.
  */
@@ -30,10 +30,7 @@ export function MaintenancePage() {
           Maintenance window cancelled.
         </p>
       ) : null}
-      <EmptyMessage
-        title="Coming soon"
-        message="The list of maintenance windows is not built yet."
-      />
+      <MaintenanceList />
     </section>
   );
 }

@@ -1,13 +1,9 @@
-import { useAllPages } from '@webbpulse/api-client/react';
 import { Checkbox, InlineField, Input } from '@webbpulse/ui';
 import { useId, useState } from 'react';
 
-import { useWatchlampApi } from '../../api/context';
 import type { Monitor } from '../../api/schemas';
 import { ErrorState, LoadingState } from '../../components/states';
-
-/** The most monitors the API lists on one page. */
-const PAGE_LIMIT = 100;
+import { useAllMonitors } from '../useAllMonitors';
 
 /** One component the picker offers. */
 interface ComponentOption {
@@ -17,29 +13,6 @@ interface ComponentOption {
   readonly name: string;
   /** What tells it from others of the same name. */
   readonly detail: string;
-}
-
-/**
- * Reads every monitor of the org, since a filter over a partial list would
- * hide monitors that exist.
- *
- * @returns The monitors, or null until the last page is in, and the failure.
- */
-function useAllMonitors() {
-  const api = useWatchlampApi();
-  return useAllPages<Monitor>({
-    reason: 'completeness-critical',
-    queryKey: ['maintenance', 'components', api.source],
-    getKey: (monitor) => monitor.monitor_id,
-    fetchPage: async (cursor, { signal }) => {
-      const page = await api.listMonitors({
-        cursor,
-        limit: PAGE_LIMIT,
-        signal,
-      });
-      return { items: page.items, nextCursor: page.next_cursor ?? null };
-    },
-  });
 }
 
 /**

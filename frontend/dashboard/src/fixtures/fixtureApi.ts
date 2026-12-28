@@ -271,6 +271,7 @@ export function createFixtureApi(
     source: 'fixture',
     statusPages: createFixtureStatusPages({ scenario, delayMs }),
     maintenance: createFixtureMaintenance({
+      isEmpty: scenario === 'empty',
       refuse: (status, code, message, path) =>
         fixtureError({ status, code, message, path }),
       answer: async (path, signal) => {

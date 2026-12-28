@@ -15,6 +15,7 @@ export const TEST_API_BASE_URL = 'https://api.example.test';
 
 /** A maintenance client that refuses every call, for tests of other pages. */
 export const unusedMaintenanceApi: MaintenanceApi = {
+  list: () => Promise.reject(new Error('not used')),
   schedule: () => Promise.reject(new Error('not used')),
   get: () => Promise.reject(new Error('not used')),
   update: () => Promise.reject(new Error('not used')),
