@@ -2997,6 +2997,96 @@
         ]
       }
     },
+    "/api/auth/reset": {
+      "post": {
+        "description": "Send a password reset link, answering the same 200 whatever the address is.",
+        "operationId": "request_password_reset_api_auth_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "429": {
+            "description": "Too many reset requests"
+          }
+        },
+        "summary": "Request Password Reset",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/reset/confirm": {
+      "post": {
+        "description": "Spend a reset token, set the new password and clear the refresh cookie.",
+        "operationId": "confirm_password_reset_api_auth_reset_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The link is unknown, expired or already used"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Confirm Password Reset",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/auth/sessions": {
       "get": {
         "description": "List the caller's live sign-in sessions, marking the one this request came from.",
@@ -3165,6 +3255,96 @@
           }
         },
         "summary": "Step Up",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/verify-email": {
+      "post": {
+        "description": "Send a verification link, answering the same 200 whatever the address is.",
+        "operationId": "request_verification_api_auth_verify_email_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "429": {
+            "description": "Too many verification requests"
+          }
+        },
+        "summary": "Request Verification",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/verify-email/confirm": {
+      "post": {
+        "description": "Spend a verification token and mark the address verified.",
+        "operationId": "confirm_verification_api_auth_verify_email_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The link is unknown, expired or already used"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Confirm Verification",
         "tags": [
           "identity"
         ]
