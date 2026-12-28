@@ -5,18 +5,24 @@ request can reach another org's data.
 """
 
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, Final
 
-from fastapi import Depends, HTTPException, Security, status
+from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from webbpulse.identity.claims import AuthorizerClaims
-from webbpulse.identity.scopes import claims_or_api_key, claims_tenant, is_api_key_actor
+from webbpulse.identity.scopes import claims_or_api_key, claims_tenant, has_scopes, is_api_key_actor
 
+from app.domains.apikeys.scopes import live_scopes, required_scope
+from app.domains.apikeys.store import api_key_store
+from app.settings import get_settings
 from app.system_org import SYSTEM_ORG_ID
 
 NO_ORGANIZATION: Final = "NO_ORGANIZATION"
 
 PERSON_REQUIRED: Final = "PERSON_REQUIRED"
+
+INSUFFICIENT_SCOPE: Final = "INSUFFICIENT_SCOPE"
 
 IDENTITY_BEARER_SCHEME: Final = "IdentityBearer"
 
@@ -33,16 +39,32 @@ which is what clients and the e2e authorizer coverage group read to tell a prote
 operation from a public one.
 """
 
-_claims = claims_or_api_key()
+
+async def _claims(request: Request) -> AuthorizerClaims:
+    """Return the verified claims, from the gateway's authorizer or else from an API key.
+
+    A key carries no more than its maker's membership allows at this moment.
+
+    Args:
+        request: The request.
+
+    Returns:
+        The claims.
+    """
+    settings = get_settings()
+    verify = claims_or_api_key(store=api_key_store(settings), live_scopes=partial(live_scopes, settings))
+    return await verify(request)
 
 
 async def current_org(
+    request: Request,
     claims: Annotated[AuthorizerClaims, Depends(_claims)],
     _credentials: Annotated[HTTPAuthorizationCredentials | None, Security(IDENTITY_BEARER)],
 ) -> str:
-    """Return the org the verified credential is bound to.
+    """Return the org the verified credential is bound to, once an API key's scopes allow the request.
 
     Args:
+        request: The request, whose method decides the scope an API key needs.
         claims: The verified claims for this request.
         _credentials: The bearer credential as the declared security scheme reads it, unused
             because `claims` already verified it.
@@ -51,13 +73,19 @@ async def current_org(
         The org id.
 
     Raises:
-        HTTPException: 403 when the credential is bound to no org, or to the reserved system org.
+        HTTPException: 403 when the credential is bound to no org or to the reserved system org, or is
+            an API key without the scope this request needs.
     """
     org_id = claims_tenant(claims)
     if not org_id or org_id == SYSTEM_ORG_ID:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"message": "This credential is not bound to an organization.", "error_code": NO_ORGANIZATION},
+        )
+    if is_api_key_actor(claims) and not has_scopes(claims, [required_scope(request.method)]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"message": "This API key may not do this.", "error_code": INSUFFICIENT_SCOPE},
         )
     return org_id
 
