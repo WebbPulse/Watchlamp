@@ -101,7 +101,7 @@ resource "aws_iam_role_policy" "api_identity_users" {
       {
         Sid      = "CountRateLimits"
         Effect   = "Allow"
-        Action   = ["dynamodb:UpdateItem"]
+        Action   = ["dynamodb:GetItem", "dynamodb:UpdateItem"]
         Resource = [module.rate_limits.table_arns["rate-limits"]]
       },
     ]
