@@ -267,7 +267,7 @@ class FakeSes:
 def test_mail_goes_through_ses_from_the_configured_address(monkeypatch: pytest.MonkeyPatch) -> None:
     ses = FakeSes()
     monkeypatch.setattr("boto3.client", lambda _service: ses)
-    monkeypatch.setenv("IDENTITY_EMAIL_FROM", "accounts@watchlamp.dev")
+    monkeypatch.setenv("IDENTITY_EMAIL_FROM", "no-reply@watchlamp.dev")
     monkeypatch.setenv("IDENTITY_SES_CONFIGURATION_SET", "watchlamp-test-alert-email")
     settings = build_identity_settings(get_settings())
     sender = mail.identity_email_sender(settings)
@@ -275,14 +275,14 @@ def test_mail_goes_through_ses_from_the_configured_address(monkeypatch: pytest.M
     sender.send(render_password_reset(settings, to=OWNER, link=DASHBOARD, expiry="1 hour"))
 
     assert [(sent["FromEmailAddress"], sent["ConfigurationSetName"], sent["Destination"]) for sent in ses.requests] == [
-        ("accounts@watchlamp.dev", "watchlamp-test-alert-email", {"ToAddresses": [OWNER]})
+        ("no-reply@watchlamp.dev", "watchlamp-test-alert-email", {"ToAddresses": [OWNER]})
     ]
 
 
 def test_mail_to_a_reserved_domain_never_reaches_ses(monkeypatch: pytest.MonkeyPatch) -> None:
     ses = FakeSes()
     monkeypatch.setattr("boto3.client", lambda _service: ses)
-    monkeypatch.setenv("IDENTITY_EMAIL_FROM", "accounts@watchlamp.dev")
+    monkeypatch.setenv("IDENTITY_EMAIL_FROM", "no-reply@watchlamp.dev")
     settings = build_identity_settings(get_settings())
     message = render_password_reset(settings, to="tenant-a@isolation.invalid", link=DASHBOARD, expiry="1 hour")
 
