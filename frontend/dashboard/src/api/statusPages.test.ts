@@ -47,9 +47,10 @@ describe('createStatusPagesApi', () => {
   });
 
   it('reads one page by its encoded id', async () => {
-    const { statusPages, seen } = statusPagesAnswering(page);
+    const detail = { ...page, custom_domain_status: null };
+    const { statusPages, seen } = statusPagesAnswering(detail);
 
-    await expect(statusPages.get('page/1')).resolves.toEqual(page);
+    await expect(statusPages.get('page/1')).resolves.toEqual(detail);
     expect(new URL(seen[0]!.url).pathname).toBe('/v1/status-pages/page%2F1');
   });
 });

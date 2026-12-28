@@ -136,7 +136,7 @@ describe('ComponentEditor', () => {
     save();
 
     await screen.findByText('Saved.');
-    expect(changes[0]?.components.map(({ name }) => name)).toEqual([
+    expect(changes[0]?.components?.map(({ name }) => name)).toEqual([
       'Website',
       'Checkout',
       'Sign-in',
@@ -167,7 +167,7 @@ describe('ComponentEditor', () => {
 
     save();
     await screen.findByText('Saved.');
-    expect(changes[0]?.components[1]?.monitor_id).toBe('mon_marketing_site');
+    expect(changes[0]?.components?.[1]?.monitor_id).toBe('mon_marketing_site');
   });
 
   it('keeps the first component first', async () => {
@@ -217,10 +217,32 @@ describe('ComponentEditor', () => {
         ...storefront,
         version: 2,
         components: [],
+        custom_domain_status: null,
       });
     });
 
     expect(nameField('Search')).toHaveValue('Finder');
+  });
+
+  it('saves unsaved changes over a version that left the components alone', async () => {
+    const { base, api, changes } = await openEditor();
+    fireEvent.change(nameField('Search'), { target: { value: 'Finder' } });
+    await base.statusPages.update(storefront.page_id, {
+      version: 1,
+      custom_domain: 'status.example.org',
+    });
+    const latest = await base.statusPages.get(storefront.page_id);
+    act(() => {
+      setPolledQueryData(statusPageKey(api.source, storefront.page_id), latest);
+    });
+
+    save();
+
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(changes[0]?.version).toBe(2);
+    expect(screen.getByTestId('domain-state')).toHaveTextContent(
+      'Waiting for DNS'
+    );
   });
 
   it('shows a newer page when nothing is unsaved', async () => {

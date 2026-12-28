@@ -6,6 +6,7 @@ import { useWatchlampApi } from '../api/context';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyMessage, ErrorState, LoadingState } from '../components/states';
 import { ComponentEditor } from './components/ComponentEditor';
+import { CustomDomainPanel } from './domain/CustomDomainPanel';
 import { STATUS_PAGES_PATH } from './paths';
 import { statusPageKey } from './queryKeys';
 
@@ -63,6 +64,11 @@ function StatusPageDetail({ pageId }: StatusPageDetailProps) {
         }
       />
       <ComponentEditor page={page} />
+      <CustomDomainPanel
+        page={page}
+        checkFailed={query.error !== null && query.error !== undefined}
+        onCheck={query.refetch}
+      />
     </>
   );
 }

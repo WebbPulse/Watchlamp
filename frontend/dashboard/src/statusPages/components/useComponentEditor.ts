@@ -11,7 +11,7 @@ import {
 import { useState } from 'react';
 
 import { useWatchlampApi } from '../../api/context';
-import type { StatusPage } from '../../api/schemas';
+import type { StatusPage, StatusPageDetail } from '../../api/schemas';
 import { statusPageKey, statusPagesKey } from '../queryKeys';
 import {
   fromDraft,
@@ -57,14 +57,17 @@ export interface ComponentEditorState {
  * Edits one status page's components. A newer version read in the background
  * replaces the editor's only while nothing is unsaved, so typing is never
  * lost and a stale save is refused by the API instead of undoing someone
- * else's change.
+ * else's change. A newer version with the same components, such as one that
+ * only set a custom domain, leaves unsaved changes free to save.
  *
  * @param page - The status page as last read.
  * @returns The editor's state and controls.
  */
-export function useComponentEditor(page: StatusPage): ComponentEditorState {
+export function useComponentEditor(
+  page: StatusPageDetail
+): ComponentEditorState {
   const api = useWatchlampApi();
-  const [base, setBase] = useState(page);
+  const [base, setBase] = useState<StatusPage>(page);
   const [draft, setDraft] = useState(() => toDraft(page.components));
   const [outcome, setOutcome] = useState<SaveOutcome>({ kind: 'none' });
   const isDirty = !sameComponents(fromDraft(draft), base.components);
@@ -81,8 +84,12 @@ export function useComponentEditor(page: StatusPage): ComponentEditorState {
     setOutcome(next);
   }
 
-  if (page.version > base.version && !isDirty && outcome.kind !== 'saving') {
-    restartFrom(page, { kind: 'none' });
+  if (page.version > base.version && outcome.kind !== 'saving') {
+    if (!isDirty) {
+      restartFrom(page, { kind: 'none' });
+    } else if (sameComponents(page.components, base.components)) {
+      setBase(page);
+    }
   }
 
   /**
@@ -99,7 +106,13 @@ export function useComponentEditor(page: StatusPage): ComponentEditorState {
         components: fromDraft(draft),
       });
       restartFrom(stored, { kind: 'saved' });
-      setPolledQueryData(statusPageKey(api.source, pageId), stored);
+      setPolledQueryData(statusPageKey(api.source, pageId), {
+        ...stored,
+        custom_domain_status:
+          stored.custom_domain === page.custom_domain
+            ? page.custom_domain_status
+            : null,
+      });
       invalidateQueries(statusPagesKey(api.source));
     } catch (error) {
       if (getErrorCode(error) !== VERSION_CONFLICT) {
