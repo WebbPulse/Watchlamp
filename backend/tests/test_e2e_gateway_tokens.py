@@ -5,8 +5,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import pytest
+from webbpulse.identity.api_keys import is_api_key
 
-from e2e.gateway_tokens import UNKNOWN_ID, reach_failure, refusal_failure, refusal_failures, tampered
+from e2e.gateway_tokens import (
+    UNKNOWN_API_KEY,
+    UNKNOWN_ID,
+    key_check_failure,
+    reach_failure,
+    refusal_failure,
+    refusal_failures,
+    tampered,
+)
 from e2e.isolation_tenants import GUARDED_ROUTES
 
 ROUTE = "GET /v1/monitors"
@@ -46,21 +55,37 @@ def test_a_valid_token_must_be_answered_200_by_the_api_itself() -> None:
 
 
 @pytest.mark.parametrize(
-    ("environment", "answer", "refused"),
+    ("answer", "refused"),
     [
-        ("production", Answer(401), True),
-        ("production", Answer(403), False),
-        ("staging", Answer(401), True),
-        ("staging", Answer(403), True),
-        ("production", Answer(200, SERVED), False),
-        ("production", Answer(401, SERVED), False),
-        ("staging", Answer(500), False),
+        (Answer(401), True),
+        (Answer(403), True),
+        (Answer(200, SERVED), False),
+        (Answer(401, SERVED), False),
+        (Answer(403, SERVED), False),
+        (Answer(500), False),
     ],
 )
-def test_a_refusal_must_come_from_the_gateway(environment: str, answer: Answer, refused: bool) -> None:  # noqa: FBT001
-    failure = refusal_failure(answer, ROUTE, "no token", environment)
+def test_a_refusal_must_come_from_the_gateway(answer: Answer, refused: bool) -> None:  # noqa: FBT001
+    failure = refusal_failure(answer, ROUTE, "no token")
 
     assert (failure is None) is refused
+
+
+@pytest.mark.parametrize(
+    ("answer", "judged"),
+    [
+        (Answer(401, SERVED), True),
+        (Answer(401), False),
+        (Answer(403), False),
+        (Answer(200, SERVED), False),
+    ],
+)
+def test_an_unknown_api_key_must_be_refused_by_the_api_itself(answer: Answer, judged: bool) -> None:  # noqa: FBT001
+    assert (key_check_failure(answer, ROUTE) is None) is judged
+
+
+def test_the_unknown_key_has_the_shape_the_api_reads_as_a_key() -> None:
+    assert is_api_key(UNKNOWN_API_KEY)
 
 
 @dataclass
@@ -101,7 +126,7 @@ def test_an_item_or_action_route_open_to_a_bad_token_is_reported(method: str, pa
     sent_path = path.replace("{monitor_id}", UNKNOWN_ID).replace("{sink_id}", UNKNOWN_ID)
     gateway = OpenGateway(frozenset({sent_path}))
 
-    failures = refusal_failures(gateway, GUARDED_ROUTES, "a tampered token", "production")
+    failures = refusal_failures(gateway, GUARDED_ROUTES, "a tampered token")
 
     assert len(failures) == 1
     assert failures[0].startswith(f"{method} {path} answered 404 to a tampered token")
@@ -110,6 +135,6 @@ def test_an_item_or_action_route_open_to_a_bad_token_is_reported(method: str, pa
 def test_a_gateway_refusing_every_route_passes_without_a_template_left_in_a_path() -> None:
     gateway = OpenGateway()
 
-    assert refusal_failures(gateway, GUARDED_ROUTES, "no token", "production") == ()
+    assert refusal_failures(gateway, GUARDED_ROUTES, "no token") == ()
     assert len(gateway.sent) == len(GUARDED_ROUTES)
     assert not [path for _method, path in gateway.sent if "{" in path]

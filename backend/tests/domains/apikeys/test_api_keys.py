@@ -9,6 +9,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from webbpulse.testing import make_request_context_headers
 
 from app.domains.apikeys import router as apikeys_router
 from app.domains.apikeys.store import HourlyApiKeyStore, api_key_store
@@ -60,7 +61,7 @@ def _mint(world: OrgWorld, name: str = "ada", scopes: tuple[str, ...] = ("read",
 
 
 def _with_key(world: OrgWorld, secret: str, method: str, path: str, body: Any = None) -> Response:
-    """Call the API with a key as the credential.
+    """Call the API with a key, as the gateway passes one on: admitted by its prefix, carrying no claims.
 
     Args:
         world: The API.
@@ -72,7 +73,8 @@ def _with_key(world: OrgWorld, secret: str, method: str, path: str, body: Any = 
     Returns:
         The response.
     """
-    return world.client.request(method, path, json=body, headers={"Authorization": f"Bearer {secret}"})
+    context = make_request_context_headers(extra={"authorizer": {"lambda": {"auth_source": "api_key"}}})
+    return world.client.request(method, path, json=body, headers={**context, "Authorization": f"Bearer {secret}"})
 
 
 def _hash(secret: str) -> str:

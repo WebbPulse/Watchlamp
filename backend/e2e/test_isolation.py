@@ -22,7 +22,7 @@ import pytest
 from webbpulse.e2e.identity import login
 from webbpulse.e2e.isolation import Tenant, run_isolation
 
-from e2e.gateway_tokens import reach_failure, refusal_failures, tampered
+from e2e.gateway_tokens import UNKNOWN_API_KEY, key_check_failure, reach_failure, refusal_failures, tampered
 from e2e.isolation_tenants import (
     GUARDED_ROUTES,
     NOT_PROVISIONED_REASON,
@@ -41,7 +41,6 @@ from e2e.isolation_tenants import (
 
 if TYPE_CHECKING:
     import boto3
-    from webbpulse.e2e import E2EEnvironment
     from webbpulse.e2e.client import E2EClient
     from webbpulse.tenancy.core import Org
 
@@ -129,18 +128,27 @@ def test_a_valid_token_reaches_the_api(probe_accounts: tuple[ProbeAccount, ...])
 
 
 def test_a_missing_or_tampered_token_never_reaches_the_api(
-    anon: E2EClient, e2e_env: E2EEnvironment, probe_accounts: tuple[ProbeAccount, ...]
+    anon: E2EClient, probe_accounts: tuple[ProbeAccount, ...]
 ) -> None:
     """Every tenant list, item and action route refuses no token, and a real token whose signature was altered."""
     forged = anon.with_token(tampered(probe_accounts[0].access_token))
     failures = [
         failure
         for label, client in (("no token", anon), ("a tampered token", forged))
-        for failure in refusal_failures(client, GUARDED_ROUTES, label, e2e_env.environment)
+        for failure in refusal_failures(client, GUARDED_ROUTES, label)
     ]
 
     if failures:
         pytest.fail("\n".join(failures))
+
+
+@pytest.mark.usefixtures("probe_accounts")
+def test_the_gateway_leaves_an_api_key_for_the_api_to_judge(anon: E2EClient) -> None:
+    """A key no org holds reaches the API on a route that takes keys, and is refused there."""
+    failure = key_check_failure(anon.with_token(UNKNOWN_API_KEY).get("/v1/monitors"), "GET /v1/monitors")
+
+    if failure:
+        pytest.fail(failure)
 
 
 def test_accounts_read_nothing_of_each_other(probe_accounts: tuple[ProbeAccount, ...]) -> None:
