@@ -1,5 +1,9 @@
 import { clearPolledQueryCache } from '@webbpulse/api-client/react';
-import { VERIFY_EMAIL_PATH, type AuthClient } from '@webbpulse/auth';
+import {
+  RESET_PASSWORD_PATH,
+  VERIFY_EMAIL_PATH,
+  type AuthClient,
+} from '@webbpulse/auth';
 import { AuthProvider } from '@webbpulse/auth/react';
 import { RequireAuth, RequireGuest } from '@webbpulse/auth/react-router';
 import { Navigate, Route, Routes } from 'react-router-dom';
@@ -10,7 +14,14 @@ import { ALERTS_PATH } from './alerts/channels';
 import { AlertChannelsPage } from './alerts/list/AlertChannelsPage';
 import type { WatchlampApi } from './api/client';
 import { WatchlampApiContext } from './api/context';
-import { HOME_PATH, SIGN_IN_PATH, SIGN_UP_PATH } from './auth/paths';
+import { ForgotPasswordPage } from './auth/ForgotPasswordPage';
+import {
+  FORGOT_PASSWORD_PATH,
+  HOME_PATH,
+  SIGN_IN_PATH,
+  SIGN_UP_PATH,
+} from './auth/paths';
+import { ResetPasswordPage } from './auth/ResetPasswordPage';
 import { SessionPending } from './auth/SessionPending';
 import { SignInPage } from './auth/SignInPage';
 import { SignUpPage } from './auth/SignUpPage';
@@ -79,6 +90,12 @@ export function App({ api, auth, apiBaseUrl }: AppProps) {
             }
           />
           <Route
+            path={RESET_PASSWORD_PATH}
+            element={
+              <ResetPasswordPage source={api.source} apiBaseUrl={apiBaseUrl} />
+            }
+          />
+          <Route
             element={
               <RequireGuest
                 home={HOME_PATH}
@@ -98,6 +115,15 @@ export function App({ api, auth, apiBaseUrl }: AppProps) {
               path={SIGN_UP_PATH}
               element={
                 <SignUpPage source={api.source} apiBaseUrl={apiBaseUrl} />
+              }
+            />
+            <Route
+              path={FORGOT_PASSWORD_PATH}
+              element={
+                <ForgotPasswordPage
+                  source={api.source}
+                  apiBaseUrl={apiBaseUrl}
+                />
               }
             />
           </Route>

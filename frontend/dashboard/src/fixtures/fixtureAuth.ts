@@ -97,7 +97,7 @@ export function fixtureSignedInFrom(search: string): boolean {
 }
 
 /**
- * Answers the sign-up and email link requests, which hold no session. A
+ * Answers the sign-up, email link and password reset requests, which hold no session. A
  * sign-up is answered as the API answers it while registration is open, except
  * for {@link FIXTURE_CLOSED_EMAIL}.
  *
@@ -111,12 +111,17 @@ function answerAccountRequest(path: string, body: unknown): Response | null {
       ? refuse(403, 'REGISTRATION_DISABLED')
       : refuse(403, 'EMAIL_VERIFICATION_REQUIRED');
   }
-  if (path.endsWith('/verify-email')) {
+  if (path.endsWith('/verify-email') || path.endsWith('/reset')) {
     return Response.json({ sent: true });
   }
   if (path.endsWith('/verify-email/confirm')) {
     return fieldOf(body, 'token') === FIXTURE_LINK_TOKEN
       ? Response.json({ verified: true, user_id: 'fixture' })
+      : refuse(400, 'INVALID_LINK');
+  }
+  if (path.endsWith('/reset/confirm')) {
+    return fieldOf(body, 'token') === FIXTURE_LINK_TOKEN
+      ? Response.json({ reset: true })
       : refuse(400, 'INVALID_LINK');
   }
   return null;

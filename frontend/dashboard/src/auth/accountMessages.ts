@@ -1,4 +1,4 @@
-/** What the sign-up and email link pages say when a request is refused. */
+/** What the sign-up, email link and password reset pages say when a request is refused. */
 
 import { ApiError, ApiNetworkError } from '@webbpulse/api-client';
 import type { EmailRequestRefused } from '@webbpulse/auth';
@@ -14,6 +14,8 @@ export const ACCOUNT_MESSAGES = {
     'Watchlamp had a problem on its side. Try again in a few minutes.',
   unknown: 'That did not work. Try again.',
   linkSent: 'If that address still needs confirming, a new link is on its way.',
+  resetRequested:
+    'If that address has an account, a link to set a new password is on its way. It works for one hour.',
 } as const;
 
 /**
