@@ -28,7 +28,13 @@ from itertools import batched
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from boto3.dynamodb.conditions import Attr, Key
-from webbpulse.dynamodb import InvalidStartKey, Repository, TransactionCanceled, retry_transaction
+from webbpulse.dynamodb import (
+    TRANSACT_WRITE_LIMIT,
+    InvalidStartKey,
+    Repository,
+    TransactionCanceled,
+    retry_transaction,
+)
 from webbpulse.listing import ListTotal, count_within_budget
 
 from app.db import TABLE
@@ -56,8 +62,10 @@ LIST_FILLED_KEY: Final = "INCLIST2"
 
 Renamed when resolved incidents gained their entry by resolution time, so an org filled in
 before that is filled in once more."""
-FILL_BATCH_SIZE: Final = 25
-"""Incidents filled in per transaction, each up to four of the hundred actions one may hold."""
+FILL_ACTIONS_PER_INCIDENT: Final = 4
+"""The most actions that filling in one incident takes: its version check and its list entry writes."""
+FILL_BATCH_SIZE: Final = TRANSACT_WRITE_LIMIT // FILL_ACTIONS_PER_INCIDENT
+"""Incidents filled in per transaction, as many as always fit in one."""
 INTEGER_ATTRIBUTES: Final = ("version",)
 """Numeric attributes DynamoDB hands back as `Decimal`, read back as integers."""
 

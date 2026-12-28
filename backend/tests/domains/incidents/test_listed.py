@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from webbpulse.dynamodb import InvalidStartKey, Page, TransactionCanceled
+from webbpulse.dynamodb import TRANSACT_WRITE_LIMIT, InvalidStartKey, Page, TransactionCanceled
 
 from app.domains.incidents import repository as repository_module
 from app.domains.incidents.listing import IncidentFilter, IncidentPosition, IncidentState, newest_first
@@ -31,10 +31,12 @@ class ObservedRepository(IncidentRepository):
 
     Attributes:
         items_read: How many items every query so far has read, before any filter.
+        largest_transaction: The most actions any transaction so far has held.
         before_transaction: Runs once, just before the next transaction is sent.
     """
 
     items_read: int = 0
+    largest_transaction: int = 0
     before_transaction: Callable[[], None] | None = None
 
     def query(self, *args: Any, **kwargs: Any) -> Page:
@@ -52,12 +54,13 @@ class ObservedRepository(IncidentRepository):
         return page
 
     def transact_write(self, actions: Sequence[Mapping[str, Any]], *, client_request_token: str | None = None) -> None:
-        """Run the pending interruption, then the transaction.
+        """Note the transaction's size and run the pending interruption, then the transaction.
 
         Args:
             actions: The transaction's actions.
             client_request_token: The idempotency token, or None.
         """
+        self.largest_transaction = max(self.largest_transaction, len(actions))
         interruption, self.before_transaction = self.before_transaction, None
         if interruption is not None:
             interruption()
@@ -325,6 +328,18 @@ def test_current_incidents_include_those_without_entries_before_and_after_the_fi
     assert {incident.incident_id for incident in before} == set(expected)
     assert {incident.incident_id for incident in after} == set(expected)
     assert repository.items_read == len(expected)
+
+
+def test_a_full_batch_of_the_fill_fits_in_one_transaction(repository: ObservedRepository) -> None:
+    """Resolved incidents take the most actions each, and a whole batch of them still fits."""
+    _store_without_entry(repository, *(_incident(minute) for minute in range(repository_module.FILL_BATCH_SIZE)))
+    repository.largest_transaction = 0
+
+    repository.fill_list_entries(ORG)
+
+    per_incident = repository_module.FILL_ACTIONS_PER_INCIDENT
+    assert repository.largest_transaction == repository_module.FILL_BATCH_SIZE * per_incident
+    assert repository.largest_transaction <= TRANSACT_WRITE_LIMIT
 
 
 def test_a_later_page_fills_in_older_incidents_too(repository: ObservedRepository) -> None:
