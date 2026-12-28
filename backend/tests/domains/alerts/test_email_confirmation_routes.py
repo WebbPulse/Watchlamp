@@ -315,10 +315,10 @@ def test_the_page_clears_the_fragment_as_soon_as_it_is_read(api: TestClient) -> 
 
 
 def test_no_route_takes_a_secret_in_its_path() -> None:
-    """No served path template names a token, secret, code or address."""
+    """No served path template names a token, secret, code or address; an API key's public id is not its secret."""
     names = {name for path in build_app().openapi()["paths"] for name in re.findall(r"{(\w+)}", path)}
 
-    assert not {name for name in names if re.search("token|secret|code|key|email|address", name)}
+    assert not {name for name in names - {"key_id"} if re.search("token|secret|code|key|email|address", name)}
 
 
 def test_confirming_declares_the_invalid_link_answer() -> None:
