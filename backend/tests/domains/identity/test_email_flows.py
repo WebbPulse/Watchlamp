@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import re
+import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 from fastapi.testclient import TestClient
 from webbpulse.identity.email import EmailSendFailed, RecipientNotAllowed, RecordingEmailSender, render_password_reset
 from webbpulse.identity.glue import create_identity_tables, dynamo_stores
+from webbpulse.identity.router import RESET_EMAIL_LIMIT, RESET_IP_LIMIT, VERIFY_EMAIL_LIMIT, VERIFY_IP_LIMIT
 from webbpulse.identity.storage import CredentialRecord
+from webbpulse.ratelimit import RATE_LIMIT_TABLE, TTL_ATTRIBUTE, RateLimiter
 from webbpulse.security import hash_password
+from webbpulse.testing import create_table
 
 from app.domains.identity import mail, router
 from app.domains.identity.hooks import WatchlampIdentityHooks
@@ -91,6 +96,23 @@ def owner_id(issuer: TestClient) -> str:
         )
     )
     return user_id
+
+
+@pytest.fixture
+def rate_limits(dynamodb_resource: DynamoDBServiceResource, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Create the counter table `infra/identity.tf` declares, without which every limit fails open.
+
+    The limiter's clock is pinned, so a test never straddles two windows.
+
+    Args:
+        dynamodb_resource: The mocked DynamoDB service resource.
+        monkeypatch: The pytest monkeypatch fixture.
+    """
+    started = time.time()
+    defaults = RateLimiter.__init__.__kwdefaults__
+    assert defaults is not None
+    monkeypatch.setitem(defaults, "clock", lambda: started)
+    create_table(dynamodb_resource, f"{PREFIX}-{RATE_LIMIT_TABLE}", ttl_attribute=TTL_ATTRIBUTE)
 
 
 def _hooks() -> WatchlampIdentityHooks:
@@ -228,6 +250,41 @@ def test_a_request_answers_alike_whether_or_not_the_address_has_an_account(
     assert known.status_code == 200
     assert outbox.last_for(OWNER) is not None
     assert outbox.last_for(STRANGER) is None
+
+
+@pytest.mark.usefixtures("owner_id", "rate_limits")
+@pytest.mark.parametrize(("path", "limit"), [("/verify-email", VERIFY_EMAIL_LIMIT), ("/reset", RESET_EMAIL_LIMIT)])
+def test_one_address_is_mailed_only_up_to_the_limit(
+    issuer: TestClient, outbox: RecordingEmailSender, path: str, limit: tuple[int, int]
+) -> None:
+    allowed, _ = limit
+
+    statuses = [_post(issuer, path, email=OWNER).status_code for _ in range(allowed + 1)]
+
+    assert statuses == [200] * allowed + [429]
+    assert len(outbox.sent) == allowed
+
+
+@pytest.mark.usefixtures("rate_limits")
+@pytest.mark.parametrize(("path", "limit"), [("/verify-email", VERIFY_IP_LIMIT), ("/reset", RESET_IP_LIMIT)])
+def test_one_caller_cannot_work_through_many_addresses(issuer: TestClient, path: str, limit: tuple[int, int]) -> None:
+    allowed, _ = limit
+
+    statuses = [_post(issuer, path, email=f"user{n}@example.com").status_code for n in range(allowed + 1)]
+
+    assert statuses == [200] * allowed + [429]
+
+
+def test_terraform_declares_the_counter_table_the_limiter_writes() -> None:
+    source = (Path(__file__).resolve().parents[4] / "infra" / "identity.tf").read_text(encoding="utf-8")
+    declared = re.search(r'module "rate_limits" \{.*?\n\}', source, re.DOTALL)
+    grant = re.search(r'resource "aws_iam_role_policy" "api_rate_limits" \{.*?\n\}', source, re.DOTALL)
+
+    assert declared is not None
+    assert f"{RATE_LIMIT_TABLE} = {{" in declared.group()
+    assert re.search(rf'ttl_attribute\s*= "{TTL_ATTRIBUTE}"', declared.group())
+    assert grant is not None
+    assert set(re.findall(r'"dynamodb:(\w+)"', grant.group())) == {"DeleteItem", "PutItem", "UpdateItem"}
 
 
 def test_registration_stays_closed_and_mails_nobody(issuer: TestClient, outbox: RecordingEmailSender) -> None:
