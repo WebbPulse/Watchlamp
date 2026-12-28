@@ -26,14 +26,21 @@ from app.domains.incidents.records import Incident, IncidentUpdate
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
+    from boto3.dynamodb.conditions import ConditionBase
     from webbpulse.listing import ListTotal
 
+    from app.domains.incidents.listing import IncidentFilter, IncidentState
     from app.settings import Settings
 
 INCIDENT_PREFIX: Final = "INC#"
 UPDATE_PREFIX: Final = "UPD#"
 STATE_PREFIX: Final = "MST#"
 STATE_ATTRIBUTE: Final = "state_json"
+STATE_CONDITIONS: Final[Mapping[IncidentState, ConditionBase]] = {
+    "open": Attr("resolved_at").not_exists(),
+    "resolved": Attr("resolved_at").exists(),
+}
+"""What an open and a resolved incident's item looks like: only a resolved one has `resolved_at`."""
 INTEGER_ATTRIBUTES: Final = ("version",)
 """Numeric attributes DynamoDB hands back as `Decimal`, read back as integers."""
 
@@ -218,21 +225,29 @@ class IncidentRepository(Repository):
         )
         return [_incident_from_item(item) for item in page.items], page.last_evaluated_key
 
-    def total(self, org_id: str) -> ListTotal:
-        """Count the org's incidents, within the shared page budget.
+    def matching(self, org_id: str, wanted: IncidentFilter) -> list[Incident]:
+        """Read every one of the org's incidents a filter matches.
 
-        A bounded `Select=COUNT` query on the list's own key condition, so it is exact for
-        any list the budget reaches the end of and a lower bound past it.
+        The monitor filter is part of the key condition, since a monitor incident's id leads
+        with its monitor. The state filter drops items after they are read, so it saves
+        transfer and not read units.
 
         Args:
             org_id: The org.
+            wanted: Which incidents to read.
 
         Returns:
-            The count, exact when every page was read and a lower bound otherwise.
+            The incidents, in key order.
         """
-        return count_within_budget(
-            self.count_pages(Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(INCIDENT_PREFIX))
+        prefix = INCIDENT_PREFIX if wanted.monitor_id is None else f"{INCIDENT_PREFIX}{wanted.monitor_id}-"
+        options = {"filter_expression": STATE_CONDITIONS[wanted.state]} if wanted.state is not None else {}
+        pages = self.query_pages(
+            Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(prefix), page_size=None, consistent=True, **options
         )
+        incidents = (_incident_from_item(item) for item in self.iter_all(pages, reason="completeness-check"))
+        return [
+            incident for incident in incidents if wanted.monitor_id is None or incident.monitor_id == wanted.monitor_id
+        ]
 
     def updates_page(
         self, org_id: str, incident_id: str, *, limit: int, start_key: dict[str, Any] | None
