@@ -518,7 +518,7 @@ async def test_one_success_resolves_the_incident(
     assert incident.status == "resolved"
     assert incident.resolved_at == at(2)
     assert incident.version == 2
-    updates, _ = repository.updates_page(ORG, opening.incident_id, limit=10, start_key=None)
+    updates, _ = repository.updates_page(ORG, opening.incident_id, limit=10, after=None)
     assert [update.status for update in updates] == ["resolved", "investigating"]
     assert repository.monitor_state(ORG, MONITOR).state.open_incident is None
 

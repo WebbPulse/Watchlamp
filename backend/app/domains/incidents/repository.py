@@ -28,7 +28,7 @@ from webbpulse.dynamodb import InvalidStartKey, Repository, TransactionCanceled,
 from webbpulse.listing import ListTotal, count_within_budget
 
 from app.db import TABLE
-from app.domains.incidents.listing import newest_first
+from app.domains.incidents.listing import UpdatePosition, newest_first
 from app.domains.incidents.models import MonitorState
 from app.domains.incidents.records import Incident, IncidentUpdate
 
@@ -108,20 +108,19 @@ def updates_pk(org_id: str, incident_id: str) -> str:
     return f"{org_pk(org_id)}#{INCIDENT_PREFIX}{incident_id}"
 
 
-def update_key(update: IncidentUpdate) -> dict[str, str]:
+def update_key(org_id: str, incident_id: str, position: UpdatePosition) -> dict[str, str]:
     """Return the primary key of one update, ordered by when it was posted.
 
     Args:
-        update: The update.
+        org_id: The org that owns the incident.
+        incident_id: The incident.
+        position: Where the update stands in the incident's timeline.
 
     Returns:
         The `PK` and `SK` pair.
     """
-    posted = update.posted_at.isoformat(timespec="microseconds")
-    return {
-        "PK": updates_pk(update.org_id, update.incident_id),
-        "SK": f"{UPDATE_PREFIX}{posted}#{update.update_id}",
-    }
+    posted = position.posted_at.isoformat(timespec="microseconds")
+    return {"PK": updates_pk(org_id, incident_id), "SK": f"{UPDATE_PREFIX}{posted}#{position.update_id}"}
 
 
 def monitor_state_key(org_id: str, monitor_id: str) -> dict[str, str]:
@@ -207,7 +206,7 @@ def _update_item(update: IncidentUpdate) -> dict[str, Any]:
         The item, keyed under its incident's update partition.
     """
     item: dict[str, Any] = update.model_dump(mode="json")
-    item.update(update_key(update))
+    item.update(update_key(update.org_id, update.incident_id, UpdatePosition.of(update)))
     return item
 
 
@@ -452,26 +451,27 @@ class IncidentRepository(Repository):
         return [unchanged, *self.list_entry_actions(incident)]
 
     def updates_page(
-        self, org_id: str, incident_id: str, *, limit: int, start_key: dict[str, Any] | None
-    ) -> tuple[list[IncidentUpdate], dict[str, Any] | None]:
+        self, org_id: str, incident_id: str, *, limit: int, after: UpdatePosition | None
+    ) -> tuple[list[IncidentUpdate], UpdatePosition | None]:
         """Read one page of an incident's updates, newest first.
 
         Args:
             org_id: The org.
             incident_id: The incident.
             limit: The most updates to return.
-            start_key: Where the previous page stopped, or None for the first page.
+            after: The position the previous page ended at, or None for the first page.
 
         Returns:
-            The updates and the key to resume after, None when there are no more.
+            The updates and the position to resume after, None when there are no more.
         """
         page = self.query(
             Key("PK").eq(updates_pk(org_id, incident_id)) & Key("SK").begins_with(UPDATE_PREFIX),
             limit=limit,
-            start_key=start_key,
+            start_key=update_key(org_id, incident_id, after) if after is not None else None,
             ascending=False,
         )
-        return [_update_from_item(item) for item in page.items], page.last_evaluated_key
+        updates = [_update_from_item(item) for item in page.items]
+        return updates, UpdatePosition.of(updates[-1]) if updates and page.last_evaluated_key is not None else None
 
     def updates_total(self, org_id: str, incident_id: str) -> ListTotal:
         """Count an incident's updates, within the shared page budget.

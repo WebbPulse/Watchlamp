@@ -25,7 +25,7 @@ from app.domains.incidents.dispatch import IncidentDispatch, IncidentDispatcher
 from app.domains.incidents.engine import release_open_incident
 from app.domains.incidents.events import IncidentEvents, incident_events
 from app.domains.incidents.lifecycle import IncidentResolvedError, declare, post_update
-from app.domains.incidents.listing import IncidentFilter, IncidentPosition, IncidentState
+from app.domains.incidents.listing import IncidentFilter, IncidentPosition, IncidentState, UpdatePosition
 from app.domains.incidents.records import Incident, IncidentCreate, IncidentUpdate, IncidentUpdateCreate
 from app.domains.incidents.repository import (
     IncidentConflictError,
@@ -343,11 +343,22 @@ def list_incident_updates(  # noqa: PLR0913
 
     Returns:
         One page of updates, the next cursor and, on the first page, the list's total.
+
+    Raises:
+        HTTPException: 404 when absent, 400 when the cursor is malformed or was issued for
+            another incident.
     """
     _found(repository, org_id, incident_id)
     scope = f"{org_id}:{incident_id}"
-    updates, last_key = repository.updates_page(org_id, incident_id, limit=limit, start_key=_start_key(cursor, scope))
-    page = PageResult(items=updates, next_cursor=encode_start_key(last_key, scope=scope))
+    start_key = _start_key(cursor, scope)
+    try:
+        after = UpdatePosition.from_key(start_key) if start_key is not None else None
+    except InvalidStartKey as error:
+        raise _error(status.HTTP_400_BAD_REQUEST, INVALID_CURSOR, str(error)) from error
+    updates, last = repository.updates_page(org_id, incident_id, limit=limit, after=after)
+    page = PageResult(
+        items=updates, next_cursor=encode_start_key(last.to_key() if last is not None else None, scope=scope)
+    )
     return IncidentUpdatePage.from_result(
         page,
         request_cursor=cursor,

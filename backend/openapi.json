@@ -4157,7 +4157,7 @@
     },
     "/v1/incidents/{incident_id}/updates": {
       "get": {
-        "description": "List one of the caller's incidents' updates, newest first.\n\nArgs:\n    incident_id: The incident.\n    org_id: The caller's org.\n    repository: The incident repository.\n    include_total: Whether to count the list on the first page, `?include_total`.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of updates, the next cursor and, on the first page, the list's total.",
+        "description": "List one of the caller's incidents' updates, newest first.\n\nArgs:\n    incident_id: The incident.\n    org_id: The caller's org.\n    repository: The incident repository.\n    include_total: Whether to count the list on the first page, `?include_total`.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of updates, the next cursor and, on the first page, the list's total.\n\nRaises:\n    HTTPException: 404 when absent, 400 when the cursor is malformed or was issued for\n        another incident.",
         "operationId": "list_incident_updates_v1_incidents__incident_id__updates_get",
         "parameters": [
           {

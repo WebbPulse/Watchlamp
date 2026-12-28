@@ -19,11 +19,38 @@ from webbpulse.dynamodb import InvalidStartKey
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from app.domains.incidents.records import Incident
+    from app.domains.incidents.records import Incident, IncidentUpdate
 
 IncidentState = Literal["open", "resolved"]
-MAX_INCIDENT_ID_BYTES: Final = 512
-"""The longest incident id a cursor may name, well inside what a sort key can hold."""
+MAX_ID_BYTES: Final = 512
+"""The longest incident or update id a cursor may name, well inside what a sort key can hold."""
+
+
+def _aware_time_and_id(key: Mapping[str, object], *, time_field: str, id_field: str) -> tuple[datetime, str]:
+    """Read the time and id a position is made of from a decoded cursor.
+
+    Args:
+        key: The decoded cursor.
+        time_field: The field holding the time.
+        id_field: The field holding the id.
+
+    Returns:
+        The time, in the zone it was written in, and the id.
+
+    Raises:
+        InvalidStartKey: When either is missing, or is not an aware time and an id a key can hold.
+    """
+    written, item_id = key.get(time_field), key.get(id_field)
+    if not isinstance(written, str) or not isinstance(item_id, str):
+        raise InvalidStartKey
+    try:
+        time = datetime.fromisoformat(written)
+        id_bytes = len(item_id.encode())
+    except ValueError as error:
+        raise InvalidStartKey from error
+    if time.tzinfo is None or id_bytes > MAX_ID_BYTES:
+        raise InvalidStartKey
+    return time, item_id
 
 
 class IncidentFilter(NamedTuple):
@@ -86,18 +113,11 @@ class IncidentPosition(NamedTuple):
         Raises:
             InvalidStartKey: When the cursor does not hold a position.
         """
-        started_at, incident_id = key.get("started_at"), key.get("incident_id")
-        if not isinstance(started_at, str) or not isinstance(incident_id, str):
-            raise InvalidStartKey
+        started_at, incident_id = _aware_time_and_id(key, time_field="started_at", id_field="incident_id")
         try:
-            parsed = datetime.fromisoformat(started_at)
-            started = parsed.astimezone(UTC)
-            id_bytes = len(incident_id.encode())
-        except (ValueError, OverflowError) as error:
+            return cls(started_at=started_at.astimezone(UTC), incident_id=incident_id)
+        except OverflowError as error:
             raise InvalidStartKey from error
-        if parsed.tzinfo is None or id_bytes > MAX_INCIDENT_ID_BYTES:
-            raise InvalidStartKey
-        return cls(started_at=started, incident_id=incident_id)
 
     def to_key(self) -> dict[str, str]:
         """Return the position as the key a cursor encodes.
@@ -106,6 +126,54 @@ class IncidentPosition(NamedTuple):
             Each field by name.
         """
         return {"started_at": self.started_at.isoformat(), "incident_id": self.incident_id}
+
+
+class UpdatePosition(NamedTuple):
+    """Where an update stands in its incident's timeline, which is also what a page cursor carries.
+
+    Attributes:
+        posted_at: When it was posted, in the zone it is stored in, since its key is written in it.
+        update_id: The update, which breaks ties between equal times.
+    """
+
+    posted_at: datetime
+    update_id: str
+
+    @classmethod
+    def of(cls, update: IncidentUpdate) -> UpdatePosition:
+        """Return an update's position.
+
+        Args:
+            update: The update.
+
+        Returns:
+            The position.
+        """
+        return cls(posted_at=update.posted_at, update_id=update.update_id)
+
+    @classmethod
+    def from_key(cls, key: Mapping[str, object]) -> UpdatePosition:
+        """Read a position back from a decoded cursor.
+
+        Args:
+            key: The decoded cursor.
+
+        Returns:
+            The position.
+
+        Raises:
+            InvalidStartKey: When the cursor does not hold a position.
+        """
+        posted_at, update_id = _aware_time_and_id(key, time_field="posted_at", id_field="update_id")
+        return cls(posted_at=posted_at, update_id=update_id)
+
+    def to_key(self) -> dict[str, str]:
+        """Return the position as the key a cursor encodes.
+
+        Returns:
+            Each field by name.
+        """
+        return {"posted_at": self.posted_at.isoformat(), "update_id": self.update_id}
 
 
 class IncidentSlice(NamedTuple):
