@@ -235,6 +235,30 @@ describe('editing a monitor', () => {
     expect(screen.queryByText('Checkout API')).toBeNull();
   });
 
+  it('saves no edits when a delete is confirmed and refused', async () => {
+    const update = vi.fn<MonitorChangesApi['update']>();
+    const remove = vi
+      .fn<MonitorChangesApi['remove']>()
+      .mockRejectedValue(refusal(503, 'SERVICE_UNAVAILABLE'));
+    renderDashboard(apiWith({ update, remove }), EDIT_PATH);
+    await screen.findByLabelText(/^Name/);
+    fill(/^Name/, 'Unsaved name');
+    press('Delete monitor');
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Delete Checkout API?',
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete monitor' })
+    );
+
+    expect(
+      await screen.findByText('Refused with SERVICE_UNAVAILABLE.')
+    ).toBeInTheDocument();
+    expect(remove).toHaveBeenCalledExactlyOnceWith(MONITOR.monitor_id);
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('says when the monitor does not exist', async () => {
     renderDashboard(apiWith(), editMonitorPath('mon_missing'));
 

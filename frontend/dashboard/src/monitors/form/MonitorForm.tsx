@@ -73,7 +73,8 @@ export interface MonitorFormProps {
 
 /**
  * The fields of a monitor. Errors appear once a submit is refused, here or by
- * the API, and focus moves to the first one.
+ * the API, and focus moves to the first one. A submit that React passes up from
+ * a dialog among the children is not the form's own, and is ignored.
  *
  * @param props - The values, the problem and the handlers.
  * @returns The form.
@@ -115,7 +116,7 @@ export function MonitorForm({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isBusy) {
+    if (isBusy || event.target !== event.currentTarget) {
       return;
     }
     if (checked.body === null) {
