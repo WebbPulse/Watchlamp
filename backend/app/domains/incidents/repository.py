@@ -19,13 +19,16 @@ from one partition to the other, so an entry never disagrees with its incident.
 from __future__ import annotations
 
 from datetime import UTC
+from functools import partial
+from itertools import batched
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from boto3.dynamodb.conditions import Attr, Key
-from webbpulse.dynamodb import Repository, TransactionCanceled
-from webbpulse.listing import count_within_budget
+from webbpulse.dynamodb import InvalidStartKey, Repository, TransactionCanceled, retry_transaction
+from webbpulse.listing import ListTotal, count_within_budget
 
 from app.db import TABLE
+from app.domains.incidents.listing import newest_first
 from app.domains.incidents.models import MonitorState
 from app.domains.incidents.records import Incident, IncidentUpdate
 
@@ -34,9 +37,8 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from boto3.dynamodb.conditions import ConditionBase
-    from webbpulse.listing import ListTotal
 
-    from app.domains.incidents.listing import IncidentFilter, IncidentState
+    from app.domains.incidents.listing import IncidentFilter, IncidentPosition, IncidentSlice, IncidentState
     from app.settings import Settings
 
 INCIDENT_PREFIX: Final = "INC#"
@@ -44,11 +46,10 @@ UPDATE_PREFIX: Final = "UPD#"
 STATE_PREFIX: Final = "MST#"
 LIST_SEGMENT: Final = "INCS#"
 STATE_ATTRIBUTE: Final = "state_json"
-STATE_CONDITIONS: Final[Mapping[IncidentState, ConditionBase]] = {
-    "open": Attr("resolved_at").not_exists(),
-    "resolved": Attr("resolved_at").exists(),
-}
-"""What an open and a resolved incident's item looks like: only a resolved one has `resolved_at`."""
+LIST_FILLED_KEY: Final = "INCLIST"
+"""The sort key of the marker that an org's older incidents all have a list entry."""
+FILL_BATCH_SIZE: Final = 25
+"""Incidents filled in per transaction, each up to three of the hundred actions one may hold."""
 INTEGER_ATTRIBUTES: Final = ("version",)
 """Numeric attributes DynamoDB hands back as `Decimal`, read back as integers."""
 
@@ -223,6 +224,73 @@ def _update_from_item(item: Mapping[str, Any]) -> IncidentUpdate:
     return IncidentUpdate.model_validate(fields)
 
 
+class _ListSource(NamedTuple):
+    """One stored list the incident list reads from, newest first.
+
+    Attributes:
+        condition: The key condition holding the list.
+        filter_expression: What an item must also match, or None when every item does.
+        org_id: The org whose list it is.
+        state: The list the entries are in, or None when the incidents' own keys are read.
+        monitor_id: The monitor whose incidents are read, or None for every incident.
+    """
+
+    condition: ConditionBase
+    filter_expression: ConditionBase | None
+    org_id: str
+    state: IncidentState | None
+    monitor_id: str | None
+
+    def start_key(self, after: IncidentPosition | None) -> dict[str, Any] | None:
+        """Return the key to read after for a position in the list.
+
+        Args:
+            after: The position the previous page ended at, or None for the first page.
+
+        Returns:
+            The key, which need not name a stored item, or None for the first page.
+
+        Raises:
+            InvalidStartKey: When the position names another monitor's incident.
+        """
+        if after is None:
+            return None
+        if self.state is not None:
+            return dict(list_entry_key(self.org_id, self.state, after.started_at, after.incident_id))
+        if not after.incident_id.startswith(f"{self.monitor_id}-"):
+            raise InvalidStartKey
+        return dict(incident_key(self.org_id, after.incident_id))
+
+
+def _list_sources(org_id: str, wanted: IncidentFilter) -> list[_ListSource]:
+    """Return the stored lists that together hold what a filter matches.
+
+    A monitor's incidents are read from their own keys, which end in the start time, so their
+    key order is the order they started in. Its open ones come from the org's open list
+    instead, which stays short however long the monitor's history is.
+
+    The open list always comes before the resolved one, so an incident resolved between the
+    two reads is seen twice rather than missed.
+
+    Args:
+        org_id: The org.
+        wanted: Which incidents to read.
+
+    Returns:
+        The lists.
+    """
+    monitor_id = wanted.monitor_id
+    of_monitor = Attr("monitor_id").eq(monitor_id) if monitor_id is not None else None
+    if of_monitor is None or wanted.state == "open":
+        states: tuple[IncidentState, ...] = ("open", "resolved") if wanted.state is None else (wanted.state,)
+        return [
+            _ListSource(Key("PK").eq(list_pk(org_id, state)), of_monitor, org_id, state, monitor_id) for state in states
+        ]
+    own_keys = Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(f"{INCIDENT_PREFIX}{monitor_id}-")
+    matching = of_monitor if wanted.state is None else of_monitor & Attr("resolved_at").exists()
+    return [_ListSource(own_keys, matching, org_id, None, monitor_id)]
+
+
 class IncidentRepository(Repository):
     """Incidents and their updates, on the single table."""
 
@@ -262,29 +330,126 @@ class IncidentRepository(Repository):
         )
         return [_incident_from_item(item) for item in page.items], page.last_evaluated_key
 
-    def matching(self, org_id: str, wanted: IncidentFilter) -> list[Incident]:
-        """Read every one of the org's incidents a filter matches.
-
-        The monitor filter is part of the key condition, since a monitor incident's id leads
-        with its monitor. The state filter drops items after they are read, so it saves
-        transfer and not read units.
+    def listed(
+        self, org_id: str, wanted: IncidentFilter, *, limit: int, after: IncidentPosition | None
+    ) -> IncidentSlice:
+        """Read one page of the org's incidents, the latest to start first.
 
         Args:
             org_id: The org.
-            wanted: Which incidents to read.
+            wanted: Which incidents to list.
+            limit: The most incidents to return.
+            after: The position the previous page ended at, or None for the first page.
 
         Returns:
-            The incidents, in key order.
+            The page and where to resume.
+
+        Raises:
+            InvalidStartKey: When `after` is not a position in this list.
         """
-        prefix = INCIDENT_PREFIX if wanted.monitor_id is None else f"{INCIDENT_PREFIX}{wanted.monitor_id}-"
-        options = {"filter_expression": STATE_CONDITIONS[wanted.state]} if wanted.state is not None else {}
-        pages = self.query_pages(
-            Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(prefix), page_size=None, consistent=True, **options
-        )
-        incidents = (_incident_from_item(item) for item in self.iter_all(pages, reason="completeness-check"))
-        return [
-            incident for incident in incidents if wanted.monitor_id is None or incident.monitor_id == wanted.monitor_id
+        self.fill_list_entries(org_id)
+        sources = [
+            self._next_incidents(source, source.start_key(after), count=limit + 1)
+            for source in _list_sources(org_id, wanted)
         ]
+        return newest_first(sources, limit=limit)
+
+    def listed_total(self, org_id: str, wanted: IncidentFilter) -> ListTotal:
+        """Count the incidents a list holds, within the shared page budget.
+
+        Args:
+            org_id: The org.
+            wanted: Which incidents to count.
+
+        Returns:
+            The count, exact when every page was read and a lower bound otherwise.
+        """
+        totals = [
+            count_within_budget(
+                self.count_pages(source.condition, filter_expression=source.filter_expression, consistent=True)
+            )
+            for source in _list_sources(org_id, wanted)
+        ]
+        return ListTotal(
+            count=sum(total.count for total in totals), is_lower_bound=any(total.is_lower_bound for total in totals)
+        )
+
+    def _next_incidents(self, source: _ListSource, start_key: dict[str, Any] | None, *, count: int) -> list[Incident]:
+        """Read on in one list until enough incidents pass its filter.
+
+        Args:
+            source: The list.
+            start_key: The key to read after, or None to start at the newest.
+            count: How many incidents to stop at.
+
+        Returns:
+            Up to `count` incidents, fewer only when the list ends first.
+        """
+        incidents: list[Incident] = []
+        while True:
+            page = self.query(
+                source.condition,
+                filter_expression=source.filter_expression,
+                limit=count,
+                start_key=start_key,
+                ascending=False,
+                consistent=True,
+            )
+            incidents.extend(_incident_from_item(item) for item in page.items)
+            start_key = page.last_evaluated_key
+            if start_key is None or len(incidents) >= count:
+                return incidents[:count]
+
+    def fill_list_entries(self, org_id: str) -> None:
+        """Store the list entries of incidents written before entries were, once per org.
+
+        Every writer keeps an incident's entry current, so this only has to reach the ones
+        nobody has written since. Each entry is written only while its incident is still at
+        the version read: a writer that got there first stored a newer entry itself. A marker
+        records that the org is done, so later calls cost one read, and a call that fails part
+        way leaves no marker and is simply run again.
+
+        Args:
+            org_id: The org.
+        """
+        marker = {"PK": org_pk(org_id), "SK": LIST_FILLED_KEY}
+        if self.get(marker, consistent=True) is not None:
+            return
+        pages = self.query_pages(
+            Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(INCIDENT_PREFIX), page_size=None, consistent=True
+        )
+        incidents = (_incident_from_item(item) for item in self.iter_all(pages, reason="bulk-edit"))
+        for batch in batched(incidents, FILL_BATCH_SIZE, strict=False):
+            self._fill_batch(batch)
+        self.put(marker)
+
+    def _fill_batch(self, incidents: Sequence[Incident]) -> None:
+        """Store the entries of the incidents that have not changed since they were read.
+
+        Args:
+            incidents: The incidents, few enough for one transaction.
+        """
+        actions = [action for incident in incidents for action in self._fill_actions(incident)]
+        try:
+            retry_transaction(partial(self.commit, actions))
+        except IncidentConflictError:
+            if len(incidents) > 1:
+                for incident in incidents:
+                    self._fill_batch([incident])
+
+    def _fill_actions(self, incident: Incident) -> list[dict[str, Any]]:
+        """Build the writes of one incident's entry, if the incident is still at the version read.
+
+        Args:
+            incident: The incident as it was read.
+
+        Returns:
+            The transaction actions.
+        """
+        unchanged = self.condition_check(
+            incident_key(incident.org_id, incident.incident_id), condition=Attr("version").eq(incident.version)
+        )
+        return [unchanged, *self.list_entry_actions(incident)]
 
     def updates_page(
         self, org_id: str, incident_id: str, *, limit: int, start_key: dict[str, Any] | None

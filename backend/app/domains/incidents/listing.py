@@ -1,10 +1,8 @@
 """The incident list, newest first, filtered by open or resolved and by monitor.
 
-A monitor incident's id leads with its monitor and a manual one's with the time it was
-declared, so the stored key order of an org's incidents is not the order they started in. A
-page therefore reads every incident the filters match, sorts them by `started_at` and cuts the
-page out, and the total is the exact size of what was read. The monitor filter narrows the read
-itself to that monitor's incidents.
+A page is read from the list entries stored in the order the incidents started, or, for one
+monitor's incidents, from their own keys, which lead with the monitor and then the start. So a
+page costs what it returns, however long the org's history is.
 
 A cursor holds the position of the last incident returned, not an offset, so an incident that
 opens or resolves between two pages never shifts the others.
@@ -12,18 +10,20 @@ opens or resolves between two pages never shifts the others.
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from datetime import UTC, datetime
+from itertools import chain
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
 from webbpulse.dynamodb import InvalidStartKey
-from webbpulse.listing import ListTotal
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 
     from app.domains.incidents.records import Incident
 
 IncidentState = Literal["open", "resolved"]
+MAX_INCIDENT_ID_BYTES: Final = 512
+"""The longest incident id a cursor may name, well inside what a sort key can hold."""
 
 
 class IncidentFilter(NamedTuple):
@@ -91,11 +91,13 @@ class IncidentPosition(NamedTuple):
             raise InvalidStartKey
         try:
             parsed = datetime.fromisoformat(started_at)
-        except ValueError as error:
+            started = parsed.astimezone(UTC)
+            id_bytes = len(incident_id.encode())
+        except (ValueError, OverflowError) as error:
             raise InvalidStartKey from error
-        if parsed.tzinfo is None:
+        if parsed.tzinfo is None or id_bytes > MAX_INCIDENT_ID_BYTES:
             raise InvalidStartKey
-        return cls(started_at=parsed, incident_id=incident_id)
+        return cls(started_at=started, incident_id=incident_id)
 
     def to_key(self) -> dict[str, str]:
         """Return the position as the key a cursor encodes.
@@ -107,36 +109,36 @@ class IncidentPosition(NamedTuple):
 
 
 class IncidentSlice(NamedTuple):
-    """One page cut out of a filtered list.
+    """One page of a filtered list.
 
     Attributes:
         incidents: The page's incidents, newest first.
         last: The position to resume after, or None when there are no more.
-        total: How many incidents the filters match.
     """
 
     incidents: list[Incident]
     last: IncidentPosition | None
-    total: ListTotal
 
 
-def newest_first(incidents: list[Incident], *, limit: int, after: IncidentPosition | None) -> IncidentSlice:
-    """Cut one page out of every incident a list holds.
+def newest_first(sources: Iterable[list[Incident]], *, limit: int) -> IncidentSlice:
+    """Merge what was read of each list into one page.
+
+    An incident resolved between two reads can appear in both the open and the resolved list,
+    so only its latest version is kept.
 
     Args:
-        incidents: Every incident the filters match, in any order.
+        sources: The next incidents of each list, at least one more than `limit` from any list
+            that holds that many.
         limit: The most incidents to return.
-        after: The position the previous page ended at, or None for the first page.
 
     Returns:
-        The page, where to resume and the list's exact total.
+        The page and where to resume.
     """
-    ordered = sorted(incidents, key=IncidentPosition.of, reverse=True)
-    if after is not None:
-        ordered = [incident for incident in ordered if IncidentPosition.of(incident) < after]
+    latest: dict[str, Incident] = {}
+    for incident in chain.from_iterable(sources):
+        known = latest.get(incident.incident_id)
+        if known is None or known.version < incident.version:
+            latest[incident.incident_id] = incident
+    ordered = sorted(latest.values(), key=IncidentPosition.of, reverse=True)
     page = ordered[:limit]
-    return IncidentSlice(
-        incidents=page,
-        last=IncidentPosition.of(page[-1]) if len(ordered) > limit else None,
-        total=ListTotal.exact(len(incidents)),
-    )
+    return IncidentSlice(incidents=page, last=IncidentPosition.of(page[-1]) if len(ordered) > limit else None)

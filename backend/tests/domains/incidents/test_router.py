@@ -6,11 +6,11 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pytest
-from webbpulse.dynamodb import InvalidStartKey
+from webbpulse.dynamodb import InvalidStartKey, encode_start_key
 
 from app.domains.incidents.dispatch import InMemoryDispatcher
 from app.domains.incidents.events import IncidentEvents
-from app.domains.incidents.listing import IncidentPosition
+from app.domains.incidents.listing import IncidentFilter, IncidentPosition
 from app.domains.incidents.models import (
     MonitorState,
     OpenIncident,
@@ -19,7 +19,7 @@ from app.domains.incidents.models import (
     deterministic_incident_id,
 )
 from app.domains.incidents.records import Incident
-from app.domains.incidents.repository import IncidentRepository, incident_key, incident_repository
+from app.domains.incidents.repository import IncidentRepository, incident_key, incident_repository, list_entry_key
 from app.domains.incidents.router import get_clock, get_dispatcher, get_events
 from app.events import InMemoryEventPublisher, PublishedEvent
 from app.settings import get_settings
@@ -424,15 +424,64 @@ def test_a_cursor_is_bound_to_its_filters(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize(
+    "wanted",
+    [
+        IncidentFilter(),
+        IncidentFilter(state="open"),
+        IncidentFilter(state="resolved"),
+        IncidentFilter(monitor_id="mon1"),
+        IncidentFilter(state="open", monitor_id="mon1"),
+    ],
+)
+def test_a_forged_cursor_never_leaves_the_callers_org(
+    client: TestClient, repository: IncidentRepository, wanted: IncidentFilter
+) -> None:
+    """A cursor carrying another org's keys still reads only the caller's own partitions."""
+    _monitor_incident(repository, T0, "mon1", resolved_at=T0 + timedelta(minutes=5))
+    _monitor_incident(repository, T0 + timedelta(minutes=10), "mon1")
+    after = T0 + timedelta(days=1)
+    key = {
+        **list_entry_key(ORG_A, "open", after, "mon1-z"),
+        "started_at": after.isoformat(),
+        "incident_id": "mon1-z",
+    }
+
+    def listed(org_id: str) -> int:
+        """List with the key above, in a cursor scoped to the caller's own list.
+
+        Args:
+            org_id: The caller's org.
+
+        Returns:
+            How many incidents came back.
+        """
+        cursor = encode_start_key(key, scope=wanted.scope(org_id))
+        params = {**wanted._asdict(), "cursor": cursor}
+        response = client.get(
+            "/v1/incidents",
+            params={name: value for name, value in params.items() if value is not None},
+            headers=auth_headers(org_id),
+        )
+        assert response.status_code == 200, response.text
+        return len(response.json()["items"])
+
+    assert listed(ORG_A) > 0
+    assert listed(ORG_B) == 0
+
+
+@pytest.mark.parametrize(
     "key",
     [
         {"PK": "x"},
         {"started_at": "soon", "incident_id": "i"},
         {"started_at": "2026-12-09T12:00:00", "incident_id": "i"},
+        {"started_at": "0001-01-01T00:00:00+01:00", "incident_id": "i"},
+        {"started_at": "2026-12-09T12:00:00+00:00", "incident_id": "i" * 513},
+        {"started_at": "2026-12-09T12:00:00+00:00", "incident_id": "\ud800"},
     ],
 )
 def test_a_cursor_without_a_position_is_refused(key: dict[str, str]) -> None:
-    """A decoded cursor that holds no aware start and incident id is invalid."""
+    """A decoded cursor that holds no storable aware start and incident id is invalid."""
     with pytest.raises(InvalidStartKey):
         IncidentPosition.from_key(key)
 
