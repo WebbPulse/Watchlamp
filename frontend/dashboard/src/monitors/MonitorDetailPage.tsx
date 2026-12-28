@@ -1,4 +1,3 @@
-import { ApiError } from '@webbpulse/api-client';
 import { usePolledQuery } from '@webbpulse/api-client/react';
 import { RelativeTime } from '@webbpulse/app-shell/time';
 import type { ReactNode } from 'react';
@@ -7,7 +6,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useWatchlampApi } from '../api/context';
 import type { Monitor } from '../api/schemas';
 import { PageHeader } from '../components/PageHeader';
-import { EmptyMessage, ErrorState, LoadingState } from '../components/states';
+import { ErrorState, LoadingState } from '../components/states';
 import {
   describeAssertion,
   describeHeaderNames,
@@ -17,6 +16,8 @@ import {
 } from './config';
 import { MonitorHistory } from './detail/MonitorHistory';
 import { describeInterval } from './display';
+import { MonitorNotFound } from './MonitorNotFound';
+import { isNotFound } from './readErrors';
 import { StateBadge } from './StateBadge';
 
 /** How often the detail page rereads the monitor, in milliseconds. */
@@ -117,16 +118,6 @@ function MonitorConfig({ monitor }: MonitorConfigProps) {
   );
 }
 
-/**
- * Whether a read failed because the monitor does not exist.
- *
- * @param error - The read's error.
- * @returns True for a 404 from the API.
- */
-function isNotFound(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 404;
-}
-
 /** Props for {@link MonitorDetail}. */
 interface MonitorDetailProps {
   /** The monitor's ID, from the route. */
@@ -151,13 +142,7 @@ function MonitorDetail({ monitorId }: MonitorDetailProps) {
 
   if (query.data === null) {
     if (isNotFound(query.error)) {
-      return (
-        <EmptyMessage
-          title="Monitor not found"
-          message="It may have been deleted, or the link may be wrong."
-          action={<Link to="/monitors">All monitors</Link>}
-        />
-      );
+      return <MonitorNotFound />;
     }
     if (query.error !== null && query.error !== undefined) {
       return (

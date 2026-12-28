@@ -26,8 +26,10 @@ import {
   MAINTENANCE_PATH,
   NEW_MAINTENANCE_PATH,
 } from './maintenance/paths';
+import { CheckHistoryPage } from './monitors/history/CheckHistoryPage';
 import { MonitorDetailPage } from './monitors/MonitorDetailPage';
 import { MonitorListPage } from './monitors/MonitorListPage';
+import { MONITOR_CHECKS_PATH } from './monitors/paths';
 import { NAV_ITEMS } from './navigation';
 import { ComingSoonPage } from './pages/ComingSoonPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -103,6 +105,10 @@ export function App({ api, auth, apiBaseUrl }: AppProps) {
               <Route
                 path="/monitors/:monitorId"
                 element={<MonitorDetailPage />}
+              />
+              <Route
+                path={MONITOR_CHECKS_PATH}
+                element={<CheckHistoryPage />}
               />
               <Route path={ALERTS_PATH} element={<AlertChannelsPage />} />
               <Route
