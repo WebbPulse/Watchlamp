@@ -83,6 +83,14 @@ describe('body checks', () => {
       },
       'jsonEquals',
     ],
+    [
+      {
+        bodyCheck: 'json_equals',
+        jsonPath: '$.a',
+        jsonEquals: '{"ids": [1, 12345678901234567890]}',
+      },
+      'jsonEquals',
+    ],
   ])('refuses %j', (values, field) => {
     const { check, errors } = checked(values);
 

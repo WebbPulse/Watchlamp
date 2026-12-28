@@ -157,12 +157,15 @@ function readExpectedStatus(
 
 /**
  * Whether JavaScript cannot hold a parsed number exactly, so sending it on
- * would change it.
+ * would change it. Looks inside lists and objects too.
  *
  * @param value - The parsed value.
- * @returns True for a number past the exact integers.
+ * @returns True when it is or holds a number past the exact integers.
  */
 function isInexact(value: JsonValue): boolean {
+  if (typeof value === 'object' && value !== null) {
+    return Object.values(value).some(isInexact);
+  }
   return typeof value === 'number' && Math.abs(value) > Number.MAX_SAFE_INTEGER;
 }
 
@@ -201,7 +204,7 @@ function readAssertion(draft: ExpectationDraft): {
   if (text === '') {
     errors.jsonEquals = 'Enter the expected value.';
   } else if (isInexact(equals)) {
-    errors.jsonEquals = 'Use a number up to 9,007,199,254,740,991.';
+    errors.jsonEquals = 'Use numbers up to 9,007,199,254,740,991.';
   }
   return { assertion: { kind: 'json_path', path, equals }, errors };
 }
