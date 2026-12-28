@@ -70,7 +70,5 @@ ROUTE_TEMPLATES: Final[Mapping[str, tuple[str, ...]]] = {
         "/api/auth/step-up",
         "/events",
     ),
-    "e2e-target": (
-        "/e2e/target/{target_id}",
-    ),
+    "e2e-target": ("/e2e/target/{target_id}",),
 }
