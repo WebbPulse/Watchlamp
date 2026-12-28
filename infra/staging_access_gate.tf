@@ -21,6 +21,7 @@ module "staging_access_gate" {
     issuer   = var.identity_issuer
     audience = local.identity_audience
 
+    api_key_prefixes    = local.api_key_prefixes
     signing_public_keys = module.identity.signing_public_keys_pem
   } : null
 

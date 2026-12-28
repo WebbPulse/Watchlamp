@@ -1,7 +1,13 @@
 locals {
   identity_audience = "${local.prefix}-api"
 
-  tenant_route = { integration = "api", require_identity_jwt = true }
+  api_key_prefixes = ["wpk_"]
+
+  api_key_authorizer = var.identity_issuer == null || local.identity_jwt_gate_enforced ? null : "api_key"
+
+  tenant_route = { integration = "api", require_identity_jwt = true, authorizer = local.api_key_authorizer }
+
+  person_route_pattern = "^[A-Z]+ /v1/(api-keys|org)(/|$)"
 }
 
 module "api" {
@@ -16,7 +22,7 @@ module "api" {
 
   default_integration = null
 
-  routes = merge({
+  routes = { for key, route in merge({
     "GET /health" = { integration = "api", authorization_type = "NONE" }
     "GET /"       = { integration = "api" }
 
@@ -85,13 +91,24 @@ module "api" {
     "POST /v1/integrations/linear/complete"             = local.tenant_route
     "GET /v1/integrations/linear/sinks/{sink_id}/teams" = local.tenant_route
     "GET /v1/integrations/linear/callback"              = { integration = "api" }
-  }, local.e2e_target_routes)
+  }, local.e2e_target_routes) : key => merge(route, can(regex(local.person_route_pattern, key)) ? { authorizer = null } : {}) }
 
   authorizer_id = local.staging_gate_enabled ? module.staging_access_gate[0].http_api_authorizer_id : null
 
   identity_jwt = var.identity_issuer == null || local.identity_jwt_gate_enforced ? null : {
     issuer   = var.identity_issuer
     audience = local.identity_audience
+
+    api_key_prefixes    = local.api_key_prefixes
+    signing_public_keys = module.identity.signing_public_keys_pem
+  }
+
+  lambda_authorizers = {
+    for name in local.api_key_authorizer[*] : name => {
+      identity           = true
+      identity_sources   = ["$request.header.Authorization"]
+      result_ttl_seconds = 0
+    }
   }
 
   identity_jwt_depends_on = [module.api_lambda.alias_arn, module.api_lambda.version]

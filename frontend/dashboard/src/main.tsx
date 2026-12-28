@@ -3,7 +3,6 @@
  * data source this build was made for and mounts the dashboard.
  */
 
-import { createApiClient } from '@webbpulse/api-client';
 import { createAuthClient, type AuthClient } from '@webbpulse/auth';
 import '@webbpulse/ui/styles.css';
 import '../../brand/fonts.css';
@@ -15,6 +14,7 @@ import { BrowserRouter } from 'react-router-dom';
 
 import type { WatchlampApi } from './api/client';
 import { createLiveApi } from './api/client';
+import { createHttp } from './api/http';
 import { App } from './App';
 import { readApiBaseUrl, readDataSource } from './config';
 import { themeStore } from './theme';
@@ -31,8 +31,8 @@ interface Clients {
  * Builds the session and the data source the build names. Fixtures are
  * compiled in only when the build is made with `VITE_DATA_SOURCE=fixture`, so
  * a live build carries none of them. In a live build every read carries the
- * session's access token, which is held in memory only, and a 401 is answered
- * with one refresh and one replay.
+ * session's access token, which is held in memory only, and an expired token is
+ * answered with one refresh and one replay.
  *
  * @param apiBaseUrl - The API origin.
  * @returns The clients.
@@ -54,11 +54,7 @@ async function buildClients(apiBaseUrl: string): Promise<Clients> {
     };
   }
   const auth = createAuthClient({ baseUrl: apiBaseUrl });
-  const http = createApiClient({
-    baseUrl: apiBaseUrl,
-    auth,
-    probePath: '/health',
-  });
+  const http = createHttp({ baseUrl: apiBaseUrl, auth });
   return { api: createLiveApi({ http }), auth };
 }
 
