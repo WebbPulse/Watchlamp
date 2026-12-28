@@ -1,0 +1,42 @@
+.wl-incident {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--wl-space-xs) var(--wl-space-md);
+  min-width: 0;
+  padding: var(--wl-space-sm) var(--wl-space-md);
+  background: var(--wl-surface);
+  border: 1px solid var(--wl-line);
+  border-radius: var(--wl-radius-row);
+}
+
+.wl-incident-line {
+  color: var(--wl-muted);
+  font-size: var(--wl-size-small);
+}
+
+.wl-incident-facts {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  align-items: flex-end;
+  gap: var(--wl-space-2xs);
+  color: var(--wl-muted);
+  font-size: var(--wl-size-small);
+}
+
+.wl-incident-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--wl-space-2xs);
+}
+
+@media (max-width: 640px) {
+  .wl-incident {
+    flex-direction: column;
+  }
+
+  .wl-incident-facts {
+    align-items: flex-start;
+  }
+}
