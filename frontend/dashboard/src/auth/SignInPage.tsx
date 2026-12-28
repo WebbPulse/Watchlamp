@@ -1,6 +1,7 @@
 import { useAuth } from '@webbpulse/auth/react';
 import { Button, Field, Input } from '@webbpulse/ui';
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 
 import type { DataSource } from '../config';
 import {
@@ -8,6 +9,7 @@ import {
   describeSignInError,
   SIGN_IN_MESSAGES,
 } from './messages';
+import { FORGOT_PASSWORD_PATH } from './paths';
 import { SignedOutPage } from './SignedOutPage';
 
 /** Props for {@link SignInPage}. */
@@ -35,6 +37,11 @@ export function SignInPage({ source, apiBaseUrl }: SignInPageProps) {
       title="Sign in"
     >
       <SignInForm />
+      <div className="wl-account">
+        <p>
+          <Link to={FORGOT_PASSWORD_PATH}>Forgot your password?</Link>
+        </p>
+      </div>
     </SignedOutPage>
   );
 }
