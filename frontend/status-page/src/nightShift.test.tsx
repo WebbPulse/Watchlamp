@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { clearPolledQueryCache } from '@webbpulse/api-client/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { contrast, readThemes } from '../../brand/contrast';
@@ -151,7 +157,9 @@ describe('the page theme', () => {
     render(<App load={() => Promise.resolve(shown)} />);
     await screen.findByTestId('overall-status');
 
-    expect(document.documentElement.getAttribute('data-theme')).toBe(theme);
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute('data-theme')).toBe(theme);
+    });
   });
 
   it("keeps the tenant's accent colour", () => {
