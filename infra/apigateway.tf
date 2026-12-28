@@ -49,6 +49,16 @@ module "api" {
     "PATCH /v1/status-pages/{page_id}"  = local.tenant_route
     "DELETE /v1/status-pages/{page_id}" = local.tenant_route
 
+    "GET /v1/org/members"              = local.tenant_route
+    "PATCH /v1/org/members/{user_id}"  = local.tenant_route
+    "DELETE /v1/org/members/{user_id}" = local.tenant_route
+
+    "GET /v1/org/invites"                     = local.tenant_route
+    "POST /v1/org/invites"                    = local.tenant_route
+    "POST /v1/org/invites/accept"             = local.tenant_route
+    "POST /v1/org/invites/{invite_id}/resend" = local.tenant_route
+    "DELETE /v1/org/invites/{invite_id}"      = local.tenant_route
+
     "GET /v1/alert-sinks"              = local.tenant_route
     "POST /v1/alert-sinks"             = local.tenant_route
     "GET /v1/alert-sinks/{sink_id}"    = local.tenant_route

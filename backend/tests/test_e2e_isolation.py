@@ -161,6 +161,8 @@ def _resources(suffix: str, *, sinks: bool = True) -> dict[str, tuple[str, ...]]
         "incident_id": (f"inc-{suffix}",),
         "maintenance_id": (f"mw-{suffix}",),
         "sink_id": (f"sink-{suffix}",) if sinks else (),
+        "user_id": (f"user-{suffix}",),
+        "invite_id": (f"invite-{suffix}",),
     }
 
 

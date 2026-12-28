@@ -1,6 +1,46 @@
 {
   "components": {
     "schemas": {
+      "AcceptRequest": {
+        "additionalProperties": false,
+        "description": "The token an invite page read from its URL fragment.",
+        "properties": {
+          "token": {
+            "format": "password",
+            "title": "Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "AcceptRequest",
+        "type": "object"
+      },
+      "AcceptedInvite": {
+        "description": "The org an invitee now acts in, once they refresh their access token.\n\nAttributes:\n    org_id: The org joined.\n    role: The role held in it.",
+        "properties": {
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id",
+          "role"
+        ],
+        "title": "AcceptedInvite",
+        "type": "object"
+      },
       "AlertSink": {
         "additionalProperties": false,
         "description": "A stored alert sink, as every read returns it.\n\nAttributes:\n    sink_id: The sink's id.\n    org_id: The owning org.\n    name: The label.\n    type: Where it delivers.\n    enabled: Whether incidents are delivered to it.\n    config: The public part of its configuration.\n    secrets_set: The names of the secrets stored for it, never their values.\n    disabled_reason: Why delivery turned it off, None when a person did or it is enabled.\n    version: Bumped on every change, for optimistic concurrency.\n    created_at: When it was added.\n    updated_at: When it last changed.",
@@ -1053,6 +1093,101 @@
         "title": "IncidentUpdatePage",
         "type": "object"
       },
+      "Invite": {
+        "description": "One pending invite. Its link is only ever emailed, never returned.\n\nAttributes:\n    invite_id: The invite.\n    email: The address invited, lowercased.\n    role: The role it grants.\n    invited_by: The account that sent it.\n    created_at: When it was created.\n    expires_at: When its latest link stops working.\n    last_sent_at: When it was last emailed, None when no send has succeeded.",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "invite_id": {
+            "title": "Invite Id",
+            "type": "string"
+          },
+          "invited_by": {
+            "title": "Invited By",
+            "type": "string"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sent At"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invite_id",
+          "email",
+          "role",
+          "invited_by",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "Invite",
+        "type": "object"
+      },
+      "InviteCreate": {
+        "additionalProperties": false,
+        "description": "Who to invite and as what.\n\nAttributes:\n    email: The address to invite.\n    role: The role to grant on accepting.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "role": {
+            "default": "member",
+            "enum": [
+              "owner",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "InviteCreate",
+        "type": "object"
+      },
+      "InviteList": {
+        "description": "Every pending invite of the caller's org, oldest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Invite"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "InviteList",
+        "type": "object"
+      },
       "JsonPathAssertion": {
         "additionalProperties": false,
         "description": "Passes when a JSON path exists in the body and, if `equals` is set, matches it.\n\nThe path is a subset of JSONPath: `$` followed by `.name` and `[index]` steps.\nLeaving `equals` unset asserts only that the path exists; setting it to\n`None` asserts that the value is JSON `null`.",
@@ -1449,6 +1584,68 @@
           "updated_at"
         ],
         "title": "MaintenanceWindow",
+        "type": "object"
+      },
+      "Member": {
+        "description": "One account's membership of an org.\n\nA validation error omits the stored values, so a logged traceback never names the address.\n\nAttributes:\n    user_id: The account.\n    email: The account's address when it joined.\n    role: `owner` manages members, invites and roles; `member` does not.\n    joined_at: When it joined.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "joined_at": {
+            "title": "Joined At",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "role",
+          "joined_at"
+        ],
+        "title": "Member",
+        "type": "object"
+      },
+      "MemberList": {
+        "description": "Every member of the caller's org, oldest first.\n\nAttributes:\n    items: The members.\n    seat_limit: The most members the org's plan allows, None for no limit.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "seat_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat Limit"
+          }
+        },
+        "required": [
+          "items",
+          "seat_limit"
+        ],
+        "title": "MemberList",
         "type": "object"
       },
       "Monitor": {
@@ -2042,6 +2239,25 @@
           "in_maintenance"
         ],
         "title": "ResultEntry",
+        "type": "object"
+      },
+      "RoleUpdate": {
+        "additionalProperties": false,
+        "description": "The role to give a member.",
+        "properties": {
+          "role": {
+            "enum": [
+              "owner",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "RoleUpdate",
         "type": "object"
       },
       "SinkCreate": {
@@ -5029,6 +5245,358 @@
         "summary": "Get Monitor Uptime",
         "tags": [
           "monitors"
+        ]
+      }
+    },
+    "/v1/org/invites": {
+      "get": {
+        "description": "List the org's pending invites, oldest first.",
+        "operationId": "list_invites_v1_org_invites_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "List Invites",
+        "tags": [
+          "org"
+        ]
+      },
+      "post": {
+        "description": "Invite an address and email it a link. A null `last_sent_at` means the email failed; resend it.",
+        "operationId": "create_invite_v1_org_invites_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invite"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "Create Invite",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/v1/org/invites/accept": {
+      "post": {
+        "description": "Join the org an emailed link names. Refresh the access token afterwards to act in it.",
+        "operationId": "accept_invite_v1_org_invites_accept_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedInvite"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "Accept Invite",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/v1/org/invites/{invite_id}": {
+      "delete": {
+        "description": "Revoke an invite, so its link stops working.",
+        "operationId": "revoke_invite_v1_org_invites__invite_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "title": "Invite Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "Revoke Invite",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/v1/org/invites/{invite_id}/resend": {
+      "post": {
+        "description": "Email an invite a new link, which replaces the one before.",
+        "operationId": "resend_invite_v1_org_invites__invite_id__resend_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "title": "Invite Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invite"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "Resend Invite",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/v1/org/members": {
+      "get": {
+        "description": "List the members of the caller's org, oldest first.",
+        "operationId": "list_members_v1_org_members_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "List Members",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/v1/org/members/{user_id}": {
+      "delete": {
+        "description": "Remove a member, or leave by naming yourself. The last owner cannot go.",
+        "operationId": "remove_member_v1_org_members__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "Remove Member",
+        "tags": [
+          "org"
+        ]
+      },
+      "patch": {
+        "description": "Change a member's role. The last owner cannot be demoted.",
+        "operationId": "change_member_role_v1_org_members__user_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Member"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "Change Member Role",
+        "tags": [
+          "org"
         ]
       }
     },
