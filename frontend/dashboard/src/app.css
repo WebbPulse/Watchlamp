@@ -1424,6 +1424,22 @@ code,
   color: var(--wl-state-down);
 }
 
+.wl-account {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.wl-account p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.wl-account a {
+  color: var(--wl-link);
+  font-weight: 700;
+}
+
 @media (max-width: 480px) {
   .wl-wordmark[aria-hidden='true'] {
     display: none;
