@@ -16,7 +16,7 @@ recipient in the body for the same reason.
 import asyncio
 import logging
 from datetime import UTC, datetime
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import HTMLResponse
@@ -90,6 +90,10 @@ EMAIL_UNAVAILABLE: Final = "EMAIL_UNAVAILABLE"
 INVALID_LINK: Final = "INVALID_LINK"
 SINK_DISABLED: Final = "SINK_DISABLED"
 TEST_LIMIT: Final = "TEST_ALERT_LIMIT"
+_TEST_LIMIT_MESSAGES: Final[dict[Literal["sink", "org"], str]] = {
+    "sink": "This alert sink was tested too often. Try again later.",
+    "org": "Your organization sent too many test alerts. Try again later.",
+}
 MAX_TOKEN_LENGTH: Final = 1024
 INVALID_LINK_RESPONSES: Final[dict[int | str, dict[str, object]]] = {
     status.HTTP_400_BAD_REQUEST: {
@@ -806,7 +810,7 @@ async def test_sink(  # noqa: PLR0913
         repository: The sink repository.
         sealer: Opens the sink's secrets.
         registry: The sink types.
-        quota: Counts the sink's tests per hour.
+        quota: Counts the sink's and the org's tests per hour.
         dependencies: What the sink draws on.
 
     Returns:
@@ -814,18 +818,16 @@ async def test_sink(  # noqa: PLR0913
 
     Raises:
         HTTPException: 404 for an unknown sink, 409 for a disabled one, 422 for an unavailable
-            type, 429 past the sink's hourly limit, 503 when its secrets are unavailable.
+            type, 429 past the sink's or the org's hourly limit, 503 when its secrets are unavailable.
     """
     stored = _found(repository, org_id, sink_id)
     if not stored.sink.enabled:
         raise _error(status.HTTP_409_CONFLICT, SINK_DISABLED, "The alert sink is disabled. Enable it to test it.")
     plugin = _plugin(registry, stored.sink.type)
-    retry_after = quota.take(org_id, sink_id, datetime.now(UTC))
-    if retry_after is not None:
-        refusal = _error(
-            status.HTTP_429_TOO_MANY_REQUESTS, TEST_LIMIT, "This alert sink was tested too often. Try again later."
-        )
-        refusal.headers = {"Retry-After": str(retry_after)}
+    refused = quota.take(org_id, sink_id, datetime.now(UTC))
+    if refused is not None:
+        refusal = _error(status.HTTP_429_TOO_MANY_REQUESTS, TEST_LIMIT, _TEST_LIMIT_MESSAGES[refused.scope])
+        refusal.headers = {"Retry-After": str(refused.retry_after_s)}
         raise refusal
     try:
         config = opened_config(plugin, stored, sealer)

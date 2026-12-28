@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 TEST_DEADLINE_S: Final = 10.0
 """The most one test may take, inside the API Lambda's 15s timeout."""
 TESTS_PER_HOUR: Final = 5
+ORG_TESTS_PER_HOUR: Final = 20
+"""The most tests one org may send in a clock hour, whatever channels it sends them through."""
 QUOTA_WINDOW: Final = timedelta(hours=1)
 TEST_MONITOR_ID: Final = "test"
 TEST_SOURCE: Final = "watchlamp"
@@ -54,6 +56,19 @@ class SinkTestResult(BaseModel):
 
     status: Literal["delivered", "failed"]
     detail: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class QuotaRefusal:
+    """Why a test may not go ahead yet.
+
+    Attributes:
+        scope: Whether the sink or the whole org is out of tests.
+        retry_after_s: The seconds until the next hour starts.
+    """
+
+    scope: Literal["sink", "org"]
+    retry_after_s: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,12 +122,19 @@ class RepeatableLedger:
 
 
 class SinkTestQuota(Repository):
-    """Counts each sink's test alerts per clock hour, on the single table."""
+    """Counts test alerts per clock hour, for each sink and for each org, on the single table.
+
+    Both counts live in the org's own partition. The org's count names no sink, so deleting a
+    sink and creating it again does not reset it.
+    """
 
     logical_name = TABLE
 
-    def take(self, org_id: str, sink_id: str, now: datetime) -> int | None:
-        """Spend one of a sink's tests for the current hour.
+    def take(self, org_id: str, sink_id: str, now: datetime) -> QuotaRefusal | None:
+        """Spend one of a sink's tests and one of its org's tests for the current hour.
+
+        The sink's count goes first, so asking again for a sink that is out of tests uses up
+        none of the org's.
 
         Args:
             org_id: The org that owns the sink.
@@ -120,21 +142,41 @@ class SinkTestQuota(Repository):
             now: The current UTC time.
 
         Returns:
-            None when the test may go ahead, else the seconds until the next hour starts.
+            None when the test may go ahead, else which limit refused it and for how long.
         """
         hour = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
         ends = hour + QUOTA_WINDOW
+        retry_after_s = max(1, int((ends - now).total_seconds()))
+        stamp = f"{hour:%Y-%m-%dT%H}"
+        if not self._spend(org_id, f"TEST_ALERT#{sink_id}#{stamp}", TESTS_PER_HOUR, ends):
+            return QuotaRefusal(scope="sink", retry_after_s=retry_after_s)
+        if not self._spend(org_id, f"TEST_ALERT_ORG#{stamp}", ORG_TESTS_PER_HOUR, ends):
+            return QuotaRefusal(scope="org", retry_after_s=retry_after_s)
+        return None
+
+    def _spend(self, org_id: str, sort_key: str, limit: int, ends: datetime) -> bool:
+        """Add one to a counter in an org's partition unless it is at its limit.
+
+        Args:
+            org_id: The org whose partition holds the counter.
+            sort_key: The counter's sort key.
+            limit: The most the counter may reach.
+            ends: When the counter's hour ends, after which it expires.
+
+        Returns:
+            Whether there was room.
+        """
         try:
             self.update(
-                {"PK": org_pk(org_id), "SK": f"TEST_ALERT#{sink_id}#{hour:%Y-%m-%dT%H}"},
+                {"PK": org_pk(org_id), "SK": sort_key},
                 update_expression="SET #expires = :expires ADD #sent :one",
                 expression_names={"#sent": "sent", "#expires": "expires_at"},
-                expression_values={":one": 1, ":limit": TESTS_PER_HOUR, ":expires": ttl_at(ends)},
+                expression_values={":one": 1, ":limit": limit, ":expires": ttl_at(ends)},
                 condition="attribute_not_exists(#sent) OR #sent < :limit",
             )
         except ConditionFailed:
-            return max(1, int((ends - now).total_seconds()))
-        return None
+            return False
+        return True
 
 
 def sink_test_quota(settings: Settings) -> SinkTestQuota:
