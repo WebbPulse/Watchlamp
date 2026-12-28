@@ -13,14 +13,40 @@ import type { DataSource } from '../config';
 /** The part of a cached paged list that a change here rewrites. */
 const cachedListSchema = z.looseObject({ items: z.array(monitorSchema) });
 
+/** The filters whose lists were read since the page loaded, '' for none. */
+const listedFilters = new Set<string>(['']);
+
 /**
- * The cache key the monitor list is read under.
+ * The cache key a monitor list is read under.
  *
  * @param source - Where the data comes from.
+ * @param filter - The filter's name, empty for the unfiltered list.
  * @returns The key.
  */
-function listKey(source: DataSource): QueryKey {
-  return ['monitors', source];
+export function monitorListKey(source: DataSource, filter: string): QueryKey {
+  return filter === ''
+    ? ['monitors', source]
+    : ['monitors', source, 'filtered', filter];
+}
+
+/**
+ * Has later changes reach the list a filter reads. The query cache matches
+ * whole keys only, so each filter's list has to be known by name.
+ *
+ * @param filter - The filter's name.
+ */
+export function trackMonitorList(filter: string): void {
+  listedFilters.add(filter);
+}
+
+/**
+ * The cache keys of every monitor list read so far.
+ *
+ * @param source - Where the data comes from.
+ * @returns The keys.
+ */
+function listKeys(source: DataSource): QueryKey[] {
+  return [...listedFilters].map((filter) => monitorListKey(source, filter));
 }
 
 /**
@@ -29,12 +55,13 @@ function listKey(source: DataSource): QueryKey {
  * @param source - Where the data comes from.
  */
 export function refreshMonitorList(source: DataSource): void {
-  invalidateQueries(listKey(source));
+  for (const key of listKeys(source)) {
+    invalidateQueries(key);
+  }
 }
 
 /**
- * Rewrites the items of the cached monitor list, if there is one, then has it
- * read again.
+ * Rewrites the items of each cached monitor list, then has them read again.
  *
  * @param source - Where the data comes from.
  * @param change - Answers the new items.
@@ -43,17 +70,19 @@ function changeList(
   source: DataSource,
   change: (monitors: Monitor[]) => Monitor[]
 ): void {
-  setPolledQueryData(listKey(source), (previous) => {
-    const list = cachedListSchema.safeParse(previous);
-    return list.success
-      ? { ...list.data, items: change(list.data.items) }
-      : undefined;
-  });
+  for (const key of listKeys(source)) {
+    setPolledQueryData(key, (previous) => {
+      const list = cachedListSchema.safeParse(previous);
+      return list.success
+        ? { ...list.data, items: change(list.data.items) }
+        : undefined;
+    });
+  }
   refreshMonitorList(source);
 }
 
 /**
- * Caches a monitor the API just returned, for its own page and in the list,
+ * Caches a monitor the API just returned, for its own page and in the lists,
  * so the next action on it sends its new version. The list is read again,
  * since the monitor's state decides its place there.
  *
@@ -73,8 +102,8 @@ export function cacheMonitor(source: DataSource, monitor: Monitor): void {
 }
 
 /**
- * Drops a deleted monitor from the cached list, so it is not drawn while the
- * list is read again.
+ * Drops a deleted monitor from the cached lists, so it is not drawn while they
+ * are read again.
  *
  * @param source - Where the data comes from.
  * @param monitorId - The deleted monitor's ID.

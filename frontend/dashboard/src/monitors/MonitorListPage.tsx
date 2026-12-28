@@ -1,22 +1,37 @@
 import { Button } from '@webbpulse/ui';
-import { Link } from 'react-router-dom';
+import { useCallback, useMemo } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import { useWatchlampApi } from '../api/context';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyMessage, ErrorState, LoadingState } from '../components/states';
 import { describeCount } from './display';
+import { Filters } from './list/Filters';
+import {
+  filterKey,
+  readFilter,
+  withFilter,
+  type MonitorFilter,
+} from './list/filterState';
 import { MonitorGroups } from './MonitorGroups';
 import { NEW_MONITOR_PATH } from './paths';
 import { useMonitorPages } from './useMonitorPages';
 
+/** Props for {@link MonitorList}. */
+interface MonitorListProps {
+  /** What narrows the list. */
+  readonly filter: MonitorFilter;
+}
+
 /**
  * The list body: loading, error, empty, or the groups with their pager.
  *
+ * @param props - What narrows the list.
  * @returns The list.
  */
-function MonitorList() {
+function MonitorList({ filter }: MonitorListProps) {
   const api = useWatchlampApi();
-  const list = useMonitorPages(api);
+  const list = useMonitorPages(api, filter);
   const { monitors } = list;
 
   if (monitors === null) {
@@ -33,7 +48,12 @@ function MonitorList() {
   }
 
   if (monitors.length === 0) {
-    return (
+    return filterKey(filter) !== '' ? (
+      <EmptyMessage
+        title="No monitors match"
+        message="Try another state or a different search."
+      />
+    ) : (
       <EmptyMessage
         title="No monitors yet"
         message="Monitors you create will be listed here with their current state."
@@ -79,11 +99,19 @@ function MonitorList() {
 
 /**
  * The monitors page: every monitor grouped by state, with its target, last
- * check and interval.
+ * check and interval, narrowed by the filters in the page's address.
  *
  * @returns The page.
  */
 export function MonitorListPage() {
+  const [params, setParams] = useSearchParams();
+  const filter = useMemo(() => readFilter(params), [params]);
+  const changeFilter = useCallback(
+    (change: Partial<MonitorFilter>) => {
+      setParams((current) => withFilter(current, change), { replace: true });
+    },
+    [setParams]
+  );
   return (
     <section className="wl-page" data-testid="page-monitors">
       <PageHeader
@@ -95,7 +123,8 @@ export function MonitorListPage() {
           </Button>
         }
       />
-      <MonitorList />
+      <Filters filter={filter} onChange={changeFilter} />
+      <MonitorList key={filterKey(filter)} filter={filter} />
     </section>
   );
 }

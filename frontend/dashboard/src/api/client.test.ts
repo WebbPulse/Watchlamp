@@ -68,6 +68,32 @@ describe('createLiveApi', () => {
     expect(url.searchParams.get('cursor')).toBe('c1');
   });
 
+  it('sends the states and the search', async () => {
+    const { api, seen } = liveApiAnswering(200, {
+      items: [],
+      next_cursor: null,
+    });
+
+    await api.listMonitors({ states: ['down', 'degraded'], search: 'a&b' });
+
+    const { searchParams } = new URL(seen[0]!.url);
+    expect(searchParams.get('state')).toBe('down,degraded');
+    expect(searchParams.get('q')).toBe('a&b');
+  });
+
+  it('leaves an empty filter out, which the API would refuse', async () => {
+    const { api, seen } = liveApiAnswering(200, {
+      items: [],
+      next_cursor: null,
+    });
+
+    await api.listMonitors({ states: [], search: '' });
+
+    const { searchParams } = new URL(seen[0]!.url);
+    expect(searchParams.has('state')).toBe(false);
+    expect(searchParams.has('q')).toBe(false);
+  });
+
   it('reads a total when the API sends one', async () => {
     const { api } = liveApiAnswering(200, {
       items: [],

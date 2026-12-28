@@ -41,6 +41,34 @@ describe('createFixtureApi', () => {
     });
   });
 
+  it('lists and counts only what a filter keeps, across pages', async () => {
+    const api = createFixtureApi({ delayMs: 0 });
+    const up = fixtureMonitors().filter((item) => item.state === 'up');
+
+    const first = await api.listMonitors({ states: ['up'], limit: 2 });
+    const second = await api.listMonitors({
+      states: ['up'],
+      limit: 2,
+      cursor: first.next_cursor ?? undefined,
+    });
+
+    expect(first.total).toBe(up.length);
+    expect(second.total).toBeUndefined();
+    expect(
+      [...first.items, ...second.items].map((item) => item.monitor_id)
+    ).toEqual(up.slice(0, 4).map((item) => item.monitor_id));
+  });
+
+  it('searches the name and address in any case', async () => {
+    const api = createFixtureApi({ delayMs: 0 });
+
+    const byName = await api.listMonitors({ search: 'CHECKOUT api' });
+    const byAddress = await api.listMonitors({ search: '/V2/checkout' });
+
+    expect(byName.items.map((item) => item.name)).toContain('Checkout API');
+    expect(byAddress.items.map((item) => item.name)).toContain('Checkout API');
+  });
+
   it('answers the quiet scenario with one page and nothing down or degraded', async () => {
     const api = createFixtureApi({ scenario: 'quiet', delayMs: 0 });
 

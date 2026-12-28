@@ -60,6 +60,55 @@ test('says all is quiet when nothing is down or degraded', async ({ page }) => {
   await expect(page.getByTestId('quiet-night')).toContainText('All quiet.');
 });
 
+test('narrows the list by state and name, and keeps both in the address', async ({
+  page,
+}) => {
+  const errors = collectPageErrors(page);
+  await page.goto('/monitors');
+  const filters = page.getByRole('group', { name: 'Filters' });
+
+  await filters.getByRole('button', { name: 'Up', exact: true }).click();
+  await filters.getByRole('searchbox').fill('checkout api');
+
+  await expect(page).toHaveURL(/state=up&q=checkout\+api/);
+  await expect(page.getByRole('link', { name: 'Checkout API' })).toBeVisible();
+  await expect(page.getByTestId('monitor-count')).toHaveText(/^1 /);
+
+  await page.reload();
+  await expect(filters.getByRole('searchbox')).toHaveValue('checkout api');
+  await expect(
+    filters.getByRole('button', { name: 'Up', exact: true })
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('monitor-count')).toHaveText(/^1 /);
+
+  await filters.getByRole('searchbox').fill('no such monitor');
+  await expect(page.getByText('No monitors match')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`in the ${colorScheme} theme`, () => {
+    test.use({ colorScheme });
+
+    test('sets a chosen chip apart from the others', async ({ page }) => {
+      await page.goto('/monitors?state=down');
+      const filters = page.getByRole('group', { name: 'Filters' });
+      const colours = (name: string) =>
+        filters.getByRole('button', { name, exact: true }).evaluate((chip) => {
+          const { color, backgroundColor } = getComputedStyle(chip);
+          return { color, backgroundColor };
+        });
+
+      const chosen = await colours('Down');
+      const other = await colours('Paused');
+
+      expect(chosen.backgroundColor).not.toBe(other.backgroundColor);
+      expect(chosen.color).not.toBe(chosen.backgroundColor);
+      expect(other.color).not.toBe(other.backgroundColor);
+    });
+  });
+}
+
 test('shows the empty state', async ({ page }) => {
   await page.goto('/monitors?fixture=empty');
 
@@ -81,6 +130,9 @@ test.describe('on a phone', () => {
     await expect(
       page.getByRole('link', { name: 'Checkout API' })
     ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Paused', exact: true })
+    ).toBeInViewport();
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth

@@ -10,7 +10,9 @@ import { useCallback, useEffect, useState } from 'react';
 import type { WatchlampApi } from '../api/client';
 import { totalOf, useCachedTotal, type ListTotal } from '../api/listTotal';
 import type { Monitor, MonitorPage } from '../api/schemas';
+import { monitorListKey, trackMonitorList } from './cache';
 import { quietClaim, type QuietClaim } from './display';
+import { filterKey, type MonitorFilter } from './list/filterState';
 
 /** The code the API answers with when it no longer accepts a cursor. */
 const INVALID_CURSOR = 'INVALID_CURSOR';
@@ -107,17 +109,26 @@ function withoutPage(
  * the claim stays `none` until that read succeeds. A cursor the API no longer
  * accepts starts the list again from page one without surfacing an error.
  *
+ * A filtered list never claims quiet, since it can't speak for the monitors it
+ * leaves out. Mount the list again to change its filter.
+ *
  * @param api - The client to read through.
+ * @param filter - What narrows the list.
  * @returns The list, what it may claim and the controls to read more.
  */
-export function useMonitorPages(api: WatchlampApi): MonitorPages {
-  const [total, keepTotal] = useCachedTotal('monitors', api.source);
+export function useMonitorPages(
+  api: WatchlampApi,
+  filter: MonitorFilter
+): MonitorPages {
+  const { states, search } = filter;
+  const key = filterKey(filter);
+  const [total, keepTotal] = useCachedTotal('monitors', api.source, key);
   const [head, setHead] = useState<FreshHead | null>(null);
   const [check, setCheck] = useState<HeadCheck | null>(null);
 
   const fetchPage = useCallback(
     async (cursor: string | undefined, { signal }: { signal: AbortSignal }) => {
-      const page = await api.listMonitors({ cursor, signal });
+      const page = await api.listMonitors({ cursor, signal, states, search });
       signal.throwIfAborted();
       if (cursor === undefined) {
         keepTotal(totalOf(page));
@@ -127,14 +138,18 @@ export function useMonitorPages(api: WatchlampApi): MonitorPages {
       }
       return { items: page.items, nextCursor: page.next_cursor ?? null };
     },
-    [api, keepTotal]
+    [api, keepTotal, search, states]
   );
   const { items, hasMore, isFetchingNext, error, fetchNext, refetch } =
     usePagedList<Monitor>({
       fetchPage,
-      queryKey: ['monitors', api.source],
+      queryKey: monitorListKey(api.source, key),
       getKey: (monitor) => monitor.monitor_id,
     });
+
+  useEffect(() => {
+    trackMonitorList(key);
+  }, [key]);
 
   const isCursorRejected =
     items !== null && getErrorCode(error) === INVALID_CURSOR;
@@ -148,7 +163,7 @@ export function useMonitorPages(api: WatchlampApi): MonitorPages {
   const remains = hasMore && head?.isWholeList !== true;
   const shownError = isCursorRejected ? null : (error ?? null);
   const candidate =
-    monitors === null || isCursorRejected
+    monitors === null || isCursorRejected || key !== ''
       ? 'none'
       : quietClaim(monitors, {
           hasMore: remains,

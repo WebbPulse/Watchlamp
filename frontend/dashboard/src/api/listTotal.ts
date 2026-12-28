@@ -54,10 +54,17 @@ export function totalOf(page: CountedPage): ListTotal | null {
  *
  * @param list - The list's name, the first part of its query key.
  * @param source - The source the client reads from.
+ * @param filter - What narrows the list, empty for the whole of it.
  * @returns The key.
  */
-function totalKeyOf(list: string, source: DataSource): readonly string[] {
-  return [list, source, 'total'];
+function totalKeyOf(
+  list: string,
+  source: DataSource,
+  filter: string
+): readonly string[] {
+  return filter === ''
+    ? [list, source, 'total']
+    : [list, source, 'total', filter];
 }
 
 /**
@@ -66,23 +73,30 @@ function totalKeyOf(list: string, source: DataSource): readonly string[] {
  *
  * @param list - The list's name, the first part of its query key.
  * @param source - The source the client reads from.
+ * @param filter - What narrows the list, so each filter keeps its own total.
+ *   The total is looked up once, so mount the list again to change it.
  * @returns The total, or null when none is known, and its setter.
  */
 export function useCachedTotal(
   list: string,
-  source: DataSource
+  source: DataSource,
+  filter = ''
 ): readonly [ListTotal | null, (total: ListTotal | null) => void] {
   const [total, setTotal] = useState<ListTotal | null>(
     () =>
-      getPolledQueryData(totalKeyOf(list, source), cachedTotalSchema) ?? null
+      getPolledQueryData(totalKeyOf(list, source, filter), cachedTotalSchema) ??
+      null
   );
-  useEffect(() => retainPolledQuery(totalKeyOf(list, source)), [list, source]);
+  useEffect(
+    () => retainPolledQuery(totalKeyOf(list, source, filter)),
+    [list, source, filter]
+  );
   const keepTotal = useCallback(
     (next: ListTotal | null) => {
       setTotal(next);
-      setPolledQueryData(totalKeyOf(list, source), next);
+      setPolledQueryData(totalKeyOf(list, source, filter), next);
     },
-    [list, source]
+    [list, source, filter]
   );
   return [total, keepTotal];
 }
