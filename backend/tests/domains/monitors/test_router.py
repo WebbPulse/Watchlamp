@@ -183,7 +183,7 @@ def test_an_unauthenticated_caller_is_refused(client: TestClient, repository: Mo
 
 
 def test_list_paginates_without_gaps_or_repeats(client: TestClient, create: Create) -> None:
-    """Walking the cursor returns every monitor exactly once, oldest first."""
+    """Walking the cursor returns every monitor exactly once, by name within a state."""
     created = [create(name=f"m{index}")["monitor_id"] for index in range(5)]
     seen: list[str] = []
     cursor: str | None = None

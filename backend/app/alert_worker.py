@@ -30,6 +30,7 @@ from webbpulse.logging import configure_logging
 
 from app.domains.alerts.dispatcher import AlertMessage
 from app.domains.alerts.email_confirmations import daily_email_cap, email_recipient_repository
+from app.domains.alerts.email_unsubscribes import email_unsubscribe_repository
 from app.domains.alerts.linear_client import linear_client_secret_source
 from app.domains.alerts.records import DELIVERY_KINDS
 from app.domains.alerts.registry import (
@@ -45,6 +46,7 @@ from app.domains.alerts.repository import alert_sink_repository
 from app.domains.alerts.sealing import sink_sealer
 from app.domains.alerts.secret_store import SealedSinkSecretStore
 from app.domains.alerts.ses import SesEmailSender
+from app.domains.alerts.unsubscribe_links import unsubscribe_links
 from app.settings import get_settings
 
 if TYPE_CHECKING:
@@ -503,10 +505,12 @@ def default_worker() -> AlertWorker:
         sealer=sealer,
         registry=default_registry(),
         dependencies=SinkDependencies(
-            email_sender=SesEmailSender(),
+            email_sender=SesEmailSender(configuration_set=settings.alert_email_configuration_set),
             email_from=settings.alert_email_from,
             email_recipients=recipients,
             email_cap=daily_email_cap(settings, recipients),
+            email_links=unsubscribe_links(settings),
+            email_ledger=email_unsubscribe_repository(settings),
             standupless_alerts_url=settings.standupless_alerts_url,
             dashboard_url=settings.dashboard_url,
             linear_client_id=settings.linear_client_id,

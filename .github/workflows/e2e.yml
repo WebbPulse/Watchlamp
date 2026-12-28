@@ -56,10 +56,12 @@ jobs:
       codeartifact-domain: webbpulse
       read-only-environments: "production,staging"
       pre-suite-command: >-
-        if [ "$E2E_ENVIRONMENT" = staging ]; then
-        export E2E_ISOLATION_SSM_PREFIX=/watchlamp-staging/e2e/isolation;
-        E2E_ISOLATION_CREDENTIALS_TABLE=watchlamp-staging-credentials E2E_ISOLATION_USERS_TABLE=watchlamp-staging-users E2E_ISOLATION_MAIN_TABLE=watchlamp-staging-main python -m e2e.seed_isolation;
+        echo "E2E_BROWSER_ARTIFACTS_DIR=$RUNNER_TEMP/e2e-browser-private" >> "$GITHUB_ENV";
+        if [ "$E2E_ENVIRONMENT" = staging ] || [ "$E2E_ENVIRONMENT" = production ]; then
+        export E2E_ISOLATION_SSM_PREFIX="/watchlamp-$E2E_ENVIRONMENT/e2e/isolation";
+        E2E_ISOLATION_CREDENTIALS_TABLE="watchlamp-$E2E_ENVIRONMENT-credentials" E2E_ISOLATION_USERS_TABLE="watchlamp-$E2E_ENVIRONMENT-users" E2E_ISOLATION_MAIN_TABLE="watchlamp-$E2E_ENVIRONMENT-main" python -m e2e.seed_isolation;
         echo "E2E_ISOLATION_SSM_PREFIX=$E2E_ISOLATION_SSM_PREFIX" >> "$GITHUB_ENV";
+        echo "E2E_ISOLATION_ENFORCE=1" >> "$GITHUB_ENV";
         fi
       terraform-workspaces: ${{ (github.event.workflow_run.head_branch || github.ref_name) == 'main' && 'Watchlamp' || 'Watchlamp-staging' }}
       terraform-timeout-minutes: ${{ (github.event.workflow_run.head_branch || github.ref_name) == 'main' && 45 || 20 }}

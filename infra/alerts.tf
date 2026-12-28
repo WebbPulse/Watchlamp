@@ -26,12 +26,7 @@ locals {
         Action   = ["sqs:SendMessage"]
         Resource = local.alert_queue_arns
       },
-      {
-        Sid      = "SendConfirmationEmail"
-        Effect   = "Allow"
-        Action   = ["ses:SendEmail"]
-        Resource = ["arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*"]
-      },
+      local.alert_email_send_statement,
     ]
   })
 
@@ -54,19 +49,14 @@ locals {
         Action   = ["sqs:ChangeMessageVisibility"]
         Resource = local.alert_queue_arns
       },
-      {
-        Sid      = "SendAlertEmail"
-        Effect   = "Allow"
-        Action   = ["ses:SendEmail"]
-        Resource = ["arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*"]
-      },
+      local.alert_email_send_statement,
     ]
   })
 }
 
 module "alert_queue" {
   source   = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/sqs-queue"
-  version  = "2.89.0"
+  version  = "2.106.0"
   for_each = local.alert_sink_types
 
   name = "${local.prefix}-alerts-${each.key}"
@@ -80,7 +70,7 @@ resource "aws_cloudwatch_metric_alarm" "alert_dead_letters" {
   for_each = local.alert_sink_types
 
   alarm_name        = "${local.prefix}-alerts-${each.key}-dead-letters"
-  alarm_description = "Watchlamp ${each.key} alerts exhausted their retries and are waiting in ${module.alert_queue[each.key].dead_letter_queue_name}."
+  alarm_description = "Watchlamp gave up sending an alert by ${each.key} after every retry, so a customer may not know about an incident."
 
   namespace           = "AWS/SQS"
   metric_name         = "ApproximateNumberOfMessagesVisible"
@@ -91,11 +81,14 @@ resource "aws_cloudwatch_metric_alarm" "alert_dead_letters" {
   threshold           = 0
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
+
+  alarm_actions = [module.alarms.sns_topic_arn]
+  ok_actions    = [module.alarms.sns_topic_arn]
 }
 
 module "alert_worker_events" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-event-source"
-  version = "2.89.0"
+  version = "2.106.0"
 
   function_name            = module.api_lambda.workers["alert-worker"].alias_arn
   function_timeout_seconds = local.alert_worker_timeout_seconds
@@ -114,7 +107,7 @@ module "alert_worker_events" {
 
 module "linear_secrets" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/app-secrets"
-  version = "2.89.0"
+  version = "2.106.0"
 
   name_prefix = "${local.project}/${var.environment}"
 

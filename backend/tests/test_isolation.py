@@ -58,11 +58,11 @@ pytest_plugins = ["webbpulse.e2e.isolation"]
 ORG_IDS: Final = ("01JB0000000000000000000AAA", "01JB0000000000000000000BBB")
 """The two orgs the kit runs as, in canonical ULID form."""
 
-CONFIRMATION_PATH: Final = "/v1/email-confirmations/{token}"
-"""The email recipient confirmation link, which reads no credential at all."""
+CONFIRMATION_PATH: Final = "/v1/email-confirmations"
+"""The email recipient confirmation page and its post, which reads no credential at all."""
 
 CONFIRMATION_REASON: Final = (
-    "The signed token in the path is the only credential and names a recipient, not an org; "
+    "The signed token in the body is the only credential and names a recipient, not an org; "
     "tests/domains/alerts/test_email_confirmation_routes.py test_a_bad_link_confirms_nothing "
     "proves a forged or foreign token confirms nothing."
 )

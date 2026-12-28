@@ -250,7 +250,8 @@ def install_callback(
         error: Linear's error, when the tenant declined or Linear failed.
 
     Returns:
-        A 303 to the dashboard's Linear callback page carrying the same parameters.
+        A 303 to the dashboard's Linear callback page carrying the same parameters in the URL
+        fragment, so the code never reaches the dashboard's host or its logs.
 
     Raises:
         HTTPException: 503 when no dashboard URL is configured.
@@ -260,7 +261,7 @@ def install_callback(
             status.HTTP_503_SERVICE_UNAVAILABLE, LINEAR_UNAVAILABLE, "The Linear integration is not configured."
         )
     params = {name: value for name, value in (("code", code), ("state", state), ("error", error)) if value}
-    target = f"{dashboard_url.rstrip('/')}{CALLBACK_PATH}?{urlencode(params)}"
+    target = f"{dashboard_url.rstrip('/')}{CALLBACK_PATH}#{urlencode(params)}"
     return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
 
 

@@ -5,6 +5,9 @@ domain. Each of those hostnames is a key in a CloudFront KeyValueStore whose val
 page id, and the function rewrites `/status.json` to `/pages/<page_id>/status.json` from it.
 The table's `SLUG#` and `HOST#` claims stay the source of truth: the routes follow each
 write, and a route that fails to follow is logged rather than failing the tenant's write.
+
+A claim on a custom domain proves nothing about who owns it, so a custom domain is routed only
+once DNS has proven it points at the page (`custom_domains.py`).
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ _log: Final = logging.getLogger(__name__)
 
 KVS_REGION: Final = "us-east-1"
 MAX_ATTEMPTS: Final = 3
+ABSENT: Final = "ResourceNotFoundException"
 
 
 def page_hosts(page: StatusPage | None, status_domain: str) -> frozenset[str]:
@@ -39,14 +43,15 @@ def page_hosts(page: StatusPage | None, status_domain: str) -> frozenset[str]:
         status_domain: The shared status domain, or empty where none is served.
 
     Returns:
-        The slug host under the status domain, when there is one, and the custom domain.
+        The slug host under the status domain, when there is one, and the custom domain once
+        it is verified.
     """
     if page is None:
         return frozenset()
     hosts: set[str] = set()
     if status_domain:
         hosts.add(f"{page.slug}.{status_domain}")
-    if page.custom_domain is not None:
+    if page.custom_domain is not None and page.custom_domain_verified_at is not None:
         hosts.add(page.custom_domain)
     return frozenset(hosts)
 
@@ -165,16 +170,57 @@ class HostRouter:
         kept = page_hosts(current, self.status_domain)
         dropped = page_hosts(previous, self.status_domain) - kept
         puts = dict.fromkeys(kept, current.page_id) if current is not None else {}
-        if not puts and not dropped:
-            return
+        if puts or dropped:
+            self._apply(puts=puts, deletes=dropped)
+        released = previous.custom_domain if previous is not None else None
+        if released is not None and released not in dropped and (current is None or current.custom_domain != released):
+            self.unroute_domain(released)
+
+    def route_domain(self, hostname: str, page_id: str) -> bool:
+        """Route a custom domain DNS has proven to its page.
+
+        Args:
+            hostname: The proven custom domain.
+            page_id: The page.
+
+        Returns:
+            Whether the route was written.
+        """
+        return self._apply(puts={hostname: page_id}, deletes=())
+
+    def unroute_domain(self, hostname: str) -> bool:
+        """Drop a custom domain's route, which may never have been written.
+
+        A read that proves a domain can race the write that gives it up, so a domain is
+        dropped on its own even when the page was read as unverified.
+
+        Args:
+            hostname: The custom domain.
+
+        Returns:
+            Whether the domain is known to have no route.
+        """
+        return self._apply(puts={}, deletes=(hostname,), absent_ok=True)
+
+    def _apply(self, *, puts: Mapping[str, str], deletes: Collection[str], absent_ok: bool = False) -> bool:
+        """Write and remove routes, logging a failure instead of raising it.
+
+        Args:
+            puts: The page id each hostname now routes to.
+            deletes: Hostnames that no longer route anywhere.
+            absent_ok: Whether removing a route that does not exist counts as done.
+
+        Returns:
+            Whether the store now holds the change.
+        """
         try:
-            self.store.apply(puts=puts, deletes=dropped)
-        except (BotoCoreError, ClientError):
-            page = current or previous
-            _log.exception(
-                "status_host_routes_sync_failed",
-                extra={"page_id": page.page_id if page else None, "puts": sorted(puts), "deletes": sorted(dropped)},
-            )
+            self.store.apply(puts=puts, deletes=deletes)
+        except (BotoCoreError, ClientError) as error:
+            if absent_ok and isinstance(error, ClientError) and error.response.get("Error", {}).get("Code") == ABSENT:
+                return True
+            _log.exception("status_host_routes_sync_failed", extra={"puts": dict(puts), "deletes": sorted(deletes)})
+            return False
+        return True
 
     def reserves(self, hostname: str) -> bool:
         """Report whether a custom domain falls inside the shared status domain.

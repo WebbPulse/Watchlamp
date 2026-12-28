@@ -14,7 +14,7 @@ from app.domains.alerts.repository import alert_sink_repository
 from app.domains.checks.events import CheckEvents
 from app.domains.checks.models import CheckConfig, CheckResult, Outcome, Timings
 from app.domains.checks.probe import Prober
-from app.domains.checks.results import ResultRepository
+from app.domains.checks.results import ResultQuery, ResultRepository
 from app.domains.incidents.dispatch import InMemoryDispatcher
 from app.domains.incidents.engine import (
     EngineConflictError,
@@ -802,10 +802,35 @@ async def test_checks_inside_maintenance_are_not_counted(
     assert counted(rollups) == [DailyRollup(day=T0.date(), checks=1, failures=0)]
 
 
+async def test_only_a_check_that_got_a_response_counts_a_response_time(
+    repository: IncidentRepository, dispatcher: InMemoryDispatcher, rollups: RollupRepository
+) -> None:
+    """An error response has a response time, and a timeout does not."""
+    engine = IncidentEngine(repository, Windows(), ScriptedConfirmer(), dispatcher, rollups)
+    timeout = result("down", 2).model_copy(
+        update={"status_code": None, "error_kind": "timeout", "latency_ms": 10_000.0}
+    )
+
+    for check in (result("up", 0), result("down", 1), timeout):
+        await engine.observe(target(), check, is_confirmation=False)
+
+    [day] = rollups.performance(ORG, MONITOR, T0.date(), days=1)
+    assert (day.rollup.checks, day.rollup.failures) == (3, 2)
+    assert day.response_times.samples == 2
+
+
 class BrokenRollups:
     """A rollup store whose every write fails."""
 
-    def record(self, org_id: str, monitor_id: str, checked_at: datetime, *, failed: bool) -> None:
+    def record(
+        self,
+        org_id: str,
+        monitor_id: str,
+        checked_at: datetime,
+        *,
+        failed: bool,
+        latency_ms: float | None = None,
+    ) -> None:
         """Fail to count a check.
 
         Args:
@@ -813,11 +838,12 @@ class BrokenRollups:
             monitor_id: The monitor.
             checked_at: When the check ran.
             failed: Whether it counts as a failure.
+            latency_ms: Its response time.
 
         Raises:
             RuntimeError: Always.
         """
-        del org_id, monitor_id, checked_at, failed
+        del org_id, monitor_id, checked_at, failed, latency_ms
         msg = "throttled"
         raise RuntimeError(msg)
 
@@ -974,7 +1000,7 @@ async def test_every_result_is_stored_and_published_newest_first(
 
     await feed(checked(repository, results, bus), ["up", "down"])
 
-    page, _ = results.recent_page(ORG, MONITOR, limit=10, start_key=None)
+    page, _ = results.page(ORG, MONITOR, ResultQuery(), limit=10, start_key=None)
     assert [(entry.result.checked_at, entry.is_confirmation) for entry in page] == [
         (at(1) + timedelta(seconds=5), True),
         (at(1), False),

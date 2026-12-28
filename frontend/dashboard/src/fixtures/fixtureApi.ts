@@ -5,18 +5,20 @@
  * like the API's, and it offers nothing the API does not.
  */
 
-import { ApiError } from '@webbpulse/api-client';
-
 import {
   MONITOR_PAGE_SIZE,
   type ListOptions,
   type ReadOptions,
   type WatchlampApi,
 } from '../api/client';
+import { createFixtureAlertsApi } from '../alerts/fixtureAlerts';
 import { monitorSchema, type Monitor, type MonitorPage } from '../api/schemas';
+import { createFixtureStatusPages } from './fixtureStatusPages';
+import { createFixtureMaintenance } from './fixtureMaintenance';
+import { fixtureError, settle } from './answers';
 
 /** Which canned situation the fixture source plays. */
-export type FixtureScenario = 'default' | 'empty' | 'error';
+export type FixtureScenario = 'default' | 'quiet' | 'empty' | 'error';
 
 /** The query parameter that picks a scenario, as in `/?fixture=empty`. */
 export const FIXTURE_SCENARIO_PARAM = 'fixture';
@@ -174,8 +176,34 @@ function monitorFromSeed(seed: FixtureSeed, index: number): Monitor {
   });
 }
 
+/** Where the API lists each state; paused and waiting monitors share a place. */
+const STATE_RANKS: Readonly<Record<Monitor['state'], number>> = {
+  down: 0,
+  degraded: 1,
+  up: 2,
+  paused: 3,
+  pending: 3,
+};
+
 /**
- * Builds the default scenario's monitors: the hand-written seeds, then enough
+ * Orders two monitors as the API lists them: by state, then by name without
+ * case, then by id.
+ *
+ * @param a - One monitor.
+ * @param b - The other.
+ * @returns Negative when `a` comes first, positive when `b` does.
+ */
+function compareInListOrder(a: Monitor, b: Monitor): number {
+  const rank = STATE_RANKS[a.state] - STATE_RANKS[b.state];
+  if (rank !== 0) {
+    return rank;
+  }
+  const name = a.name.toLowerCase().localeCompare(b.name.toLowerCase(), 'en');
+  return name !== 0 ? name : a.monitor_id.localeCompare(b.monitor_id, 'en');
+}
+
+/**
+ * Builds the default scenario's monitors: the hand-written seeds and enough
  * generated ones to need more than one page.
  *
  * @returns The monitors in list order.
@@ -195,85 +223,78 @@ export function fixtureMonitors(): readonly Monitor[] {
       interval: FILLER_INTERVALS[index % FILLER_INTERVALS.length]!,
     });
   }
-  return [...SEEDS, ...filler].map(monitorFromSeed);
+  return [...SEEDS, ...filler].map(monitorFromSeed).sort(compareInListOrder);
 }
 
-/**
- * Waits before a fixture answers, and rejects if the caller aborts first.
- *
- * @param delayMs - How long to wait.
- * @param signal - Aborts the wait.
- * @returns A promise that settles after the delay.
- */
-function settle(delayMs: number, signal: AbortSignal | undefined) {
-  return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted === true) {
-      reject(new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-    const timer = setTimeout(resolve, delayMs);
-    signal?.addEventListener('abort', () => {
-      clearTimeout(timer);
-      reject(new DOMException('Aborted', 'AbortError'));
-    });
-  });
-}
+/** How many up monitors the quiet scenario holds: fewer than one page. */
+const QUIET_UP_COUNT = 12;
 
 /**
- * Builds the error the API returns, in its `ErrorResponse` envelope.
+ * Builds the monitors a scenario plays. The quiet one holds a single page
+ * with nothing down or degraded.
  *
- * @param status - The HTTP status.
- * @param code - The error code.
- * @param message - The human readable message.
- * @param path - The path that failed.
- * @returns The error.
+ * @param scenario - The scenario.
+ * @returns Its monitors in list order.
  */
-function fixtureError(
-  status: number,
-  code: string,
-  message: string,
-  path: string
-): ApiError {
-  return new ApiError({
-    status,
-    statusText: code,
-    method: 'GET',
-    url: `fixture:${path}`,
-    body: {
-      success: false,
-      status,
-      error_code: code,
-      message,
-      request_id: 'fixture',
-    },
-  });
+function monitorsFor(scenario: FixtureScenario): readonly Monitor[] {
+  if (scenario === 'default') {
+    return fixtureMonitors();
+  }
+  if (scenario === 'quiet') {
+    const monitors = fixtureMonitors();
+    return [
+      ...monitors
+        .filter(({ state }) => state === 'up')
+        .slice(0, QUIET_UP_COUNT),
+      ...monitors.filter(
+        ({ state }) => state === 'paused' || state === 'pending'
+      ),
+    ];
+  }
+  return [];
 }
 
 /**
  * Builds the fixture data source.
  *
  * @param options - The scenario and the answer delay.
- * @returns A client shaped like the live one, signed in, marked `fixture`.
+ * @returns A client shaped like the live one, marked `fixture`.
  */
 export function createFixtureApi(
   options: FixtureApiOptions = {}
 ): WatchlampApi {
   const scenario = options.scenario ?? 'default';
   const delayMs = options.delayMs ?? 250;
-  const monitors = scenario === 'default' ? fixtureMonitors() : [];
+  const monitors = monitorsFor(scenario);
 
   return {
     source: 'fixture',
-    signedIn: true,
+    statusPages: createFixtureStatusPages({ scenario, delayMs }),
+    maintenance: createFixtureMaintenance({
+      refuse: (status, code, message, path) =>
+        fixtureError({ status, code, message, path }),
+      answer: async (path, signal) => {
+        await settle(delayMs, signal);
+        if (scenario === 'error') {
+          throw fixtureError({
+            status: 503,
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'Maintenance is unavailable right now.',
+            path,
+          });
+        }
+      },
+    }),
+    alerts: createFixtureAlertsApi({ scenario, delayMs }),
     async listMonitors(list: ListOptions = {}): Promise<MonitorPage> {
       await settle(delayMs, list.signal);
       if (scenario === 'error') {
-        throw fixtureError(
-          503,
-          'SERVICE_UNAVAILABLE',
-          'Monitors are unavailable right now.',
-          '/v1/monitors'
-        );
+        throw fixtureError({
+          status: 503,
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Monitors are unavailable right now.',
+          path: '/v1/monitors',
+        });
       }
       const start = list.cursor === undefined ? 0 : Number(list.cursor);
       const limit = list.limit ?? MONITOR_PAGE_SIZE;
@@ -290,16 +311,21 @@ export function createFixtureApi(
       await settle(delayMs, read.signal);
       const path = `/v1/monitors/${monitorId}`;
       if (scenario === 'error') {
-        throw fixtureError(
-          503,
-          'SERVICE_UNAVAILABLE',
-          'This monitor is unavailable right now.',
-          path
-        );
+        throw fixtureError({
+          status: 503,
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'This monitor is unavailable right now.',
+          path,
+        });
       }
       const monitor = monitors.find((item) => item.monitor_id === monitorId);
       if (monitor === undefined) {
-        throw fixtureError(404, 'NOT_FOUND', 'Monitor not found.', path);
+        throw fixtureError({
+          status: 404,
+          code: 'NOT_FOUND',
+          message: 'Monitor not found.',
+          path,
+        });
       }
       return monitor;
     },
@@ -314,5 +340,7 @@ export function createFixtureApi(
  */
 export function fixtureScenarioFrom(search: string): FixtureScenario {
   const value = new URLSearchParams(search).get(FIXTURE_SCENARIO_PARAM);
-  return value === 'empty' || value === 'error' ? value : 'default';
+  return value === 'quiet' || value === 'empty' || value === 'error'
+    ? value
+    : 'default';
 }

@@ -3,9 +3,11 @@
 The org every route acts in is the one the verified credential is bound to, never one the
 client names, so a page id from another org reads as not found. Attaching a custom domain
 is refused on Free, and under the shared status domain on every plan; removing one is always
-allowed. Each write is followed by the hostname routes the status host router reads.
+allowed. Each write is followed by the hostname routes the status host router reads, except a
+custom domain's, which waits until a read of the page finds its DNS pointing at the page.
 """
 
+import logging
 from datetime import UTC, datetime
 from functools import partial
 from typing import Annotated, Any, Final, Protocol
@@ -17,8 +19,9 @@ from webbpulse.pagination import PageResult
 
 from app.domains.monitors.plans import Plan, PlanLimitExceededError, check_custom_domain
 from app.domains.monitors.repository import monitor_repository
+from app.domains.statuspages.custom_domains import CustomDomains, custom_domains
 from app.domains.statuspages.hosts import HostRouter, host_router
-from app.domains.statuspages.models import StatusPage, StatusPageCreate, StatusPageUpdate
+from app.domains.statuspages.models import StatusPage, StatusPageCreate, StatusPageDetail, StatusPageUpdate
 from app.domains.statuspages.repository import (
     DomainTakenError,
     SlugTakenError,
@@ -28,6 +31,8 @@ from app.domains.statuspages.repository import (
 )
 from app.settings import get_settings
 from app.tenancy import current_org
+
+_log: Final = logging.getLogger(__name__)
 
 DEFAULT_PAGE_SIZE: Final = 50
 MAX_PAGE_SIZE: Final = 100
@@ -103,6 +108,18 @@ def get_host_router() -> HostRouter:
     return host_router(get_settings())
 
 
+def get_custom_domains(hosts: Annotated[HostRouter, Depends(get_host_router)]) -> CustomDomains:
+    """Return the reporter of each custom domain's state.
+
+    Args:
+        hosts: The host router.
+
+    Returns:
+        The reporter.
+    """
+    return custom_domains(get_settings(), hosts)
+
+
 def get_clock() -> datetime:
     """Return the current time, the seam tests pin.
 
@@ -117,6 +134,7 @@ IncludeTotal = Annotated[bool, Depends(include_total_query)]
 Repo = Annotated[StatusPageRepository, Depends(get_repository)]
 Plans = Annotated[PlanReader, Depends(get_plans)]
 Hosts = Annotated[HostRouter, Depends(get_host_router)]
+Domains = Annotated[CustomDomains, Depends(get_custom_domains)]
 Now = Annotated[datetime, Depends(get_clock)]
 
 
@@ -165,6 +183,29 @@ def _gate(plans: PlanReader, hosts: HostRouter, org_id: str, custom_domain: str 
         check_custom_domain(plans.plan(org_id), custom_domain)
     except PlanLimitExceededError as error:
         raise _error(status.HTTP_403_FORBIDDEN, PLAN_LIMIT, str(error)) from error
+
+
+def _log_domain_change(previous: StatusPage | None, current: StatusPage | None) -> None:
+    """Log a custom domain attached or detached, which its certificate in Terraform must follow.
+
+    Args:
+        previous: The page before the write, or None when it was just created.
+        current: The page after the write, or None when it was deleted.
+    """
+    before = previous.custom_domain if previous is not None else None
+    after = current.custom_domain if current is not None else None
+    if before == after:
+        return
+    if previous is not None and before is not None:
+        _log.info(
+            "status_page_custom_domain_detached",
+            extra={"org_id": previous.org_id, "page_id": previous.page_id, "custom_domain": before},
+        )
+    if current is not None and after is not None:
+        _log.info(
+            "status_page_custom_domain_attached",
+            extra={"org_id": current.org_id, "page_id": current.page_id, "custom_domain": after},
+        )
 
 
 def _write_refusal(error: Exception) -> HTTPException:
@@ -222,6 +263,7 @@ def create_status_page(  # noqa: PLR0913
     except (StatusPageConflictError, SlugTakenError, DomainTakenError) as error:
         raise _write_refusal(error) from error
     hosts.sync(previous=None, current=page)
+    _log_domain_change(None, page)
     return page
 
 
@@ -260,18 +302,30 @@ def list_status_pages(
 
 
 @router.get("/{page_id}")
-def get_status_page(page_id: str, org_id: OrgId, repository: Repo) -> StatusPage:
-    """Read one of the caller's status pages.
+def get_status_page(page_id: str, org_id: OrgId, repository: Repo, domains: Domains, now: Now) -> StatusPageDetail:
+    """Read one of the caller's status pages, with the state of its custom domain.
+
+    `custom_domain_status` is null without a custom domain, and also when there is one but
+    DNS or its certificate could not be checked. The first read that finds the domain's CNAME
+    pointing at the page starts routing it.
 
     Args:
         page_id: The page.
         org_id: The caller's org.
         repository: The status page repository.
+        domains: The custom domain reporter.
+        now: The current time.
 
     Returns:
         The page.
+
+    Raises:
+        HTTPException: 404 when the org holds no page by that id.
     """
-    return _found(repository, org_id, page_id)
+    detail = domains.describe(_found(repository, org_id, page_id), repository, now)
+    if detail is None:
+        raise _error(status.HTTP_404_NOT_FOUND, NOT_FOUND, "Status page not found.")
+    return detail
 
 
 @router.patch("/{page_id}")
@@ -309,6 +363,7 @@ def update_status_page(  # noqa: PLR0913
     if body.changes_custom_domain and body.custom_domain != current.custom_domain:
         _gate(plans, hosts, org_id, body.custom_domain)
         changes["custom_domain"] = body.custom_domain
+        changes["custom_domain_verified_at"] = None
     changes["version"] = current.version + 1
     changes["updated_at"] = now
     updated = current.model_copy(update=changes)
@@ -317,6 +372,7 @@ def update_status_page(  # noqa: PLR0913
     except (StatusPageConflictError, SlugTakenError, DomainTakenError) as error:
         raise _write_refusal(error) from error
     hosts.sync(previous=current, current=updated)
+    _log_domain_change(current, updated)
     return updated
 
 
@@ -342,4 +398,5 @@ def delete_status_page(page_id: str, org_id: OrgId, repository: Repo, hosts: Hos
     except StatusPageConflictError as error:
         raise _write_refusal(error) from error
     hosts.sync(previous=current, current=None)
+    _log_domain_change(current, None)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

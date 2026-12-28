@@ -150,13 +150,14 @@ def test_install_requires_a_signed_in_tenant(api: TestClient) -> None:
 
 
 def test_the_callback_forwards_the_code_unredeemed_to_the_dashboard(api: TestClient, linear: FakeLinear) -> None:
-    """Linear's redirect is passed on to the dashboard; nothing is exchanged without a session."""
+    """The code goes on to the dashboard in the fragment; nothing is exchanged without a session."""
     response = api.get(f"{BASE}/callback", params={"code": "abc", "state": "st"}, follow_redirects=False)
 
     assert response.status_code == 303
     location = urlsplit(response.headers["location"])
     assert f"{location.scheme}://{location.netloc}{location.path}" == f"{DASHBOARD}/integrations/linear/callback"
-    assert parse_qs(location.query) == {"code": ["abc"], "state": ["st"]}
+    assert location.query == ""
+    assert parse_qs(location.fragment) == {"code": ["abc"], "state": ["st"]}
     assert linear.calls == []
 
 
@@ -164,7 +165,7 @@ def test_the_callback_forwards_a_declined_consent(api: TestClient) -> None:
     """A tenant declining in Linear lands back on the dashboard with the error."""
     response = api.get(f"{BASE}/callback", params={"error": "access_denied"}, follow_redirects=False)
 
-    assert parse_qs(urlsplit(response.headers["location"]).query) == {"error": ["access_denied"]}
+    assert parse_qs(urlsplit(response.headers["location"]).fragment) == {"error": ["access_denied"]}
 
 
 def test_completing_with_one_team_creates_an_enabled_sink_with_sealed_tokens(

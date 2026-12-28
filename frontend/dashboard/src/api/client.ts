@@ -6,13 +6,19 @@
 
 import type { ApiClient } from '@webbpulse/api-client';
 
+import { createLiveAlertsApi, type AlertsApi } from '../alerts/api';
 import type { DataSource } from '../config';
+import {
+  createLiveMaintenanceApi,
+  type MaintenanceApi,
+} from '../maintenance/api';
 import {
   monitorPageSchema,
   monitorSchema,
   type Monitor,
   type MonitorPage,
 } from './schemas';
+import { createStatusPagesApi, type StatusPagesApi } from './statusPages';
 
 /** The most monitors one list page asks for. */
 export const MONITOR_PAGE_SIZE = 25;
@@ -51,38 +57,36 @@ export interface ReadOptions {
 export interface WatchlampApi {
   /** Where the data comes from, so the frame can mark fixture data. */
   readonly source: DataSource;
-  /**
-   * Whether a tenant session exists to read with. The dashboard sends no
-   * tenant request without one, since the API would refuse it.
-   */
-  readonly signedIn: boolean;
+  /** The channels alerts go to. */
+  readonly alerts: AlertsApi;
   /** Lists one page of the org's monitors. */
   listMonitors(options?: ListOptions): Promise<MonitorPage>;
   /** Reads one monitor. */
   getMonitor(monitorId: string, options?: ReadOptions): Promise<Monitor>;
+  /** The org's status pages. */
+  readonly statusPages: StatusPagesApi;
+  /** Schedules, reads, changes and cancels maintenance windows. */
+  readonly maintenance: MaintenanceApi;
 }
 
 /** What {@link createLiveApi} builds the client from. */
 export interface LiveApiOptions {
-  /** The HTTP client bound to the API origin. */
+  /** The HTTP client bound to the API origin and the session. */
   readonly http: ApiClient;
-  /** Whether a tenant session exists. */
-  readonly signedIn: boolean;
 }
 
 /**
  * Builds the client that reads the Watchlamp API.
  *
- * @param options - The HTTP client and whether a session exists.
+ * @param options - The HTTP client.
  * @returns The live client.
  */
-export function createLiveApi({
-  http,
-  signedIn,
-}: LiveApiOptions): WatchlampApi {
+export function createLiveApi({ http }: LiveApiOptions): WatchlampApi {
   return {
     source: 'live',
-    signedIn,
+    statusPages: createStatusPagesApi(http),
+    maintenance: createLiveMaintenanceApi(http),
+    alerts: createLiveAlertsApi(http),
     async listMonitors(options: ListOptions = {}): Promise<MonitorPage> {
       const response = await http.get(API_ROUTES.listMonitors.path, {
         parse: monitorPageSchema,

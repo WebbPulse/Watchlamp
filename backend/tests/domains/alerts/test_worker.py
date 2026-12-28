@@ -26,6 +26,7 @@ from app.domains.alerts.sealing import EnvelopeSinkSealer
 from app.settings import get_settings
 from tests.domains.alerts.conftest import make_event
 from tests.domains.alerts.fakes import (
+    LINKS,
     ORG,
     PRIVATE_IP,
     PUBLIC_IP,
@@ -34,6 +35,7 @@ from tests.domains.alerts.fakes import (
     WEBHOOK_URL,
     FakeConfirmedRecipients,
     FakeEmailSender,
+    FakeLedger,
     FakeSendCap,
     MockFactory,
     RecordingVisibility,
@@ -137,6 +139,8 @@ def _worker(
             email_from="alerts@watchlamp.dev",
             email_recipients=FakeConfirmedRecipients(frozenset({"oncall@example.com"})),
             email_cap=cap if cap is not None else FakeSendCap(),
+            email_links=LINKS,
+            email_ledger=FakeLedger(),
             resolver=FakeResolver({WEBHOOK_HOST: [[resolver_ip]]}),
             transport_factory=factory,
             clock=lambda: NOW,

@@ -1,14 +1,14 @@
-"""Write the staging isolation accounts' rows and password credentials.
+"""Write the deployed isolation accounts' rows and password credentials.
 
 Terraform writes each account's password only into a write-only SecureString parameter, so
 no password or hash of one ever reaches state or a plan. This step, run by the e2e workflow
-before the suite under the staging e2e role, reads each parameter inside AWS and writes the
+before the suite under the stage's e2e role, reads each parameter inside AWS and writes the
 account's bcrypt credential row only when the stored hash does not already verify. It also
 writes each account's user, monitor and monitor-counter rows from the shared fixture, each
 only when absent, with a conditional put that reads nothing back; Terraform cannot manage
 those rows because the plan role may not read table items. It is idempotent, prints no
 password or hash, and does nothing unless its variables are set, which the workflow does on
-staging alone.
+staging and production.
 
 Run it as `python -m e2e.seed_isolation`.
 """

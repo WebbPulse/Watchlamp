@@ -7,6 +7,8 @@ ROUTE_TEMPLATES: Final[Mapping[str, tuple[str, ...]]] = {
     "monitors": (
         "/v1/monitors",
         "/v1/monitors/{monitor_id}",
+        "/v1/monitors/{monitor_id}/results",
+        "/v1/monitors/{monitor_id}/uptime",
     ),
     "incidents": (
         "/v1/incidents",
@@ -22,7 +24,10 @@ ROUTE_TEMPLATES: Final[Mapping[str, tuple[str, ...]]] = {
     "alerts": (
         "/v1/alert-sinks",
         "/v1/alert-sinks/{sink_id}",
-        "/v1/email-confirmations/{token}",
+        "/v1/alert-sinks/{sink_id}/recipients/resend",
+        "/v1/email-confirmations",
+        "/v1/email-unsubscribes",
+        "/v1/email-unsubscribes/one-click",
         "/v1/incidents/{incident_id}/deliveries",
         "/v1/integrations/linear/callback",
         "/v1/integrations/linear/complete",
@@ -51,4 +56,5 @@ ROUTE_TEMPLATES: Final[Mapping[str, tuple[str, ...]]] = {
         "/api/auth/step-up",
         "/events",
     ),
+    "e2e-target": ("/e2e/target/{target_id}",),
 }

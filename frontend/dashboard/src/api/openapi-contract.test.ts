@@ -2,15 +2,36 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import openapi from '../../../../backend/openapi.json';
+import { MAINTENANCE_ROUTES } from '../maintenance/api';
+import {
+  maintenanceCreateSchema,
+  maintenanceUpdateSchema,
+  maintenanceWindowSchema,
+} from '../maintenance/schemas';
+import { ALERT_ROUTES } from '../alerts/api';
+import {
+  alertSinkListSchema,
+  alertSinkSchema,
+  emailAlertSinkSchema,
+  recipientStateSchema,
+} from '../alerts/schemas';
 import { API_ROUTES } from './client';
 import {
   checkConfigSchema,
+  customDomainStatusSchema,
+  dnsRecordSchema,
   jsonPathAssertionSchema,
   keywordAssertionSchema,
   monitorPageSchema,
   monitorSchema,
+  pageComponentSchema,
+  pageThemeSchema,
+  statusPageDetailSchema,
+  statusPageListSchema,
+  statusPageSchema,
   statusRangeSchema,
 } from './schemas';
+import { STATUS_PAGE_ROUTES } from './statusPages';
 
 /** The shape of one OpenAPI component the drift test reads. */
 const componentShape = z.object({
@@ -69,18 +90,36 @@ describe('the dashboard schemas match backend/openapi.json', () => {
     ['StatusRange', statusRangeSchema],
     ['KeywordAssertion', keywordAssertionSchema],
     ['JsonPathAssertion', jsonPathAssertionSchema],
+    ['PageComponent', pageComponentSchema],
+    ['Theme', pageThemeSchema],
+    ['StatusPage', statusPageSchema],
+    ['StatusPageDetail', statusPageDetailSchema],
+    ['CustomDomainStatus', customDomainStatusSchema],
+    ['DnsRecord', dnsRecordSchema],
+    ['StatusPagePage', statusPageListSchema],
+    ['MaintenanceWindow', maintenanceWindowSchema],
+    ['MaintenanceCreate', maintenanceCreateSchema],
+    ['MaintenanceUpdate', maintenanceUpdateSchema],
+    ['AlertSink', alertSinkSchema],
+    ['EmailAlertSink', emailAlertSinkSchema],
+    ['AlertSinkList', alertSinkListSchema],
+    ['RecipientState', recipientStateSchema],
   ] as const)('%s', (name, schema) => {
     expect(dashboardShape(schema, AHEAD_OF_API[name] ?? [])).toEqual(
       backendShape(name)
     );
   });
 
-  it.each(Object.entries(API_ROUTES))(
-    'the API serves the %s route',
-    (_name, route) => {
-      expect(Object.keys(document.paths[route.path] ?? {})).toContain(
-        route.method
-      );
-    }
-  );
+  it.each(
+    Object.entries({
+      ...API_ROUTES,
+      ...ALERT_ROUTES,
+      ...STATUS_PAGE_ROUTES,
+      ...MAINTENANCE_ROUTES,
+    })
+  )('the API serves the %s route', (_name, route) => {
+    expect(Object.keys(document.paths[route.path] ?? {})).toContain(
+      route.method
+    );
+  });
 });

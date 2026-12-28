@@ -13,6 +13,7 @@ from webbpulse import composition
 from webbpulse.http import TrailingSlashMiddleware
 
 from app.settings import Settings, get_settings
+from app.unsubscribe_redaction import redact_unsubscribe_queries
 from app.version import VERSION
 
 if TYPE_CHECKING:
@@ -29,6 +30,9 @@ READINESS_PATH: Final = "/ping"
 
 ACTIVE_TABLE_STATUS: Final = "ACTIVE"
 """The DescribeTable status `/ready` requires of the main table."""
+
+E2E_TARGET_ENVIRONMENT: Final = "staging"
+"""The one environment that serves the switchable e2e target."""
 
 
 def table_ready(settings: Settings) -> bool:
@@ -101,12 +105,29 @@ def _alerts_routers() -> Sequence[APIRouter]:
     """Import and return the alert sinks domain's routers.
 
     Returns:
-        The alert sink, delivery record, email confirmation and Linear install routers.
+        The alert sink, delivery record, email confirmation, unsubscribe and Linear install routers.
     """
     from app.domains.alerts.linear_router import router as linear_router  # noqa: PLC0415
     from app.domains.alerts.router import confirmations_router, deliveries_router, router  # noqa: PLC0415
+    from app.domains.alerts.unsubscribe_router import router as unsubscribe_router  # noqa: PLC0415
 
-    return [router, deliveries_router, confirmations_router, linear_router]
+    return [router, deliveries_router, confirmations_router, unsubscribe_router, linear_router]
+
+
+def _e2e_target_routers(settings: Settings) -> Sequence[APIRouter]:
+    """Import and return the switchable e2e target's router on staging, and nothing anywhere else.
+
+    Args:
+        settings: The resolved application settings.
+
+    Returns:
+        The e2e target's router on staging, otherwise no router, so its paths answer 404.
+    """
+    if settings.environment != E2E_TARGET_ENVIRONMENT:
+        return []
+    from app.domains.e2e_target.router import router  # noqa: PLC0415
+
+    return [router]
 
 
 DOMAINS: Final = composition.DomainRegistry(
@@ -144,6 +165,13 @@ DOMAINS: Final = composition.DomainRegistry(
             title="Watchlamp identity",
             load_unprefixed_routers=_identity_routers,
             service_name_template=SERVICE_NAME_TEMPLATE,
+        ),
+        composition.Domain(
+            name="e2e-target",
+            title="Watchlamp staging e2e target",
+            load_unprefixed_routers=_e2e_target_routers,
+            service_name_template=SERVICE_NAME_TEMPLATE,
+            repositories=("main",),
         ),
     ]
 )
@@ -201,7 +229,7 @@ def build_app(
         The built FastAPI application.
     """
     resolved = settings if settings is not None else get_settings()
-    return composition.build_domain_app(
+    app = composition.build_domain_app(
         list(domains) if domains is not None else list(DOMAINS.values()),
         registry=DOMAINS,
         settings=resolved,
@@ -215,3 +243,5 @@ def build_app(
         readiness=partial(table_ready, resolved),
         include_root=True,
     )
+    redact_unsubscribe_queries(app)
+    return app

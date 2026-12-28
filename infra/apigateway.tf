@@ -6,7 +6,7 @@ locals {
 
 module "api" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/http-api"
-  version = "2.89.0"
+  version = "2.106.0"
 
   name = "${local.prefix}-api"
 
@@ -16,17 +16,19 @@ module "api" {
 
   default_integration = null
 
-  routes = {
+  routes = merge({
     "GET /health" = { integration = "api", authorization_type = "NONE" }
     "GET /"       = { integration = "api" }
 
     "ANY /api/auth/{proxy+}" = { integration = "api" }
 
-    "GET /v1/monitors"                 = local.tenant_route
-    "POST /v1/monitors"                = local.tenant_route
-    "GET /v1/monitors/{monitor_id}"    = local.tenant_route
-    "PATCH /v1/monitors/{monitor_id}"  = local.tenant_route
-    "DELETE /v1/monitors/{monitor_id}" = local.tenant_route
+    "GET /v1/monitors"                      = local.tenant_route
+    "POST /v1/monitors"                     = local.tenant_route
+    "GET /v1/monitors/{monitor_id}"         = local.tenant_route
+    "PATCH /v1/monitors/{monitor_id}"       = local.tenant_route
+    "DELETE /v1/monitors/{monitor_id}"      = local.tenant_route
+    "GET /v1/monitors/{monitor_id}/results" = local.tenant_route
+    "GET /v1/monitors/{monitor_id}/uptime"  = local.tenant_route
 
     "GET /v1/incidents"                          = local.tenant_route
     "POST /v1/incidents"                         = local.tenant_route
@@ -53,14 +55,21 @@ module "api" {
     "PATCH /v1/alert-sinks/{sink_id}"  = local.tenant_route
     "DELETE /v1/alert-sinks/{sink_id}" = local.tenant_route
 
-    "GET /v1/email-confirmations/{token}"  = { integration = "api" }
-    "POST /v1/email-confirmations/{token}" = { integration = "api" }
+    "POST /v1/alert-sinks/{sink_id}/recipients/resend" = local.tenant_route
+
+    "GET /v1/email-confirmations"  = { integration = "api" }
+    "POST /v1/email-confirmations" = { integration = "api" }
+
+    "GET /v1/email-unsubscribes"            = { integration = "api" }
+    "POST /v1/email-unsubscribes"           = { integration = "api" }
+    "GET /v1/email-unsubscribes/one-click"  = { integration = "api" }
+    "POST /v1/email-unsubscribes/one-click" = { integration = "api" }
 
     "POST /v1/integrations/linear/install"              = local.tenant_route
     "POST /v1/integrations/linear/complete"             = local.tenant_route
     "GET /v1/integrations/linear/sinks/{sink_id}/teams" = local.tenant_route
     "GET /v1/integrations/linear/callback"              = { integration = "api" }
-  }
+  }, local.e2e_target_routes)
 
   authorizer_id = local.staging_gate_enabled ? module.staging_access_gate[0].http_api_authorizer_id : null
 
@@ -90,7 +99,6 @@ module "api" {
     requestTime             = "$context.requestTime"
     httpMethod              = "$context.httpMethod"
     routeKey                = "$context.routeKey"
-    path                    = "$context.path"
     status                  = "$context.status"
     responseLength          = "$context.responseLength"
     integrationErrorMessage = "$context.integrationErrorMessage"
@@ -110,6 +118,7 @@ module "api" {
       "X-Request-ID",
       "X-Retry-Attempt",
     ]
+    expose_headers    = ["Retry-After"]
     allow_credentials = true
     max_age           = 86400
   }

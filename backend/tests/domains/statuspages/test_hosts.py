@@ -29,13 +29,16 @@ KVS_ARN = "arn:aws:cloudfront::123456789012:key-value-store/0123abcd-0000-0000-0
 T0 = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
 
 
-def _page(slug: str = "acme", custom_domain: str | None = None, page_id: str = "page-1") -> StatusPage:
+def _page(
+    slug: str = "acme", custom_domain: str | None = None, page_id: str = "page-1", *, verified: bool = True
+) -> StatusPage:
     """Build a page.
 
     Args:
         slug: Its slug.
         custom_domain: Its custom domain, or None.
         page_id: Its id.
+        verified: Whether DNS has proven its custom domain.
 
     Returns:
         The page.
@@ -48,6 +51,7 @@ def _page(slug: str = "acme", custom_domain: str | None = None, page_id: str = "
         components=(),
         theme=Theme(),
         custom_domain=custom_domain,
+        custom_domain_verified_at=T0 if custom_domain is not None and verified else None,
         version=1,
         created_at=T0,
         updated_at=T0,
@@ -127,7 +131,13 @@ def _store(fake: FakeKeyValueStore) -> KeyValueStoreHostRoutes:
 
 @dataclass
 class FailingStore:
-    """A route store whose every write fails as an outage would."""
+    """A route store whose every write fails as an outage would.
+
+    Attributes:
+        code: The error code it fails with.
+    """
+
+    code: str = "InternalServerException"
 
     def apply(self, *, puts: Mapping[str, str], deletes: Collection[str]) -> None:
         """Fail.
@@ -140,7 +150,7 @@ class FailingStore:
             ClientError: Always.
         """
         _ = (puts, deletes)
-        raise ClientError({"Error": {"Code": "InternalServerException", "Message": "down"}}, "UpdateKeys")
+        raise ClientError({"Error": {"Code": self.code, "Message": "down"}}, "UpdateKeys")
 
 
 def test_page_hosts_cover_slug_and_custom_domain() -> None:
@@ -170,6 +180,46 @@ def test_sync_routes_moves_and_drops_hosts() -> None:
 
     router.sync(previous=renamed, current=None)
     assert store.routes == {}
+
+
+def test_an_unverified_custom_domain_is_never_routed() -> None:
+    """A claimed domain DNS has not proven is left out of every sync."""
+    store = InMemoryHostRouteStore()
+    claimed = _page(custom_domain="status.acme.com", verified=False)
+    HostRouter(status_domain=DOMAIN, store=store).sync(previous=None, current=claimed)
+
+    assert page_hosts(claimed, DOMAIN) == {f"acme.{DOMAIN}"}
+    assert store.routes == {f"acme.{DOMAIN}": "page-1"}
+
+
+@pytest.mark.parametrize("current", [None, _page()], ids=["deleted", "detached"])
+def test_giving_up_an_unverified_domain_still_drops_its_route(current: StatusPage | None) -> None:
+    """A route a racing verification wrote does not outlive the page's claim on the domain."""
+    store = InMemoryHostRouteStore(routes={"status.acme.com": "page-1"})
+    previous = _page(custom_domain="status.acme.com", verified=False)
+    HostRouter(status_domain=DOMAIN, store=store).sync(previous=previous, current=current)
+
+    assert "status.acme.com" not in store.routes
+
+
+def test_route_domain_reports_whether_the_route_was_written() -> None:
+    """A failed route write is reported, so it is not recorded as verified."""
+    store = InMemoryHostRouteStore()
+
+    assert HostRouter(status_domain=DOMAIN, store=store).route_domain("status.acme.com", "page-1")
+    assert store.routes == {"status.acme.com": "page-1"}
+    assert not HostRouter(status_domain=DOMAIN, store=FailingStore()).route_domain("status.acme.com", "page-1")
+
+
+@pytest.mark.parametrize(("code", "gone"), [("ResourceNotFoundException", True), ("InternalServerException", False)])
+def test_dropping_a_route_that_never_existed_is_done(
+    caplog: pytest.LogCaptureFixture, code: str, *, gone: bool
+) -> None:
+    """A missing key counts as dropped, and any other refusal is logged."""
+    router = HostRouter(status_domain=DOMAIN, store=FailingStore(code=code))
+
+    assert router.unroute_domain("status.acme.com") is gone
+    assert ("status_host_routes_sync_failed" in caplog.messages) is not gone
 
 
 def test_sync_with_nothing_to_route_writes_nothing() -> None:

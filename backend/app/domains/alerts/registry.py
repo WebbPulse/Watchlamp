@@ -26,9 +26,11 @@ if TYPE_CHECKING:
     import httpx
 
     from app.domains.alerts.email_confirmations import ConfirmedRecipients, EmailSendCap
+    from app.domains.alerts.email_unsubscribes import EmailDeliveryLedger
     from app.domains.alerts.models import AlertEvent
     from app.domains.alerts.records import AlertSink, SinkType
     from app.domains.alerts.ses import EmailSender
+    from app.domains.alerts.unsubscribe_links import RecipientLinker
     from app.domains.checks.ssrf import Resolver
     from app.domains.checks.transport import TransportFactory
 
@@ -287,6 +289,10 @@ class SinkDependencies:
             so email sends nothing.
         email_cap: The per-org daily email allowance, None where none can be spent, so
             email sends nothing.
+        email_links: Builds each recipient's unsubscribe links, None where none can be
+            signed, so email is retried rather than sent without one.
+        email_ledger: Answers who unsubscribed and who was already reached, None where
+            nobody can say, so email is retried.
         resolver: Resolves hostnames for the SSRF guard.
         transport_factory: Builds the transport pinned to a vetted address.
         clock: The current time, for signatures.
@@ -305,6 +311,8 @@ class SinkDependencies:
     email_from: str = ""
     email_recipients: ConfirmedRecipients | None = None
     email_cap: EmailSendCap | None = None
+    email_links: RecipientLinker | None = None
+    email_ledger: EmailDeliveryLedger | None = None
     resolver: Resolver = field(default=system_resolver)
     transport_factory: TransportFactory = field(default=pinned_transport)
     clock: Callable[[], datetime] = field(default=_utc_now)

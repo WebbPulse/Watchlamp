@@ -21,6 +21,7 @@ from webbpulse.listing import ListTotal
 
 from app.db import TABLE
 from app.domains.checks.models import CheckConfig, CheckResult
+from app.domains.incidents.repository import monitor_state_key
 from app.domains.monitors.models import Monitor, StoredMonitor
 from app.domains.monitors.plans import Plan, parse_plan
 
@@ -224,26 +225,19 @@ class MonitorRepository(Repository):
         item = self.get(monitor_key(org_id, monitor_id), consistent=True)
         return _from_item(item) if item is not None else None
 
-    def list_page(
-        self, org_id: str, *, limit: int, start_key: dict[str, Any] | None
-    ) -> tuple[list[Monitor], dict[str, Any] | None]:
-        """Read one page of the org's monitors, oldest first.
+    def all_for(self, org_id: str) -> list[Monitor]:
+        """Read every monitor the org holds, a number its plan caps.
 
         Args:
             org_id: The org.
-            limit: The most monitors to return.
-            start_key: Where the previous page stopped, or None for the first page.
 
         Returns:
-            The monitors, their header values redacted, and the key to resume after, None
-            when there are no more.
+            The monitors, their header values redacted, oldest first.
         """
-        page = self.query(
-            Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(MONITOR_PREFIX),
-            limit=limit,
-            start_key=start_key,
+        pages = self.query_pages(
+            Key("PK").eq(org_pk(org_id)) & Key("SK").begins_with(MONITOR_PREFIX), page_size=None, consistent=True
         )
-        return [_from_item(item).monitor for item in page.items], page.last_evaluated_key
+        return [_from_item(item).monitor for item in self.iter_all(pages, reason="completeness-check")]
 
     def total(self, org_id: str) -> ListTotal:
         """Count the org's monitors exactly, from the counter a create and a delete move.
@@ -337,7 +331,10 @@ class MonitorRepository(Repository):
             raise MonitorConflictError from error
 
     def remove(self, org_id: str, monitor_id: str) -> bool:
-        """Delete one of the org's monitors and uncount it.
+        """Delete one of the org's monitors with its recorded health, and uncount it.
+
+        One transaction, so a deleted monitor leaves no health item behind. A check already in
+        flight may still store one, which nothing reads once the monitor is gone.
 
         Args:
             org_id: The org.
@@ -354,6 +351,7 @@ class MonitorRepository(Repository):
                 expression_names={"#count": COUNT_ATTRIBUTE},
                 expression_values={":minus": -1},
             ),
+            self.delete_action(monitor_state_key(org_id, monitor_id)),
         ]
         try:
             self.transact_write(actions)

@@ -13,7 +13,7 @@ locals {
 
 module "identity" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/identity"
-  version = "2.89.0"
+  version = "2.106.0"
 
   name_prefix        = local.prefix
   issuer             = local.identity_issuer
@@ -34,7 +34,7 @@ module "identity" {
 
 module "identity_users" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/dynamodb-tables"
-  version = "2.89.0"
+  version = "2.106.0"
 
   name_prefix = local.prefix
 
@@ -52,6 +52,26 @@ module "identity_users" {
   }
 
   point_in_time_recovery = true
+  deletion_protection    = var.environment == "production"
+}
+
+module "rate_limits" {
+  source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/dynamodb-tables"
+  version = "2.106.0"
+
+  name_prefix = local.prefix
+
+  tables = {
+    rate-limits = {
+      attributes = [
+        { name = "pk", type = "S" },
+      ]
+      hash_key      = "pk"
+      ttl_attribute = "expires_at"
+    }
+  }
+
+  point_in_time_recovery = false
   deletion_protection    = var.environment == "production"
 }
 
@@ -77,6 +97,12 @@ resource "aws_iam_role_policy" "api_identity_users" {
           module.identity_users.table_arns_list,
           [for arn in module.identity_users.table_arns_list : "${arn}/index/*"],
         )
+      },
+      {
+        Sid      = "CountRateLimits"
+        Effect   = "Allow"
+        Action   = ["dynamodb:UpdateItem"]
+        Resource = [module.rate_limits.table_arns["rate-limits"]]
       },
     ]
   })

@@ -1,5 +1,5 @@
 locals {
-  lambda_artifact_bucket_name = "webbpulse-lambda-artifacts-${data.aws_caller_identity.current.account_id}-${var.aws_region}"
+  lambda_artifact_bucket_name = module.github_actions_role.lambda_artifact_bucket_name
 
   api_runtime_policy = jsonencode({
     Version = "2012-10-17"
@@ -37,7 +37,7 @@ locals {
 
 module "api_lambda" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-api"
-  version = "2.89.0"
+  version = "2.106.0"
 
   name = local.prefix
 
@@ -63,6 +63,9 @@ module "api_lambda" {
 
     ENVELOPE_MASTER_SECRET_ID = module.secrets.arns["envelope-master"]
     ALERT_QUEUE_URLS          = jsonencode(local.alert_queue_urls)
+
+    ALERT_EMAIL_FROM              = local.alert_email_from
+    ALERT_EMAIL_CONFIGURATION_SET = local.alert_email_configuration_set_name
 
     API_URL                 = local.api_public_url
     DASHBOARD_URL           = module.dashboard.frontend_url

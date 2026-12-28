@@ -131,7 +131,7 @@ resource "aws_iam_role_policy" "check_scheduler_invoke" {
 
 module "check_second_pass_queue" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/sqs-queue"
-  version = "2.89.0"
+  version = "2.106.0"
 
   name = "${local.prefix}-check-second-pass"
 
@@ -143,7 +143,7 @@ module "check_second_pass_queue" {
 
 module "check_worker" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-function"
-  version = "2.89.0"
+  version = "2.106.0"
 
   function_name = local.check_worker_function_name
   description   = "Runs one shard of monitor checks on its schedule and feeds the results to the incident engine"
@@ -160,6 +160,7 @@ module "check_worker" {
     SERVICE_NAME          = "watchlamp-check-worker"
     DYNAMODB_TABLE_PREFIX = local.prefix
     EVENT_BUS_NAME        = aws_cloudwatch_event_bus.main.name
+    API_URL               = local.api_public_url
 
     ENVELOPE_MASTER_SECRET_ID = module.secrets.arns["envelope-master"]
     ALERT_QUEUE_URLS          = jsonencode(local.alert_queue_urls)
@@ -175,6 +176,7 @@ module "check_worker" {
   log_format            = "JSON"
   application_log_level = "INFO"
   system_log_level      = "INFO"
+  enable_log_write      = true
   tracing_mode          = "Active"
 }
 
@@ -203,7 +205,7 @@ resource "aws_lambda_function_event_invoke_config" "check_worker" {
 
 module "check_second_pass_events" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-event-source"
-  version = "2.89.0"
+  version = "2.106.0"
 
   function_name            = aws_lambda_alias.check_worker.arn
   function_timeout_seconds = local.check_worker_timeout_seconds
@@ -222,7 +224,7 @@ module "check_second_pass_events" {
 
 module "check_confirmer_artifacts" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-artifacts-bucket"
-  version = "2.89.0"
+  version = "2.106.0"
 
   providers = {
     aws = aws.use1
@@ -233,7 +235,7 @@ module "check_confirmer_artifacts" {
 
 module "check_confirmer" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/lambda-function"
-  version = "2.89.0"
+  version = "2.106.0"
 
   providers = {
     aws = aws.use1
@@ -258,6 +260,7 @@ module "check_confirmer" {
   log_format            = "JSON"
   application_log_level = "INFO"
   system_log_level      = "INFO"
+  enable_log_write      = true
   tracing_mode          = "Active"
 }
 

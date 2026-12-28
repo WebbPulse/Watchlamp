@@ -21,14 +21,16 @@ from app.domains.alerts.repository import alert_sink_repository
 from app.domains.checks.cost import InvocationMeter
 from app.domains.checks.models import CheckConfig, CheckResult, Outcome, Timings
 from app.domains.checks.probe import Prober
-from app.domains.checks.results import result_repository
+from app.domains.checks.results import ResultQuery, result_repository
 from app.domains.incidents.engine import MonitoredCheck, incident_engine
 from app.domains.maintenance.models import MaintenanceWindow
 from app.domains.maintenance.repository import maintenance_repository
+from app.domains.monitors.canary import CANARY_MONITOR_ID, CanaryMeter
 from app.domains.monitors.repository import monitor_repository
 from app.domains.monitors.secrets import monitor_header_envelope
 from app.domains.monitors.shards import ScheduledShardMembership, shard_repository
 from app.settings import Settings
+from app.system_org import SYSTEM_ORG_ID
 from tests.domains.alerts.fakes import make_sink
 from tests.domains.checks.fakes import FakeResolver
 from tests.domains.monitors.conftest import MASTER_KEY
@@ -509,7 +511,7 @@ async def test_each_shard_run_stores_its_results_and_meters_the_invocation(
     await worker.handle({"shard_id": first.shard_id or ""})
 
     for monitor_id in ("mon-1", "mon-2"):
-        page, _ = result_repository(settings).recent_page(ORG, monitor_id, limit=10, start_key=None)
+        page, _ = result_repository(settings).page(ORG, monitor_id, ResultQuery(), limit=10, start_key=None)
         assert [entry.result.outcome for entry in page] == ["up"]
     document = json.loads(stream.getvalue())
     assert (document["Invocations"], document["Checks"]) == (1.0, 2.0)
@@ -527,3 +529,29 @@ async def test_the_confirmer_meters_its_one_check() -> None:
 
     document = json.loads(stream.getvalue())
     assert (document["Function"], document["Checks"]) == ("check-confirmer", 1.0)
+
+
+@pytest.mark.parametrize(("status", "value"), [(200, 1.0), (503, 0.0)])
+async def test_only_the_canary_writes_the_canary_metric(
+    settings: Settings, membership: ScheduledShardMembership, status: int, value: float
+) -> None:
+    """Customers' checks, even one reusing the canary's monitor id, write no canary metric."""
+    customer = enroll(settings, membership, "mon-1")
+    enroll(settings, membership, CANARY_MONITOR_ID)
+    stream = io.StringIO()
+    canary = CanaryMeter(environment="staging", enabled=True, stream=stream)
+    worker = dataclasses.replace(build(settings, Site(status), SecondRegion("down"), membership), canary=canary)
+
+    await worker.handle({"shard_id": customer.shard_id or ""})
+    assert stream.getvalue() == ""
+
+    monitors = monitor_repository(settings)
+    membership.join(
+        store_monitor(monitors, ENVELOPE, org_id=SYSTEM_ORG_ID, monitor_id=CANARY_MONITOR_ID, interval_s=300)
+    )
+    stored = monitors.find(SYSTEM_ORG_ID, CANARY_MONITOR_ID)
+    assert stored is not None
+    await worker.handle({"shard_id": stored.monitor.shard_id or ""})
+
+    lines = stream.getvalue().splitlines()
+    assert [json.loads(line)["CanaryUp"] for line in lines] == [value]

@@ -1,3 +1,4 @@
+import { useAuth } from '@webbpulse/auth/react';
 import { ThemeToggle } from '@webbpulse/ui';
 import { useId, useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
@@ -5,6 +6,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom';
 import type { DataSource } from '../config';
 import { NAV_ITEMS } from '../navigation';
 import { themeStore } from '../theme';
+import { FixtureBanner } from './FixtureBanner';
 import { ProductMark } from './ProductMark';
 
 /** Props for {@link AppFrame}. */
@@ -17,14 +19,15 @@ export interface AppFrameProps {
 
 /**
  * The dashboard's frame: the header with the product mark, the primary
- * navigation, the theme toggle and, in fixture mode, the fixture marker,
- * around the current page. Below the tablet breakpoint the navigation folds
- * into a menu button.
+ * navigation, the theme toggle, sign-out and, in fixture mode, the fixture
+ * marker, around the current page. When the tabs no longer fit, the navigation
+ * folds into a menu button.
  *
  * @param props - The data source and the API origin.
  * @returns The frame with the routed page inside it.
  */
 export function AppFrame({ source, apiBaseUrl }: AppFrameProps) {
+  const { logout, isBusy } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const navId = useId();
   const isFixture = source === 'fixture';
@@ -44,7 +47,7 @@ export function AppFrame({ source, apiBaseUrl }: AppFrameProps) {
           <Link to="/" className="wl-brand" aria-label="Watchlamp home">
             <ProductMark />
             <span className="wl-wordmark" aria-hidden="true">
-              Watchlamp
+              watchlamp
             </span>
           </Link>
           <button
@@ -88,16 +91,20 @@ export function AppFrame({ source, apiBaseUrl }: AppFrameProps) {
               </span>
             ) : null}
             <ThemeToggle store={themeStore} className="wl-theme-toggle" />
+            <button
+              type="button"
+              className="wl-sign-out"
+              disabled={isBusy}
+              onClick={() => {
+                void logout();
+              }}
+            >
+              Sign out
+            </button>
           </div>
         </div>
       </header>
-      {isFixture ? (
-        <div className="wl-fixture-banner" role="note">
-          <strong>Fixture data.</strong> Nothing on these pages comes from a
-          Watchlamp API; this build was made with{' '}
-          <code>VITE_DATA_SOURCE=fixture</code>.
-        </div>
-      ) : null}
+      {isFixture ? <FixtureBanner /> : null}
       <main id="main" className="wl-main" tabIndex={-1}>
         <Outlet />
       </main>

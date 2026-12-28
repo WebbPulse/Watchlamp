@@ -7,7 +7,6 @@ import { Link, useParams } from 'react-router-dom';
 import { useWatchlampApi } from '../api/context';
 import type { Monitor } from '../api/schemas';
 import { PageHeader } from '../components/PageHeader';
-import { RequireSession } from '../components/RequireSession';
 import { EmptyMessage, ErrorState, LoadingState } from '../components/states';
 import {
   describeAssertion,
@@ -16,7 +15,7 @@ import {
   formatExpectedStatus,
   formatMs,
 } from './config';
-import { describeInterval } from './display';
+import { describeInterval, hasBeenChecked } from './display';
 import { StateBadge } from './StateBadge';
 
 /** How often the detail page rereads the monitor, in milliseconds. */
@@ -117,14 +116,21 @@ function MonitorConfig({ monitor }: MonitorConfigProps) {
   );
 }
 
+/** Props for {@link MonitorHistory}. */
+interface MonitorHistoryProps {
+  /** The monitor whose history the section is for. */
+  readonly monitor: Monitor;
+}
+
 /**
  * Where check history, uptime and the response-time chart will go. The API
- * serves none of them yet, so the section shows an empty state rather than
- * drawing anything.
+ * serves none of them yet, so the section says the view is coming, or that
+ * there is no history when the monitor has never been checked.
  *
+ * @param props - The monitor.
  * @returns The history section.
  */
-function MonitorHistory() {
+function MonitorHistory({ monitor }: MonitorHistoryProps) {
   return (
     <section
       className="wl-card wl-detail-card"
@@ -135,7 +141,7 @@ function MonitorHistory() {
         Recent checks and uptime
       </h2>
       <EmptyMessage
-        title="No check history yet"
+        title={hasBeenChecked(monitor) ? 'Coming soon' : 'No check history yet'}
         message="Recent checks, uptime and response times will show here."
       />
     </section>
@@ -208,7 +214,7 @@ function MonitorDetail({ monitorId }: MonitorDetailProps) {
         aside={<StateBadge monitor={monitor} />}
       />
       <div className="wl-detail-grid">
-        <MonitorHistory />
+        <MonitorHistory monitor={monitor} />
         <MonitorConfig monitor={monitor} />
       </div>
     </>
@@ -225,9 +231,7 @@ export function MonitorDetailPage() {
   const { monitorId = '' } = useParams();
   return (
     <section className="wl-page" data-testid="page-monitor-detail">
-      <RequireSession subject="monitors">
-        <MonitorDetail monitorId={monitorId} />
-      </RequireSession>
+      <MonitorDetail monitorId={monitorId} />
     </section>
   );
 }

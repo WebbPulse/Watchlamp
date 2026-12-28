@@ -10,6 +10,7 @@ import {
   fetchStatusDocument,
   isStale,
   type StatusDocument,
+  type ThemeMode,
 } from './status';
 
 /** Props for {@link App}. */
@@ -56,6 +57,22 @@ function useClock(now: () => number, revision: string): number {
     };
   }, [now, revision]);
   return time;
+}
+
+/**
+ * Paints the page's theme as `data-theme` on `<html>` for `theme.css`, so the
+ * whole page follows it. An `auto` page leaves the attribute off and follows
+ * the visitor's system preference.
+ *
+ * @param mode - The page's theme mode.
+ */
+function paintTheme(mode: ThemeMode): void {
+  const root = window.document.documentElement;
+  if (mode === 'auto') {
+    root.removeAttribute('data-theme');
+  } else {
+    root.setAttribute('data-theme', mode);
+  }
 }
 
 /** Props for {@link Notices}. */
@@ -122,7 +139,7 @@ function Notices({
     return null;
   }
   return (
-    <div className={`notices theme-${document.page.theme.mode}`}>
+    <div className="notices">
       {failed && (
         <LoadError
           data-testid="refresh-failed"
@@ -180,6 +197,7 @@ export function App({ load = fetchStatusDocument, now = Date.now }: AppProps) {
   const notFound =
     state.status === 'error' && state.error instanceof StatusPageNotFoundError;
   const title = notFound ? NOT_FOUND_TITLE : query.data?.page.title;
+  const mode = query.data?.page.theme.mode ?? 'auto';
   const retry = () => {
     void query.refetch();
   };
@@ -189,6 +207,10 @@ export function App({ load = fetchStatusDocument, now = Date.now }: AppProps) {
       window.document.title = title;
     }
   }, [title]);
+
+  useEffect(() => {
+    paintTheme(mode);
+  }, [mode]);
 
   if (notFound) {
     return (

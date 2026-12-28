@@ -92,7 +92,14 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/AlertSink"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EmailAlertSink"
+                },
+                {
+                  "$ref": "#/components/schemas/AlertSink"
+                }
+              ]
             },
             "title": "Items",
             "type": "array"
@@ -226,6 +233,201 @@
         "title": "CheckConfig",
         "type": "object"
       },
+      "CheckResultPage": {
+        "description": "One page of check results, the cursor for the next and, on the first page, the total.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ResultEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "total_is_lower_bound": {
+            "default": false,
+            "title": "Total Is Lower Bound",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CheckResultPage",
+        "type": "object"
+      },
+      "ConfirmationRequest": {
+        "description": "The token a confirmation page read from its URL fragment.",
+        "properties": {
+          "token": {
+            "format": "password",
+            "title": "Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "ConfirmationRequest",
+        "type": "object"
+      },
+      "ConfirmedRecipient": {
+        "description": "An address that now receives Watchlamp alert email.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "ConfirmedRecipient",
+        "type": "object"
+      },
+      "CustomDomainStatus": {
+        "additionalProperties": false,
+        "description": "How far a page's custom domain is from serving it.\n\nAttributes:\n    state: `pending_dns` while the tenant has a record to publish, `validating` while the\n        remaining step is Watchlamp's, `active` once it serves the page, and `failed` when\n        the certificate authority gave up.\n    reason: Why it is not active: `cname_missing`, `cname_mismatch` or\n        `validation_record_missing` for `pending_dns`; `certificate_not_requested`,\n        `certificate_not_attached` or `route_pending` for `validating`; ACM's own reason\n        for `failed`. None when active.\n    target: The CNAME that points the domain at this page.\n    validation_record: The CNAME that validates its certificate, or None until one has\n        been requested.",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "pending_dns",
+              "validating",
+              "active",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/DnsRecord"
+          },
+          "validation_record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DnsRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "target",
+          "validation_record"
+        ],
+        "title": "CustomDomainStatus",
+        "type": "object"
+      },
+      "DailyUptime": {
+        "additionalProperties": false,
+        "description": "One UTC day of a monitor's scheduled checks, outside maintenance.\n\nAttributes:\n    day: The UTC day.\n    partial: True for today, whose checks are still running.\n    checks: How many checks ran.\n    failures: How many of them failed.\n    uptime: The percentage that passed, floored to two decimals, None when none ran.\n    response_samples: How many checks got a response and so a response time.\n    response_p50_ms: The estimated median response time, None without samples.\n    response_p95_ms: The estimated 95th percentile response time, None without samples.",
+        "properties": {
+          "checks": {
+            "title": "Checks",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "failures": {
+            "title": "Failures",
+            "type": "integer"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "response_p50_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response P50 Ms"
+          },
+          "response_p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response P95 Ms"
+          },
+          "response_samples": {
+            "title": "Response Samples",
+            "type": "integer"
+          },
+          "uptime": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uptime"
+          }
+        },
+        "required": [
+          "day",
+          "partial",
+          "checks",
+          "failures",
+          "uptime",
+          "response_samples",
+          "response_p50_ms",
+          "response_p95_ms"
+        ],
+        "title": "DailyUptime",
+        "type": "object"
+      },
       "DeliveryRecord": {
         "additionalProperties": false,
         "description": "The latest outcome of delivering one kind of incident change to one sink.\n\nAttributes:\n    incident_id: The incident.\n    sink_id: The sink.\n    sink_type: Where the sink delivers.\n    kind: The change this record tracks.\n    status: How the latest attempt at that change ended.\n    external_id: The id the sink's far end gave the first delivery of this change,\n        such as an email message id, kept so later changes can refer to it.\n    detail: Why an attempt did not deliver, without any secret.\n    attempts: How many attempts have been made at this change.\n    updated_at: When the latest attempt ended.",
@@ -329,6 +531,126 @@
           "items"
         ],
         "title": "DeliveryRecordList",
+        "type": "object"
+      },
+      "DnsRecord": {
+        "additionalProperties": false,
+        "description": "A DNS record a tenant publishes.\n\nAttributes:\n    name: The record's name.\n    type: The record's type.\n    value: What it points at.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "const": "CNAME",
+            "title": "Type",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "value"
+        ],
+        "title": "DnsRecord",
+        "type": "object"
+      },
+      "EmailAlertSink": {
+        "additionalProperties": false,
+        "description": "An email alert sink, as every read returns it.\n\nAttributes:\n    recipient_status: Each recipient's confirmation state, in configured order.",
+        "properties": {
+          "config": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Config",
+            "type": "object"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "disabled_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled Reason"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "recipient_status": {
+            "items": {
+              "$ref": "#/components/schemas/RecipientState"
+            },
+            "title": "Recipient Status",
+            "type": "array"
+          },
+          "secrets_set": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Secrets Set",
+            "type": "array"
+          },
+          "sink_id": {
+            "title": "Sink Id",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "email",
+              "webhook",
+              "standupless",
+              "linear"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sink_id",
+          "org_id",
+          "name",
+          "type",
+          "enabled",
+          "config",
+          "secrets_set",
+          "version",
+          "created_at",
+          "updated_at",
+          "recipient_status"
+        ],
+        "title": "EmailAlertSink",
         "type": "object"
       },
       "ErrorResponse": {
@@ -1449,6 +1771,24 @@
         "title": "MonitorUpdate",
         "type": "object"
       },
+      "MonitorUptime": {
+        "additionalProperties": false,
+        "description": "A monitor's uptime and response times, one entry per UTC day.\n\nAttributes:\n    days: Every day asked for, oldest first, ending with today.",
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DailyUptime"
+            },
+            "title": "Days",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "title": "MonitorUptime",
+        "type": "object"
+      },
       "PageComponent": {
         "additionalProperties": false,
         "description": "One monitor shown on a page.\n\nAttributes:\n    monitor_id: The monitor whose health the component shows.\n    name: The public name, which need not match the monitor's.\n    group: The group it is listed under, or None for an ungrouped component.",
@@ -1535,6 +1875,173 @@
           "incident"
         ],
         "title": "PostedUpdate",
+        "type": "object"
+      },
+      "RecipientResend": {
+        "additionalProperties": false,
+        "description": "The body that asks for a recipient's confirmation email again.\n\nAttributes:\n    address: The recipient, which the sink's configuration must name.",
+        "properties": {
+          "address": {
+            "maxLength": 254,
+            "minLength": 1,
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "RecipientResend",
+        "type": "object"
+      },
+      "RecipientState": {
+        "additionalProperties": false,
+        "description": "Whether one recipient of an email sink receives its alerts yet.\n\nAttributes:\n    address: The recipient, as the sink's configuration names it.\n    status: `unsubscribed` once the recipient left the org's alert email, else `confirmed` once they\n        followed a confirmation link, else `pending`.\n    last_sent_at: When the latest confirmation email went out, None when none has.\n    unconfirmed_reason: Why a pending recipient was taken off alert email: its server\n        refused an email for good (`bounce`) or it reported one as spam (`complaint`).\n        None when neither happened since it last confirmed.\n    unconfirmed_at: When that was reported.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sent At"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "confirmed",
+              "unsubscribed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unconfirmed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unconfirmed At"
+          },
+          "unconfirmed_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bounce",
+                  "complaint"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unconfirmed Reason"
+          }
+        },
+        "required": [
+          "address",
+          "status"
+        ],
+        "title": "RecipientState",
+        "type": "object"
+      },
+      "ResultEntry": {
+        "additionalProperties": false,
+        "description": "One stored check result as the API serves it.\n\nIt carries no response body, header value, error message or final URL, only what the\ncheck found.\n\nAttributes:\n    checked_at: When the check ran.\n    region: The region it ran from.\n    role: `primary` for the monitor's scheduled check, `confirmation` for a second\n        region's confirming check.\n    outcome: What the check found.\n    status_code: The final response's status, None when no response came back.\n    latency_ms: The total response time in milliseconds.\n    timings: Phase timings of the final request.\n    error_kind: Why the check failed, None when it did not.\n    in_maintenance: True when a maintenance window covered the monitor.",
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "timeout",
+                  "dns",
+                  "connect",
+                  "tls",
+                  "ssrf_blocked",
+                  "assertion_failed",
+                  "status_mismatch",
+                  "too_large"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Kind"
+          },
+          "in_maintenance": {
+            "title": "In Maintenance",
+            "type": "boolean"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "number"
+          },
+          "outcome": {
+            "enum": [
+              "up",
+              "down",
+              "degraded"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "primary",
+              "confirmation"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Code"
+          },
+          "timings": {
+            "$ref": "#/components/schemas/Timings"
+          }
+        },
+        "required": [
+          "checked_at",
+          "region",
+          "role",
+          "outcome",
+          "status_code",
+          "latency_ms",
+          "timings",
+          "error_kind",
+          "in_maintenance"
+        ],
+        "title": "ResultEntry",
         "type": "object"
       },
       "SinkCreate": {
@@ -1752,6 +2259,92 @@
         "title": "StatusPageCreate",
         "type": "object"
       },
+      "StatusPageDetail": {
+        "additionalProperties": false,
+        "description": "One status page read on its own, with the state of its custom domain.\n\nAttributes:\n    custom_domain_status: The custom domain's state. None without a custom domain, and\n        also when there is one but DNS or the certificate could not be checked.",
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/PageComponent"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "custom_domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Domain"
+          },
+          "custom_domain_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomDomainStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "page_id": {
+            "title": "Page Id",
+            "type": "string"
+          },
+          "slug": {
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]{1,61}[a-zA-Z0-9])$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/Theme"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page_id",
+          "org_id",
+          "slug",
+          "title",
+          "components",
+          "theme",
+          "custom_domain",
+          "version",
+          "created_at",
+          "updated_at",
+          "custom_domain_status"
+        ],
+        "title": "StatusPageDetail",
+        "type": "object"
+      },
       "StatusPagePage": {
         "description": "One page of status pages, the cursor for the next and, on the first page, the total.",
         "properties": {
@@ -1898,6 +2491,35 @@
         "title": "StatusRange",
         "type": "object"
       },
+      "SubscriptionAnswer": {
+        "description": "The answer to the unsubscribe page.\n\nAttributes:\n    unsubscribed: Whether the address is now unsubscribed. Null for `email_link`, which\n        answers the same whatever the token names and whether or not anything was mailed.\n    resubscribe_token: Undoes the unsubscribe, when it is recent enough to undo here.",
+        "properties": {
+          "resubscribe_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resubscribe Token"
+          },
+          "unsubscribed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unsubscribed"
+          }
+        },
+        "title": "SubscriptionAnswer",
+        "type": "object"
+      },
       "Theme": {
         "additionalProperties": false,
         "description": "How a page looks.\n\nAttributes:\n    mode: Light, dark, or following the visitor's preference.\n    accent_color: A `#rrggbb` accent.",
@@ -1920,6 +2542,97 @@
           }
         },
         "title": "Theme",
+        "type": "object"
+      },
+      "Timings": {
+        "description": "Phase timings in milliseconds for the final request; `None` where not observed.",
+        "properties": {
+          "connect_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connect Ms"
+          },
+          "dns_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dns Ms"
+          },
+          "tls_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tls Ms"
+          },
+          "ttfb_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttfb Ms"
+          }
+        },
+        "title": "Timings",
+        "type": "object"
+      },
+      "UnsubscribeRequest": {
+        "additionalProperties": false,
+        "description": "The body the unsubscribe page posts.\n\nAttributes:\n    token: The token from the link: a resubscribe token for `resubscribe`, else an\n        unsubscribe token.\n    action: What to do: stop the org's alert email, start it again, or mail the\n        unsubscribed address a link that starts it again.",
+        "properties": {
+          "action": {
+            "default": "unsubscribe",
+            "enum": [
+              "unsubscribe",
+              "resubscribe",
+              "email_link"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "token": {
+            "format": "password",
+            "title": "Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "UnsubscribeRequest",
+        "type": "object"
+      },
+      "Unsubscribed": {
+        "description": "The answer to an unsubscribe that took effect, now or earlier.\n\nAttributes:\n    unsubscribed: Always true.",
+        "properties": {
+          "unsubscribed": {
+            "const": true,
+            "default": true,
+            "title": "Unsubscribed",
+            "type": "boolean"
+          }
+        },
+        "title": "Unsubscribed",
         "type": "object"
       },
       "ValidationErrorDetail": {
@@ -2459,7 +3172,7 @@
     },
     "/v1/alert-sinks": {
       "get": {
-        "description": "List the caller's alert sinks, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The sink repository.\n\nReturns:\n    The sinks, without their secrets.",
+        "description": "List the caller's alert sinks, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The sink repository.\n    recipients: The confirmation repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The sinks, without their secrets.",
         "operationId": "list_sinks_v1_alert_sinks_get",
         "responses": {
           "200": {
@@ -2494,7 +3207,7 @@
         ]
       },
       "post": {
-        "description": "Add an alert sink to the caller's org, mailing an email sink's confirmation links.\n\nArgs:\n    body: The sink to add, secrets included.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n\nReturns:\n    The sink, without its secrets.\n\nRaises:\n    HTTPException: 422 for an unavailable type, an invalid configuration or a refused\n        target, 409 past the per-org limit, 503 when secrets cannot be sealed.",
+        "description": "Add an alert sink to the caller's org, mailing an email sink's confirmation links.\n\nArgs:\n    body: The sink to add, secrets included.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n    recipients: The confirmation repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The sink, without its secrets.\n\nRaises:\n    HTTPException: 422 for an unavailable type, an invalid configuration or a refused\n        target, 409 past the per-org limit, 503 when secrets cannot be sealed.",
         "operationId": "create_sink_v1_alert_sinks_post",
         "requestBody": {
           "content": {
@@ -2511,7 +3224,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AlertSink"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmailAlertSink"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AlertSink"
+                    }
+                  ],
+                  "title": "Response Create Sink V1 Alert Sinks Post"
                 }
               }
             },
@@ -2580,7 +3301,7 @@
         ]
       },
       "get": {
-        "description": "Read one of the caller's alert sinks.\n\nArgs:\n    sink_id: The sink.\n    org_id: The caller's org.\n    repository: The sink repository.\n\nReturns:\n    The sink, without its secrets.",
+        "description": "Read one of the caller's alert sinks.\n\nArgs:\n    sink_id: The sink.\n    org_id: The caller's org.\n    repository: The sink repository.\n    recipients: The confirmation repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The sink, without its secrets.",
         "operationId": "get_sink_v1_alert_sinks__sink_id__get",
         "parameters": [
           {
@@ -2598,7 +3319,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AlertSink"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmailAlertSink"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AlertSink"
+                    }
+                  ],
+                  "title": "Response Get Sink V1 Alert Sinks  Sink Id  Get"
                 }
               }
             },
@@ -2626,7 +3355,7 @@
         ]
       },
       "patch": {
-        "description": "Change one of the caller's alert sinks, mailing an email sink's confirmation links.\n\nArgs:\n    sink_id: The sink.\n    body: The change; a secret the new configuration leaves out keeps its value.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals and opens the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n\nReturns:\n    The sink as changed, without its secrets.\n\nRaises:\n    HTTPException: 404 for an unknown sink, 409 when it changed since `version`, 422 for\n        an invalid configuration or a refused target, 503 when secrets are unavailable.",
+        "description": "Change one of the caller's alert sinks, mailing an email sink's confirmation links.\n\nArgs:\n    sink_id: The sink.\n    body: The change; a secret the new configuration leaves out keeps its value.\n    org_id: The caller's org.\n    repository: The sink repository.\n    sealer: Seals and opens the sink's secrets.\n    registry: The sink types.\n    resolver: Resolves hostnames for the SSRF guard.\n    mailer: Mails confirmation links to an email sink's unconfirmed recipients.\n    recipients: The confirmation repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The sink as changed, without its secrets.\n\nRaises:\n    HTTPException: 404 for an unknown sink, 409 when it changed since `version`, 422 for\n        an invalid configuration or a refused target, 503 when secrets are unavailable.",
         "operationId": "update_sink_v1_alert_sinks__sink_id__patch",
         "parameters": [
           {
@@ -2654,7 +3383,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AlertSink"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmailAlertSink"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AlertSink"
+                    }
+                  ],
+                  "title": "Response Update Sink V1 Alert Sinks  Sink Id  Patch"
                 }
               }
             },
@@ -2682,21 +3419,68 @@
         ]
       }
     },
-    "/v1/email-confirmations/{token}": {
-      "get": {
-        "description": "Show the button that confirms an address wants Watchlamp alert email.\n\nFollowing the link changes nothing, so a mail scanner that fetches it confirms nothing.\n\nArgs:\n    token: The token from the confirmation link.\n\nReturns:\n    The page, or a 400 page for a malformed token.",
-        "operationId": "confirmation_page_v1_email_confirmations__token__get",
+    "/v1/alert-sinks/{sink_id}/recipients/resend": {
+      "post": {
+        "description": "Mail one recipient of the caller's email sink its confirmation link again.\n\nLimited to one email per recipient and cooldown across the org, and by the org's daily\nemail allowance.\n\nArgs:\n    sink_id: The sink.\n    body: The recipient.\n    org_id: The caller's org.\n    repository: The sink repository.\n    mailer: Mails the link.\n    recipients: The confirmation repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The recipient's confirmation state after the send.\n\nRaises:\n    HTTPException: 404 for an unknown sink or recipient, 409 when the recipient already\n        confirmed, reported the email as spam or unsubscribed from the org, 429 within the\n        cooldown or past the daily allowance, 502 when the provider refuses the email, 503\n        when email is not configured.",
+        "operationId": "resend_confirmation_v1_alert_sinks__sink_id__recipients_resend_post",
         "parameters": [
           {
             "in": "path",
-            "name": "token",
+            "name": "sink_id",
             "required": true,
             "schema": {
-              "title": "Token",
+              "title": "Sink Id",
               "type": "string"
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientResend"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipientState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "Resend Confirmation",
+        "tags": [
+          "alert-sinks"
+        ]
+      }
+    },
+    "/v1/email-confirmations": {
+      "get": {
+        "description": "Serve the page a confirmation link opens, which holds the token in its URL fragment.\n\nOpening it changes nothing, so a mail scanner that fetches the link confirms nothing.\n\nReturns:\n    The page, the same for every link.",
+        "operationId": "confirmation_page_v1_email_confirmations_get",
         "responses": {
           "200": {
             "content": {
@@ -2707,12 +3491,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "text/html": {}
-            },
-            "description": "The link is malformed, unknown or expired."
           },
           "422": {
             "content": {
@@ -2731,19 +3509,53 @@
         ]
       },
       "post": {
-        "description": "Confirm that an address wants Watchlamp alert email.\n\nArgs:\n    token: The token from the confirmation link.\n    recipients: The confirmation repository.\n\nReturns:\n    A confirmation page, or a 400 page for a malformed, unknown or expired link.",
-        "operationId": "confirm_recipient_v1_email_confirmations__token__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "title": "Token",
-              "type": "string"
+        "description": "Confirm that an address wants Watchlamp alert email, once per link.\n\nArgs:\n    body: The token from the confirmation link.\n    recipients: The confirmation repository.\n\nReturns:\n    The confirmed address.\n\nRaises:\n    HTTPException: 400 for a malformed, unknown, used or expired link.",
+        "operationId": "confirm_recipient_v1_email_confirmations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationRequest"
+              }
             }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedRecipient"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The link is malformed, unknown, used or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
           }
-        ],
+        },
+        "summary": "Confirm Recipient",
+        "tags": [
+          "alert-sinks"
+        ]
+      }
+    },
+    "/v1/email-unsubscribes": {
+      "get": {
+        "description": "Serve the page an email's unsubscribe link opens, which changes nothing by itself.\n\nReturns:\n    The page.",
+        "operationId": "unsubscribe_page_v1_email_unsubscribes_get",
         "responses": {
           "200": {
             "content": {
@@ -2754,12 +3566,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "text/html": {}
-            },
-            "description": "The link is malformed, unknown or expired."
           },
           "422": {
             "content": {
@@ -2772,7 +3578,132 @@
             "description": "Request validation failed."
           }
         },
-        "summary": "Confirm Recipient",
+        "summary": "Unsubscribe Page",
+        "tags": [
+          "alert-sinks"
+        ]
+      },
+      "post": {
+        "description": "Unsubscribe a recipient who confirmed on the page, or let one that left opt back in.\n\nArgs:\n    body: The token from the link and what to do.\n    sinks: The sink repository.\n    unsubscribes: The unsubscribe repository.\n    mailer: Mails the link that opts back in.\n\nReturns:\n    The answer.",
+        "operationId": "unsubscribe_v1_email_unsubscribes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnsubscribeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The link is malformed, forged, expired, used or names nobody."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "503": {
+            "description": "Links cannot be checked right now."
+          }
+        },
+        "summary": "Unsubscribe",
+        "tags": [
+          "alert-sinks"
+        ]
+      }
+    },
+    "/v1/email-unsubscribes/one-click": {
+      "get": {
+        "description": "Serve the same page to a reader or scanner that opens the one-click URL.\n\nReturns:\n    The page.",
+        "operationId": "one_click_page_v1_email_unsubscribes_one_click_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "One Click Page",
+        "tags": [
+          "alert-sinks"
+        ]
+      },
+      "post": {
+        "description": "Unsubscribe a recipient whose mail client posted to the RFC 8058 header link.\n\nThe token is read from the redacted query string, never declared as a parameter, so a\nvalidation error cannot repeat it. The body is ignored.\n\nArgs:\n    request: The request.\n    sinks: The sink repository.\n    unsubscribes: The unsubscribe repository.\n\nReturns:\n    The answer.",
+        "operationId": "one_click_unsubscribe_v1_email_unsubscribes_one_click_post",
+        "parameters": [
+          {
+            "description": "The token from the email's List-Unsubscribe header.",
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unsubscribed"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The link is malformed, forged, expired, used or names nobody."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "503": {
+            "description": "Links cannot be checked right now."
+          }
+        },
+        "summary": "One Click Unsubscribe",
         "tags": [
           "alert-sinks"
         ]
@@ -3142,7 +4073,7 @@
     },
     "/v1/integrations/linear/callback": {
       "get": {
-        "description": "Take Linear's redirect and forward it, unredeemed, to the dashboard.\n\nArgs:\n    dashboard_url: The dashboard origin.\n    code: The authorization code, when the tenant consented.\n    state: The signed `state` the install started with.\n    error: Linear's error, when the tenant declined or Linear failed.\n\nReturns:\n    A 303 to the dashboard's Linear callback page carrying the same parameters.\n\nRaises:\n    HTTPException: 503 when no dashboard URL is configured.",
+        "description": "Take Linear's redirect and forward it, unredeemed, to the dashboard.\n\nArgs:\n    dashboard_url: The dashboard origin.\n    code: The authorization code, when the tenant consented.\n    state: The signed `state` the install started with.\n    error: Linear's error, when the tenant declined or Linear failed.\n\nReturns:\n    A 303 to the dashboard's Linear callback page carrying the same parameters in the URL\n    fragment, so the code never reaches the dashboard's host or its logs.\n\nRaises:\n    HTTPException: 503 when no dashboard URL is configured.",
         "operationId": "install_callback_v1_integrations_linear_callback_get",
         "parameters": [
           {
@@ -3618,7 +4549,7 @@
     },
     "/v1/monitors": {
       "get": {
-        "description": "List the caller's monitors one page at a time, oldest first.\n\nArgs:\n    org_id: The caller's org.\n    repository: The monitor repository.\n    include_total: Whether to count the list on the first page, `?include_total`.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of monitors, with header values redacted, the next cursor and, on the first page, the list's total.\n\nRaises:\n    HTTPException: 400 when the cursor is malformed or was issued to another org.",
+        "description": "List the caller's monitors one page at a time, problems first.\n\nDown monitors come first, then degraded, then up, then paused ones and those waiting on\ntheir first check, each group by name without case. Following the cursor returns every\nmonitor that keeps its state and name exactly once. One that goes down after the first\npage was read moves ahead of the cursor, so read the first page again to see it.\n\nArgs:\n    org_id: The caller's org.\n    listing: The monitors with their current state, in order, and their count.\n    include_total: Whether to count the list on the first page, `?include_total`.\n    limit: The page size.\n    cursor: The `next_cursor` of the previous page, or None for the first.\n\nReturns:\n    One page of monitors, with header values redacted, the next cursor and, on the first page, the list's total.\n\nRaises:\n    HTTPException: 400 when the cursor is malformed or was issued to another org.",
         "operationId": "list_monitors_v1_monitors_get",
         "parameters": [
           {
@@ -3780,7 +4711,7 @@
         ]
       },
       "get": {
-        "description": "Read one of the caller's monitors.\n\nArgs:\n    monitor_id: The monitor.\n    org_id: The caller's org.\n    repository: The monitor repository.\n\nReturns:\n    The monitor, with its header values redacted.",
+        "description": "Read one of the caller's monitors.\n\nArgs:\n    monitor_id: The monitor.\n    org_id: The caller's org.\n    repository: The monitor repository.\n    listing: Reads the monitor's current state.\n\nReturns:\n    The monitor, with its header values redacted.",
         "operationId": "get_monitor_v1_monitors__monitor_id__get",
         "parameters": [
           {
@@ -3826,7 +4757,7 @@
         ]
       },
       "patch": {
-        "description": "Change a monitor, provided it is still at the version the caller read.\n\nPausing takes the monitor out of its shard and resuming puts it back. Changing an\nactive monitor's interval moves it to a shard for the new interval.\n\nArgs:\n    monitor_id: The monitor.\n    body: The fields to change and the version they were based on.\n    org_id: The caller's org.\n    repository: The monitor repository.\n    shards: The shard membership to notify on pause, resume and interval changes.\n    envelope: The envelope sealing replacement header values.\n\nReturns:\n    The updated monitor, with its header values redacted.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version, 403 for an interval the\n        plan refuses, 422 for a redacted header with no stored value, and 503 when\n        header values cannot be sealed.",
+        "description": "Change a monitor, provided it is still at the version the caller read.\n\nPausing takes the monitor out of its shard and resuming puts it back. Changing an\nactive monitor's interval moves it to a shard for the new interval.\n\nArgs:\n    monitor_id: The monitor.\n    body: The fields to change and the version they were based on.\n    org_id: The caller's org.\n    repository: The monitor repository.\n    listing: Reads the updated monitor's current state.\n    shards: The shard membership to notify on pause, resume and interval changes.\n    envelope: The envelope sealing replacement header values.\n\nReturns:\n    The updated monitor, with its header values redacted.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version, 403 for an interval the\n        plan refuses, 422 for a redacted header with no stored value, and 503 when\n        header values cannot be sealed.",
         "operationId": "update_monitor_v1_monitors__monitor_id__patch",
         "parameters": [
           {
@@ -3877,6 +4808,225 @@
           }
         ],
         "summary": "Update Monitor",
+        "tags": [
+          "monitors"
+        ]
+      }
+    },
+    "/v1/monitors/{monitor_id}/results": {
+      "get": {
+        "description": "List one monitor's stored check results one page at a time, newest first.\n\nResults are kept for 30 days. An outcome or region filter can answer a page shorter than\n`limit`, even an empty one, that still carries a `next_cursor`: keep following it until\nit is null.\n\nArgs:\n    monitor_id: The monitor.\n    params: The filters, the time window and the page to read.\n    org_id: The caller's org.\n    repository: The monitor repository.\n    results: The check result repository.\n\nReturns:\n    One page of results, the next cursor and, on the first page, the total, a lower\n    bound when there are too many to count.\n\nRaises:\n    HTTPException: 404 when the org holds no monitor by that id, 400 when the cursor is\n        malformed or was issued for another org, monitor, window or filter.",
+        "operationId": "list_monitor_results_v1_monitors__monitor_id__results_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "monitor_id",
+            "required": true,
+            "schema": {
+              "title": "Monitor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "up",
+                    "down",
+                    "degraded"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "region",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z0-9-]{1,32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Region"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_total",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Total",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResultPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "List Monitor Results",
+        "tags": [
+          "monitors"
+        ]
+      }
+    },
+    "/v1/monitors/{monitor_id}/uptime": {
+      "get": {
+        "description": "Return one monitor's uptime and response times for each of the last UTC days.\n\nEvery day asked for is listed, oldest first, ending with today, which is `partial`. A day\nwith no checks has a null `uptime`. Checks inside a maintenance window are not counted.\nPercentiles are estimates, and null on a day with no response times.\n\nArgs:\n    monitor_id: The monitor.\n    days: How many days, counting today.\n    org_id: The caller's org.\n    repository: The monitor repository.\n    rollups: The daily rollup repository.\n    today: The current UTC day.\n\nReturns:\n    The days.\n\nRaises:\n    HTTPException: 404 when the org holds no monitor by that id.",
+        "operationId": "get_monitor_uptime_v1_monitors__monitor_id__uptime_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "monitor_id",
+            "required": true,
+            "schema": {
+              "title": "Monitor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorUptime"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "Get Monitor Uptime",
         "tags": [
           "monitors"
         ]
@@ -4046,7 +5196,7 @@
         ]
       },
       "get": {
-        "description": "Read one of the caller's status pages.\n\nArgs:\n    page_id: The page.\n    org_id: The caller's org.\n    repository: The status page repository.\n\nReturns:\n    The page.",
+        "description": "Read one of the caller's status pages, with the state of its custom domain.\n\n`custom_domain_status` is null without a custom domain, and also when there is one but\nDNS or its certificate could not be checked. The first read that finds the domain's CNAME\npointing at the page starts routing it.\n\nArgs:\n    page_id: The page.\n    org_id: The caller's org.\n    repository: The status page repository.\n    domains: The custom domain reporter.\n    now: The current time.\n\nReturns:\n    The page.\n\nRaises:\n    HTTPException: 404 when the org holds no page by that id.",
         "operationId": "get_status_page_v1_status_pages__page_id__get",
         "parameters": [
           {
@@ -4064,7 +5214,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StatusPage"
+                  "$ref": "#/components/schemas/StatusPageDetail"
                 }
               }
             },

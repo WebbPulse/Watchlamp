@@ -10,6 +10,11 @@ sink. A 30-second shard runs once a minute and queues its second pass on SQS wit
 A member whose monitor is gone, paused or recorded in another shard is evicted rather than
 checked. A shard that fails is logged and not retried: the next tick checks it again.
 
+The deploy pipeline invokes `handler` with exactly `{"action": "ensure_canary"}` to create
+or repair the canary monitor. Nothing public reaches this function: it has no API Gateway
+integration, and any event with other fields is handled as a shard event or refused. Unlike
+a shard, a canary that cannot be ensured raises, which fails the deploy.
+
 `confirm_handler` is the same code deployed in the second region. It re-runs the one check
 it is sent and answers with the result.
 
@@ -22,9 +27,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import TYPE_CHECKING, Final, Protocol, TypedDict
+from typing import TYPE_CHECKING, Final, Literal, Protocol, TypedDict, final
 
 import boto3
 from pydantic import BaseModel, ConfigDict
@@ -41,12 +46,15 @@ from app.domains.incidents.engine import (
     IncidentEngine,
     MonitoredCheck,
     ProberConfirmer,
+    ShardRunner,
     incident_engine,
 )
+from app.domains.monitors.canary import CanaryMeter, CanaryStatus, canary_meter, canary_provisioner, is_canary
 from app.domains.monitors.repository import MonitorRepository, monitor_repository
 from app.domains.monitors.secrets import MissingHeaderValueError, monitor_header_envelope, open_headers
 from app.domains.monitors.shards import (
     ScheduledShardMembership,
+    ScheduleRepair,
     ShardRepository,
     shard_interval,
     shard_membership,
@@ -70,6 +78,7 @@ TWICE_A_MINUTE_S: Final = 30
 LOCAL_REGION: Final = "local"
 
 
+@final
 class ShardEvent(TypedDict):
     """The payload a shard's schedule invokes the worker with."""
 
@@ -83,10 +92,27 @@ class SqsRecord(TypedDict):
     body: str
 
 
+@final
 class SqsEvent(TypedDict):
     """An SQS batch of second passes."""
 
     Records: list[SqsRecord]
+
+
+@final
+class EnsureCanaryEvent(TypedDict):
+    """What the deploy pipeline invokes the worker with to create or repair the canary."""
+
+    action: Literal["ensure_canary"]
+
+
+class CanaryResponse(TypedDict):
+    """What ensuring the canary did."""
+
+    canary: CanaryStatus
+
+
+ENSURE_CANARY: Final[EnsureCanaryEvent] = {"action": "ensure_canary"}
 
 
 class BatchResponse(TypedDict):
@@ -185,6 +211,32 @@ class BudgetedProber:
 
 
 @dataclass(frozen=True, slots=True)
+class RecordingRunner:
+    """A shard runner that keeps the results it returned.
+
+    Attributes:
+        runner: The runner that does the checks.
+        results: Every result so far, in order.
+    """
+
+    runner: ShardRunner
+    results: list[CheckResult] = field(default_factory=list)
+
+    async def run_shard(self, configs: Sequence[CheckConfig]) -> list[CheckResult]:
+        """Run the checks and keep their results.
+
+        Args:
+            configs: The shard's checks.
+
+        Returns:
+            One result per check, in the order given.
+        """
+        results = await self.runner.run_shard(configs)
+        self.results.extend(results)
+        return results
+
+
+@dataclass(frozen=True, slots=True)
 class CheckWorker:
     """Runs shards of checks through the incident engine.
 
@@ -198,6 +250,7 @@ class CheckWorker:
         second_pass: Where a 30-second shard's second pass is queued, or None where there is none.
         budget_s: The most seconds one shard's probes may take.
         meter: Records each invocation's duration and checks, or None to record nothing.
+        canary: Records each canary check, or None to record nothing.
     """
 
     shards: ShardRepository
@@ -209,6 +262,7 @@ class CheckWorker:
     second_pass: SecondPassQueue | None
     budget_s: float = SHARD_BUDGET_S
     meter: InvocationMeter | None = None
+    canary: CanaryMeter | None = None
 
     def targets(self, shard_id: str) -> list[MonitoredCheck]:
         """Load a shard's active monitors with their header values opened.
@@ -244,6 +298,9 @@ class CheckWorker:
     async def run(self, shard_id: str, *, second_pass: bool) -> list[TransitionResult]:
         """Run one shard, queueing a 30-second shard's second pass first.
 
+        The canary is metered only after the engine stored the shard's results, so its metric
+        proves the whole path from the schedule to the table.
+
         Args:
             shard_id: The shard.
             second_pass: True when this is the delayed second pass.
@@ -256,7 +313,13 @@ class CheckWorker:
         targets = self.targets(shard_id)
         if not targets:
             return []
-        return await self.engine.run_shard(BudgetedProber(self.prober, self.budget_s), targets)
+        runner = RecordingRunner(BudgetedProber(self.prober, self.budget_s))
+        transitions = await self.engine.run_shard(runner, targets)
+        if self.canary is not None:
+            for target, result in zip(targets, runner.results, strict=True):
+                if is_canary(target.org_id, target.monitor_id):
+                    self.canary.record(result)
+        return transitions
 
     async def handle(self, event: ShardEvent | SqsEvent) -> BatchResponse:
         """Run the shard a schedule names, or each second pass in an SQS batch, and meter it.
@@ -333,6 +396,7 @@ def build_worker(settings: Settings) -> CheckWorker:
         evictor=evictor,
         second_pass=second_pass,
         meter=invocation_meter(settings, "check-worker"),
+        canary=canary_meter(settings),
     )
 
 
@@ -351,6 +415,17 @@ class _NoSchedules:
         del shard_id
         return ""
 
+    def repair(self, shard_id: str) -> ScheduleRepair:
+        """Change nothing.
+
+        Args:
+            shard_id: The shard.
+
+        Returns:
+            An empty ARN, unchanged.
+        """
+        return ScheduleRepair(schedule_arn=self.ensure(shard_id), changed=False)
+
     def delete(self, shard_id: str) -> None:
         """Delete nothing.
 
@@ -360,6 +435,17 @@ class _NoSchedules:
         del shard_id
 
 
+def _logged_settings() -> Settings:
+    """Configure logging for the process settings.
+
+    Returns:
+        The settings.
+    """
+    settings = get_settings()
+    configure_logging(service=f"watchlamp-{settings.environment}-check-worker", environment=settings.environment)
+    return settings
+
+
 @lru_cache(maxsize=1)
 def default_worker() -> CheckWorker:
     """Build the worker for the process settings, once per process.
@@ -367,22 +453,37 @@ def default_worker() -> CheckWorker:
     Returns:
         The worker.
     """
-    settings = get_settings()
-    configure_logging(service=f"watchlamp-{settings.environment}-check-worker", environment=settings.environment)
-    return build_worker(settings)
+    return build_worker(_logged_settings())
 
 
-def handler(event: ShardEvent | SqsEvent, context: object) -> BatchResponse:
-    """Lambda entrypoint for a shard's schedule and its second-pass queue.
+def ensure_canary() -> CanaryResponse:
+    """Create or repair the canary monitor for the process settings.
+
+    Returns:
+        What had to be done.
+    """
+    return {"canary": canary_provisioner(_logged_settings()).ensure()}
+
+
+def handler(event: ShardEvent | SqsEvent | EnsureCanaryEvent, context: object) -> BatchResponse | CanaryResponse:
+    """Lambda entrypoint for a shard's schedule, its second-pass queue and the canary request.
 
     Args:
-        event: The schedule's payload or the SQS batch.
+        event: The schedule's payload, the SQS batch or the deploy pipeline's canary request.
         context: The Lambda context, unused.
 
     Returns:
-        The partial batch response.
+        The partial batch response, or what ensuring the canary did.
+
+    Raises:
+        ValueError: When an event names an action but is not exactly `ENSURE_CANARY`.
     """
     del context
+    if event == ENSURE_CANARY:
+        return ensure_canary()
+    if "action" in event:
+        msg = "unsupported action"
+        raise ValueError(msg)
     return asyncio.run(default_worker().handle(event))
 
 

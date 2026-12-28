@@ -3,5 +3,7 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
-  server: { port: 5174, host: true },
+  publicDir: '../brand/public',
+  resolve: { dedupe: ['react', 'react-dom'] },
+  server: { port: 5174, host: true, fs: { allow: ['.', '../brand'] } },
 });

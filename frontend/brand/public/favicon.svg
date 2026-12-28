@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>
+    .window { fill: #3d2466; }
+    .lamp { fill: #c9b8ff; }
+    @media (prefers-color-scheme: dark) {
+      .window { fill: #c9b8ff; }
+      .lamp { fill: #3d2466; }
+    }
+  </style>
+  <path class="window" d="M8 62 V28 C8 12 18 2 32 2 C46 2 56 12 56 28 V62 Z" />
+  <path class="lamp" d="M19 42 C19 26 24 18 32 18 C40 18 45 26 45 42 Z" />
+  <path class="lamp" d="M15 47 H49 V54 H15 Z" />
+</svg>

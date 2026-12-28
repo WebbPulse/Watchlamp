@@ -1,8 +1,8 @@
 """The API function builds each domain on first use and still answers as the full application.
 
 `ROUTE_TEMPLATES` is what the lazy loader routes by, so it is pinned here against the routes
-every domain really serves, the identity issuer's included with the staging-only e2e user
-routes on. Run with `REGENERATE_ROUTE_MANIFEST=1` to accept a route change.
+every domain really serves, with the staging-only e2e user and e2e target routes on. Run with
+`REGENERATE_ROUTE_MANIFEST=1` to accept a route change.
 """
 
 from __future__ import annotations
@@ -18,17 +18,22 @@ from typing import TYPE_CHECKING
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import SpanKind
 
 from app import lambda_api
 from app.lazy_domains import PROBE_PATHS, DomainLoader, build_lazy_app
 from app.route_manifest import ROUTE_TEMPLATES
 from app.settings import get_settings
-from app.wiring import DOMAINS, READINESS_PATH, build_app
+from app.wiring import DOMAINS, E2E_TARGET_ENVIRONMENT, READINESS_PATH, build_app
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
     from fastapi import APIRouter
+    from opentelemetry.sdk.trace import ReadableSpan
     from starlette.routing import BaseRoute
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -73,7 +78,7 @@ def _domain_templates(app: FastAPI) -> tuple[str, ...]:
 
 @pytest.fixture
 def expected_templates(monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[str, ...]]:
-    """Build each domain's real path templates, with the staging-only identity routes on.
+    """Build each domain's real path templates, with the staging-only routes on.
 
     Args:
         monkeypatch: The pytest monkeypatch fixture.
@@ -82,10 +87,12 @@ def expected_templates(monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[str, 
         Path templates by domain name, in registration order.
     """
     monkeypatch.setenv("IDENTITY_EPHEMERAL_USERS_ENABLED", "true")
+    staging = get_settings().model_copy(update={"environment": E2E_TARGET_ENVIRONMENT})
     result: dict[str, tuple[str, ...]] = {}
     for name in DOMAIN_NAMES:
         app = FastAPI()
-        DomainLoader(app, [DOMAINS[name]], get_settings(), templates={}).load_all()
+        settings = staging if name == "e2e-target" else get_settings()
+        DomainLoader(app, [DOMAINS[name]], settings, templates={}).load_all()
         result[name] = _domain_templates(app)
     return result
 
@@ -253,6 +260,61 @@ def test_a_loader_that_raises_leaves_its_domain_pending() -> None:
 
     assert "monitors" in loader.pending
     assert app.router.routes == before
+
+
+@pytest.fixture
+def spans(monkeypatch: pytest.MonkeyPatch) -> InMemorySpanExporter:
+    """Record every span an application built after this fixture starts.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+
+    Returns:
+        The exporter holding the finished spans.
+    """
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr("opentelemetry.trace._TRACER_PROVIDER", provider)
+    return exporter
+
+
+def _server_spans(spans: InMemorySpanExporter) -> list[ReadableSpan]:
+    """Return the finished server spans, in the order their requests ended.
+
+    Args:
+        spans: The exporter holding the finished spans.
+
+    Returns:
+        One span per traced request.
+    """
+    return [span for span in spans.get_finished_spans() if span.kind is SpanKind.SERVER]
+
+
+def test_the_first_request_to_a_domain_is_traced_with_its_route(spans: InMemorySpanExporter) -> None:
+    """A cold request's server span carries the same name and route as the warm one after it."""
+    with TestClient(lambda_api.build()) as client:
+        client.get("/v1/monitors/abc")
+        client.get("/v1/monitors/abc")
+
+    traced = [(span.name, (span.attributes or {}).get("http.route")) for span in _server_spans(spans)]
+    assert traced == [("GET /v1/monitors/{monitor_id}", "/v1/monitors/{monitor_id}")] * 2
+
+
+def test_a_domain_that_fails_to_build_is_a_traced_500(spans: InMemorySpanExporter) -> None:
+    """A broken loader answers the application's own 500 and records the fault on the span."""
+    broken = [
+        dataclasses.replace(domain, load_routers=_raise) if domain.name == "monitors" else domain
+        for domain in DOMAINS.values()
+    ]
+
+    with TestClient(build_lazy_app(broken, get_settings()), raise_server_exceptions=False) as client:
+        response = client.get("/v1/monitors/abc")
+
+    assert response.status_code == 500
+    assert response.headers["content-type"] == "application/json"
+    (span,) = _server_spans(spans)
+    assert [event.name for event in span.events] == ["exception"]
 
 
 def test_the_readiness_probe_imports_no_domain() -> None:

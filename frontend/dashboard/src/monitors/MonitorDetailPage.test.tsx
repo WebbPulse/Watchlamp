@@ -1,19 +1,20 @@
-import { clearPolledQueryCache } from '@webbpulse/api-client/react';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import {
   createPendingGate,
   expectNoPlaceholderWhilePending,
 } from '@webbpulse/vitest-config/pending';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import type { WatchlampApi } from '../api/client';
 import type { Monitor } from '../api/schemas';
 import { createFixtureApi, fixtureMonitors } from '../fixtures/fixtureApi';
-import { dashboardAt, renderDashboard } from '../test-utils';
-
-afterEach(() => {
-  clearPolledQueryCache();
-});
+import {
+  dashboardAt,
+  renderDashboard,
+  unreadAlertsApi,
+  unreadStatusPages,
+  unusedMaintenanceApi,
+} from '../test-utils';
 
 /**
  * Finds the fixture monitor with the given ID.
@@ -40,7 +41,9 @@ function apiReading(answers: readonly (Monitor | Error)[]) {
   const reads: string[] = [];
   const api: WatchlampApi = {
     source: 'live',
-    signedIn: true,
+    statusPages: unreadStatusPages(),
+    maintenance: unusedMaintenanceApi,
+    alerts: unreadAlertsApi(),
     listMonitors: () => Promise.reject(new Error('not used')),
     getMonitor: (monitorId) => {
       reads.push(monitorId);
@@ -87,11 +90,45 @@ describe('MonitorDetailPage', () => {
     expect(screen.queryByText(/\*{4}/)).not.toBeInTheDocument();
   });
 
-  it('shows an empty history instead of drawing any', async () => {
+  it.each<[string, Partial<Monitor>, string, string]>([
+    ['up', { state: 'up' }, 'Coming soon', 'No check history yet'],
+    ['paused', { state: 'paused' }, 'Coming soon', 'No check history yet'],
+    [
+      'resumed',
+      { state: 'pending', last_checked_at: '2026-12-27T08:00:00Z' },
+      'Coming soon',
+      'No check history yet',
+    ],
+    [
+      'never checked',
+      { state: 'pending', last_checked_at: null },
+      'No check history yet',
+      'Coming soon',
+    ],
+  ])(
+    'titles the history of a monitor that is %s honestly',
+    async (_case, fields, shown, absent) => {
+      const { api } = apiReading([
+        { ...fixture('mon_checkout_api'), ...fields },
+      ]);
+      renderDashboard(api, '/monitors/mon_checkout_api');
+
+      const history = within(await screen.findByTestId('monitor-history'));
+      expect(history.getByText(shown)).toBeInTheDocument();
+      expect(history.queryByText(absent)).not.toBeInTheDocument();
+      expect(
+        history.getByText(
+          'Recent checks, uptime and response times will show here.'
+        )
+      ).toBeInTheDocument();
+    }
+  );
+
+  it('draws no history the API does not serve', async () => {
     const { api } = apiReading([fixture('mon_checkout_api')]);
     renderDashboard(api, '/monitors/mon_checkout_api');
 
-    expect(await screen.findByText('No check history yet')).toBeInTheDocument();
+    expect(await screen.findByTestId('monitor-history')).toBeInTheDocument();
     expect(screen.queryByRole('figure')).not.toBeInTheDocument();
     expect(screen.queryByText(/uptime \d/i)).not.toBeInTheDocument();
   });
@@ -141,7 +178,9 @@ describe('MonitorDetailPage', () => {
     const gate = createPendingGate<Monitor>();
     const api: WatchlampApi = {
       source: 'live',
-      signedIn: true,
+      statusPages: unreadStatusPages(),
+      maintenance: unusedMaintenanceApi,
+      alerts: unreadAlertsApi(),
       listMonitors: () => Promise.reject(new Error('not used')),
       getMonitor: () => gate.promise,
     };
@@ -151,15 +190,5 @@ describe('MonitorDetailPage', () => {
     );
 
     expect(screen.getByTestId('state-loading')).toBeInTheDocument();
-  });
-
-  it('sends no request and says why when there is no session', () => {
-    const { api, reads } = apiReading([]);
-    renderDashboard({ ...api, signedIn: false }, '/monitors/mon_checkout_api');
-
-    expect(
-      screen.getByText('Sign in to see your monitors')
-    ).toBeInTheDocument();
-    expect(reads).toEqual([]);
   });
 });

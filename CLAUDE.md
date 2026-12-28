@@ -73,11 +73,18 @@ Regenerate `.terraform.lock.hcl` after a provider change with
 
 ### Frontends
 
-- **Dashboard** (`frontend/dashboard`): the tenant-facing app. Today a shell
-  rendering `[data-testid=page-dashboard]`, which the deployed e2e journey
-  checks
+- **Dashboard** (`frontend/dashboard`): the tenant-facing app, in the Night
+  Shift design system. Behind sign-in (`/sign-in`), it lists monitors at
+  `/monitors` and shows each one at `/monitors/:monitorId`; `/` redirects to
+  the list. Incidents, Maintenance, Status page and Settings are placeholders.
+  The deployed e2e journey opens `/` signed out and checks that it lands on
+  the sign-in page (`[data-testid=page-sign-in]`)
 - **Status page** (`frontend/status-page`): the public status page. Today a
   shell rendering `[data-testid=page-status]`
+- **Brand** (`frontend/brand`): the Night Shift assets both SPAs share:
+  `theme.css` tokens, `fonts.css` and `fonts/`, `StatusGlyph.tsx`,
+  `contrast.ts`, the shared `prettier.config.js`, and `public/`, which each
+  app's Vite config serves as its `publicDir`
 - **Status page hosting** (`infra/status_pages.tf`): one distribution serves
   every page. The `status-host-router` CloudFront Function looks the Host up in
   the `watchlamp-<env>-status-hosts` KeyValueStore and rewrites `/status.json`
@@ -159,14 +166,14 @@ Follows the global delivery pipeline. Repo-specific facts:
 - Terraform never ships application code, and a fresh account needs no
   manual upload. Every function, the `lambda-api` ones (api, alert-worker)
   and the `lambda-function` ones (check-worker, status-renderer,
-  check-confirmer), is created from the module's own placeholder package
-  (`bootstrap_package = "placeholder"`, platform modules 2.70.0+), sent with
-  the CreateFunction call, so nothing is uploaded to S3 first. CI publishes
-  the real code; the placeholders refuse every invocation until the first
-  deploy.
+  email-feedback, check-confirmer), is created from the module's own
+  placeholder package (`bootstrap_package = "placeholder"`, platform modules
+  2.70.0+), sent with the CreateFunction call, so nothing is uploaded to S3
+  first. CI publishes the real code; the placeholders refuse every invocation
+  until the first deploy.
 - `deploy-backend.yml` builds the zip through `python-lambda-zip.yml@v3` when
   the Environment sets `LAMBDA_ARTIFACT_BUCKET`, waits for the workspace apply
-  through `plane-apply-wait.yml@v3`, then deploys the four us-west-2 functions
+  through `plane-apply-wait.yml@v3`, then deploys the five us-west-2 functions
   and the us-east-1 `check-confirmer` through `lambda-api-deploy.yml@v3`, which
   publishes, moves `live` and smokes `GET /health` on the api. A last job
   smokes the check worker and the confirmer. Rollback is `update-alias live`

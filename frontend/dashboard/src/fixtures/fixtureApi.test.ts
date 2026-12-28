@@ -41,6 +41,17 @@ describe('createFixtureApi', () => {
     });
   });
 
+  it('answers the quiet scenario with one page and nothing down or degraded', async () => {
+    const api = createFixtureApi({ scenario: 'quiet', delayMs: 0 });
+
+    const page = await api.listMonitors();
+    const states = new Set(page.items.map((item) => item.state));
+    expect(page.next_cursor).toBeNull();
+    expect(states).toContain('up');
+    expect(states).not.toContain('down');
+    expect(states).not.toContain('degraded');
+  });
+
   it('fails every read in the error scenario', async () => {
     const api = createFixtureApi({ scenario: 'error', delayMs: 0 });
 

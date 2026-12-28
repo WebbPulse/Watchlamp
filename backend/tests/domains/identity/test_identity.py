@@ -5,10 +5,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+from webbpulse.identity import E2E_USER_ATTRIBUTE, ConfirmationFailed, LoginRejected
 from webbpulse.identity.api_keys import TENANT_CLAIM
 from webbpulse.identity.users import USERS_TABLE_SPEC
 from webbpulse.testing import create_table
 
+from app.domains.identity.addresses import is_reserved_address
 from app.domains.identity.hooks import WatchlampIdentityHooks
 from app.domains.identity.router import LOCAL_AUDIENCE, LOCAL_ISSUER, build_identity_settings
 from app.domains.identity.users import WatchlampUser
@@ -110,3 +112,48 @@ def test_claims_carry_the_org_as_tenant(hooks: WatchlampIdentityHooks) -> None:
 
 def test_claims_are_empty_for_a_row_without_an_org(hooks: WatchlampIdentityHooks) -> None:
     assert hooks.claims_for({"id": "u1", "email": "a@example.com"}) == {}
+
+
+@pytest.mark.parametrize(
+    ("email", "reserved"),
+    [
+        ("a@isolation.invalid", True),
+        (" A@Isolation.INVALID. ", True),
+        ("a@mail.test", True),
+        ("a@mail.example", True),
+        ("a@localhost", True),
+        ("a@example.com", False),
+        ("a@invalid.com", False),
+        ("invalid@contest", False),
+        ("", False),
+    ],
+)
+def test_reserved_addresses_are_told_by_their_top_level_domain(email: str, reserved: bool) -> None:  # noqa: FBT001
+    assert is_reserved_address(email) is reserved
+
+
+def test_no_provider_sign_up_can_take_a_reserved_address(hooks: WatchlampIdentityHooks) -> None:
+    with pytest.raises(LoginRejected) as refusal:
+        hooks.create_user(email="a@isolation.invalid", attributes={"email_verified": True, "name": "A"})
+
+    assert refusal.value.error_code == "EMAIL_VERIFICATION_REQUIRED"
+    assert hooks.load_user_by_email("a@isolation.invalid") is None
+
+
+def test_the_package_can_still_create_its_ephemeral_e2e_users(hooks: WatchlampIdentityHooks) -> None:
+    marked = {E2E_USER_ATTRIBUTE: True}
+
+    assert hooks.create_user(email="e2e-run1@e2e.invalid", attributes=marked)["org_id"]
+    with pytest.raises(LoginRejected):
+        hooks.create_user(email="isolation-tenant-a@isolation.invalid", attributes=marked)
+
+
+def test_an_account_cannot_move_to_a_reserved_address(hooks: WatchlampIdentityHooks) -> None:
+    user_id = str(hooks.create_user(email="a@example.com", attributes={})["id"])
+
+    with pytest.raises(ConfirmationFailed):
+        hooks.change_email(user_id, "a@isolation.invalid")
+    assert (hooks.load_user_by_id(user_id) or {})["email"] == "a@example.com"
+
+    hooks.change_email(user_id, "b@example.com")
+    assert (hooks.load_user_by_id(user_id) or {})["email"] == "b@example.com"

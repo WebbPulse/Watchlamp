@@ -64,6 +64,7 @@ jobs:
           DEPLOY_TARGETS=$(jq -cn --arg prefix "$PREFIX" '{
             ($prefix + "-api"): ["live"],
             ($prefix + "-alert-worker"): ["live"],
+            ($prefix + "-email-feedback"): ["live"],
             ($prefix + "-check-worker"): ["live"],
             ($prefix + "-status-renderer"): ["live"]
           }')
@@ -193,7 +194,7 @@ jobs:
       aws-region: us-east-1
 
   worker-smoke:
-    name: Smoke the check worker and the us-east-1 confirmer
+    name: Smoke the check worker and confirmer, and ensure the canary
     needs: [zip-gate, lambda-api-deploy, confirmer-deploy]
     if: needs.zip-gate.outputs.enabled == 'true'
     runs-on: ubuntu-24.04
@@ -240,6 +241,9 @@ jobs:
           smoke "${FUNCTION_PREFIX}-check-worker" us-west-2 \
             '{"Records": []}' \
             '.batchItemFailures == []'
+          smoke "${FUNCTION_PREFIX}-check-worker" us-west-2 \
+            '{"action": "ensure_canary"}' \
+            '.canary | IN("created", "repaired", "unchanged")'
           smoke "${FUNCTION_PREFIX}-check-confirmer" us-east-1 \
             '{"check": {"url": "http://127.0.0.1/"}}' \
             '.region == "us-east-1" and .error_kind == "ssrf_blocked"'
