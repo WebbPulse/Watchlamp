@@ -2237,6 +2237,56 @@
         "title": "MonitorUptime",
         "type": "object"
       },
+      "OrgMembership": {
+        "description": "One org the caller belongs to.\n\nAttributes:\n    org_id: The org.\n    role: The role held in it.\n    joined_at: When the caller joined.\n    current: Whether it is the org this request's access token acts in.",
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "joined_at": {
+            "title": "Joined At",
+            "type": "string"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id",
+          "role",
+          "joined_at",
+          "current"
+        ],
+        "title": "OrgMembership",
+        "type": "object"
+      },
+      "OrgMembershipList": {
+        "description": "Every org the caller belongs to, the one joined first leading.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrgMembership"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OrgMembershipList",
+        "type": "object"
+      },
       "PageComponent": {
         "additionalProperties": false,
         "description": "One monitor shown on a page.\n\nAttributes:\n    monitor_id: The monitor whose health the component shows.\n    name: The public name, which need not match the monitor's.\n    group: The group it is listed under, or None for an ungrouped component.",
@@ -3014,6 +3064,46 @@
           }
         },
         "title": "SubscriptionAnswer",
+        "type": "object"
+      },
+      "SwitchRequest": {
+        "additionalProperties": false,
+        "description": "The org to act in.",
+        "properties": {
+          "org_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Org Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id"
+        ],
+        "title": "SwitchRequest",
+        "type": "object"
+      },
+      "SwitchedOrg": {
+        "description": "The org the caller now acts in, once they refresh their access token.\n\nAttributes:\n    org_id: The org.\n    role: The role held in it.",
+        "properties": {
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id",
+          "role"
+        ],
+        "title": "SwitchedOrg",
         "type": "object"
       },
       "Theme": {
@@ -6134,6 +6224,90 @@
           }
         ],
         "summary": "Change Member Role",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/v1/org/memberships": {
+      "get": {
+        "description": "List the orgs you belong to. `current` marks the one your access token acts in.",
+        "operationId": "list_memberships_v1_org_memberships_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgMembershipList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "List Memberships",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/v1/org/switch": {
+      "post": {
+        "description": "Act in another org you belong to. Refresh the access token afterwards to act in it.",
+        "operationId": "switch_org_v1_org_switch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwitchedOrg"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "security": [
+          {
+            "IdentityBearer": []
+          }
+        ],
+        "summary": "Switch Org",
         "tags": [
           "org"
         ]

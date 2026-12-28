@@ -42,6 +42,8 @@ ROUTE_TEMPLATES: Final[Mapping[str, tuple[str, ...]]] = {
         "/v1/org/invites/{invite_id}/resend",
         "/v1/org/members",
         "/v1/org/members/{user_id}",
+        "/v1/org/memberships",
+        "/v1/org/switch",
     ),
     "apikeys": (
         "/v1/api-keys",

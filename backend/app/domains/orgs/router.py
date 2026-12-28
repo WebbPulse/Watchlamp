@@ -1,7 +1,8 @@
-"""The org membership router: `/v1/org/members` and `/v1/org/invites`.
+"""The org membership router: `/v1/org/members`, `/v1/org/invites`, `/v1/org/memberships` and `/v1/org/switch`.
 
 The org is the one the verified credential is bound to, except on accept, where the emailed
-token names it. An API key is refused everywhere: membership is changed by a signed-in person.
+token names it, and on switch, where the body names one the caller must belong to. An API key
+is refused everywhere: membership is changed by a signed-in person.
 """
 
 from typing import Annotated, Final
@@ -22,7 +23,10 @@ from app.domains.orgs.models import (
     InviteList,
     Member,
     MemberList,
+    OrgMembershipList,
     RoleUpdate,
+    SwitchedOrg,
+    SwitchRequest,
 )
 from app.domains.orgs.refusals import OrgRefusalError, Refusal
 from app.domains.orgs.repository import org_repository
@@ -123,6 +127,21 @@ def get_service(sender: Annotated[EmailSender, Depends(get_sender)]) -> OrgServi
 
 Caller = Annotated[Person, Depends(current_person)]
 Service = Annotated[OrgService, Depends(get_service)]
+
+
+@router.get("/memberships")
+def list_memberships(person: Caller, service: Service) -> OrgMembershipList:
+    """List the orgs you belong to. `current` marks the one your access token acts in."""
+    return service.memberships(person)
+
+
+@router.post("/switch")
+def switch_org(body: SwitchRequest, person: Caller, service: Service) -> SwitchedOrg:
+    """Act in another org you belong to. Refresh the access token afterwards to act in it."""
+    try:
+        return service.switch(person, body.org_id)
+    except OrgRefusalError as error:
+        raise _http(error) from None
 
 
 @router.get("/members")

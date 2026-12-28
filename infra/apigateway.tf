@@ -60,6 +60,9 @@ module "api" {
     "POST /v1/api-keys/{key_id}/rotate" = local.tenant_route
     "DELETE /v1/api-keys/{key_id}"      = local.tenant_route
 
+    "GET /v1/org/memberships" = local.tenant_route
+    "POST /v1/org/switch"     = local.tenant_route
+
     "GET /v1/org/members"              = local.tenant_route
     "PATCH /v1/org/members/{user_id}"  = local.tenant_route
     "DELETE /v1/org/members/{user_id}" = local.tenant_route

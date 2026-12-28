@@ -245,6 +245,19 @@ class OrgRepository(Repository):
         found = [Member.model_validate(item) for item in self.iter_all(pages, reason="completeness-check")]
         return sorted(found, key=lambda member: (member.joined_at, member.user_id))
 
+    def orgs_of(self, user_id: str) -> list[str]:
+        """List the orgs an account belongs to, the one joined first leading.
+
+        Args:
+            user_id: The account.
+
+        Returns:
+            Every org whose stored membership names the account.
+        """
+        pages = self.query_pages(Key("PK").eq(user_pk(user_id)), consistent=True)
+        rows = self.iter_all(pages, reason="completeness-check")
+        return [str(item["org_id"]) for item in sorted(rows, key=lambda item: str(item["joined_at"]))]
+
     def other_org(self, user_id: str, org_id: str) -> str | None:
         """Return the org an account has belonged to longest, leaving one out.
 
@@ -255,9 +268,7 @@ class OrgRepository(Repository):
         Returns:
             The org, or None when the account belongs to no other.
         """
-        pages = self.query_pages(Key("PK").eq(user_pk(user_id)), consistent=True)
-        rows = [item for item in self.iter_all(pages, reason="completeness-check") if item["org_id"] != org_id]
-        return min(rows, key=lambda item: str(item["joined_at"]))["org_id"] if rows else None
+        return next((other for other in self.orgs_of(user_id) if other != org_id), None)
 
     def _membership_actions(self, org_id: str, member: Member) -> list[GuardedAction]:
         """Build the writes that add a membership to the org and to its account.
@@ -313,6 +324,33 @@ class OrgRepository(Repository):
             condition="#org = :old",
         )
         return action, Refusal.CONFLICT
+
+    def _still_member(self, org_id: str, user_id: str, refusal: Refusal) -> GuardedAction:
+        """Build the check that an account is still in an org.
+
+        Args:
+            org_id: The org.
+            user_id: The account.
+            refusal: Why the request is refused when it is not.
+
+        Returns:
+            The action.
+        """
+        return self.condition_check(member_key(org_id, user_id), condition="attribute_exists(PK)"), refusal
+
+    def switch(self, user_id: str, *, old: str, new: str) -> None:
+        """Move an account to another org it belongs to, checking the membership in the same transaction.
+
+        Args:
+            user_id: The account.
+            old: The org its users row names until now.
+            new: The org to act in.
+
+        Raises:
+            OrgRefusalError: `NOT_FOUND` when the account is not in the org, or `CONFLICT` when
+                the account moved meanwhile.
+        """
+        self._commit([self._still_member(new, user_id, Refusal.NOT_FOUND), self._rebind(user_id, old=old, new=new)])
 
     def _count(self, org_id: str, *, members: int, owners: int, condition: str, **values: int) -> dict[str, Any]:
         """Build the write that moves the org's roster counts.
@@ -464,8 +502,7 @@ class OrgRepository(Repository):
         if acts_in == org_id:
             actions.append(self._rebind(member.user_id, old=org_id, new=other_org or fresh_org))
             if other_org is not None:
-                still_in = self.condition_check(member_key(other_org, member.user_id), condition="attribute_exists(PK)")
-                actions.append((still_in, Refusal.CONFLICT))
+                actions.append(self._still_member(other_org, member.user_id, Refusal.CONFLICT))
         elif acts_in is not None:
             actions.append(self._acts_in(member.user_id, acts_in))
         if actor_id != member.user_id:

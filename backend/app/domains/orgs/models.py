@@ -1,12 +1,15 @@
 """Members and invites as stored and as the API shows them."""
 
-from typing import Literal
+from typing import Final, Literal
 
-from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from app.domains.alerts.sinks.email import validate_address
 
 Role = Literal["owner", "member"]
+
+MAX_ORG_ID_LENGTH: Final = 64
+"""The longest org id read from a request; a real one is a UUID or a ULID."""
 
 
 class Member(BaseModel):
@@ -112,6 +115,48 @@ class AcceptRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     token: SecretStr
+
+
+class OrgMembership(BaseModel):
+    """One org the caller belongs to.
+
+    Attributes:
+        org_id: The org.
+        role: The role held in it.
+        joined_at: When the caller joined.
+        current: Whether it is the org this request's access token acts in.
+    """
+
+    org_id: str
+    role: Role
+    joined_at: str
+    current: bool
+
+
+class OrgMembershipList(BaseModel):
+    """Every org the caller belongs to, the one joined first leading."""
+
+    items: list[OrgMembership]
+
+
+class SwitchRequest(BaseModel):
+    """The org to act in."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    org_id: str = Field(min_length=1, max_length=MAX_ORG_ID_LENGTH)
+
+
+class SwitchedOrg(BaseModel):
+    """The org the caller now acts in, once they refresh their access token.
+
+    Attributes:
+        org_id: The org.
+        role: The role held in it.
+    """
+
+    org_id: str
+    role: Role
 
 
 class AcceptedInvite(BaseModel):
