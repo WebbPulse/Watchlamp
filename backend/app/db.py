@@ -1,7 +1,8 @@
-"""The single DynamoDB table this backend owns, declared once as a shared `TableSpec`.
+"""The DynamoDB tables this backend owns, each declared once as a shared `TableSpec`.
 
 One declaration, so the test suite, the local table script and Terraform describe the
-same shape: string `PK` and `SK` keys, on-demand billing and a TTL on `expires_at`.
+same shape. The single table has string `PK` and `SK` keys, on-demand billing and a TTL on
+`expires_at`. API keys have a table of their own, in the shared package's shape.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from webbpulse.dynamodb import KeyAttribute, Repository, TableSpec
+from webbpulse.identity.api_keys import API_KEY_TABLE
 
 if TYPE_CHECKING:
     from app.settings import Settings
@@ -27,7 +29,7 @@ MAIN_TABLE: Final = TableSpec(
 )
 """The single table's keys, TTL and on-demand billing."""
 
-ALL_TABLES: Final[tuple[TableSpec, ...]] = (MAIN_TABLE,)
+ALL_TABLES: Final[tuple[TableSpec, ...]] = (MAIN_TABLE, API_KEY_TABLE)
 """Every table this backend owns, for the local script and the test suite."""
 
 

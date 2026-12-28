@@ -112,6 +112,20 @@ def _orgs_routers() -> Sequence[APIRouter]:
     return [router]
 
 
+def _apikeys_routers(settings: Settings) -> Sequence[APIRouter]:
+    """Import and build the API key domain's router, which declares its own paths.
+
+    Args:
+        settings: The resolved application settings.
+
+    Returns:
+        The API key domain's routers.
+    """
+    from app.domains.apikeys.router import build_routers  # noqa: PLC0415
+
+    return build_routers(settings)
+
+
 def _alerts_routers() -> Sequence[APIRouter]:
     """Import and return the alert sinks domain's routers.
 
@@ -177,6 +191,12 @@ DOMAINS: Final = composition.DomainRegistry(
             load_routers=_orgs_routers,
             service_name_template=SERVICE_NAME_TEMPLATE,
             repositories=("main",),
+        ),
+        composition.Domain(
+            name="apikeys",
+            title="Watchlamp API keys",
+            load_unprefixed_routers=_apikeys_routers,
+            service_name_template=SERVICE_NAME_TEMPLATE,
         ),
         composition.Domain(
             name="identity",

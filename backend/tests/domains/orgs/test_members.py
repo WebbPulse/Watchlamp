@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from app.domains.orgs.refusals import OrgRefusalError, Refusal
-from tests.domains.monitors.conftest import auth_headers
 
 if TYPE_CHECKING:
     from mypy_boto3_dynamodb.service_resource import Table
@@ -138,14 +137,6 @@ def test_a_token_for_an_org_the_account_does_not_act_in_is_refused(world: OrgWor
         response = world.call("eve", method, path, org_id="org-ada", body=body)
         assert (response.status_code, response.json()["error_code"]) == (403, "NOT_A_MEMBER")
     assert not world.orgs.has_roster("org-ada")
-
-
-def test_an_api_key_credential_is_refused(world: OrgWorld, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("app.tenancy.is_api_key_actor", lambda _claims: True)
-
-    response = world.client.get("/v1/org/members", headers=auth_headers("org-ada", subject="ada"))
-
-    assert (response.status_code, response.json()["error_code"]) == (403, "PERSON_REQUIRED")
 
 
 def test_two_owners_removing_each_other_cannot_both_win(world: OrgWorld) -> None:

@@ -42,6 +42,11 @@ ROUTE_TEMPLATES: Final[Mapping[str, tuple[str, ...]]] = {
         "/v1/org/members",
         "/v1/org/members/{user_id}",
     ),
+    "apikeys": (
+        "/v1/api-keys",
+        "/v1/api-keys/{key_id}",
+        "/v1/api-keys/{key_id}/rotate",
+    ),
     "identity": (
         "/api/auth/.well-known/jwks.json",
         "/api/auth/.well-known/openid-configuration",

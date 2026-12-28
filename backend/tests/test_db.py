@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from webbpulse.dynamodb import create_tables
+from webbpulse.identity.api_keys import API_KEY_TABLE
 
 from app.db import ALL_TABLES, MAIN_TABLE, TTL_ATTRIBUTE
 
@@ -38,19 +39,22 @@ def test_time_to_live_request_enables_expires_at() -> None:
     }
 
 
-def test_all_tables_is_the_single_table() -> None:
-    """The local bootstrap and the test suite create exactly the one table."""
-    assert ALL_TABLES == (MAIN_TABLE,)
+def test_all_tables_is_the_single_table_and_the_api_keys() -> None:
+    """The local bootstrap and the test suite create exactly these two tables."""
+    assert ALL_TABLES == (MAIN_TABLE, API_KEY_TABLE)
 
 
 def test_create_tables_builds_the_table_with_its_ttl(dynamodb_resource: DynamoDBServiceResource) -> None:
-    """Creating the tables twice leaves one table with its keys and TTL enabled.
+    """Creating the tables twice leaves the single table with its keys and TTL enabled.
 
     Args:
         dynamodb_resource: The mocked DynamoDB service resource.
     """
     client = dynamodb_resource.meta.client
-    assert create_tables(client, ALL_TABLES, PREFIX, wait=False, allow_aws=True) == ["watchlamp-staging-main"]
+    assert create_tables(client, ALL_TABLES, PREFIX, wait=False, allow_aws=True) == [
+        "watchlamp-staging-main",
+        "watchlamp-staging-api-keys",
+    ]
     assert create_tables(client, ALL_TABLES, PREFIX, wait=False, allow_aws=True) == []
     table = client.describe_table(TableName="watchlamp-staging-main")["Table"]
     assert table.get("KeySchema") == MAIN_TABLE.key_schema()

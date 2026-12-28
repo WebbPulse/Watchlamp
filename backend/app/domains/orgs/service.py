@@ -20,6 +20,7 @@ from app.domains.identity.addresses import is_reserved_address
 from app.domains.identity.users import new_org_id
 from app.domains.monitors.plans import MAX_SEATS
 from app.domains.orgs.invite_mail import INVITE_TTL
+from app.domains.orgs.membership import membership_of, owner_of
 from app.domains.orgs.models import AcceptedInvite, Invite, InviteCreate, Member, MemberList, Role
 from app.domains.orgs.refusals import OrgRefusalError, Refusal
 from app.domains.orgs.repository import iso
@@ -53,18 +54,6 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def _owner_of(user: WatchlampUser) -> Member:
-    """Describe an account as the owner of an org whose membership was never written.
-
-    Args:
-        user: The account.
-
-    Returns:
-        The membership.
-    """
-    return Member(user_id=user.id, email=user.email_lower, role="owner", joined_at=iso(user.created_at))
-
-
 @dataclass(frozen=True, slots=True)
 class OrgService:
     """Membership and invites of the caller's org.
@@ -95,13 +84,10 @@ class OrgService:
         Raises:
             OrgRefusalError: `NOT_A_MEMBER` when the caller is not, or is no longer, in the org.
         """
-        member = self.repository.member(person.org_id, person.user_id)
-        if member is not None:
-            return member
-        user = self.users.get(person.user_id)
-        if user is None or user.org_id != person.org_id or self.repository.has_roster(person.org_id):
+        member = membership_of(self.repository, self.users, org_id=person.org_id, user_id=person.user_id)
+        if member is None:
             raise OrgRefusalError(Refusal.NOT_A_MEMBER)
-        return _owner_of(user)
+        return member
 
     def _owner(self, person: Person) -> Member:
         """Return the caller's membership, refusing anyone but an owner.
@@ -383,7 +369,7 @@ class OrgService:
             raise OrgRefusalError(Refusal.WRONG_ACCOUNT)
         if self.repository.member(claim.org_id, user.id) is not None:
             raise OrgRefusalError(Refusal.ALREADY_MEMBER)
-        self._write_down(user.org_id, _owner_of(user))
+        self._write_down(user.org_id, owner_of(user))
         role = stored.invite.role
         self.repository.accept(
             claim.org_id,

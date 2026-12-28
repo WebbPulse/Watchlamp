@@ -5,7 +5,7 @@ route added later is covered with no change here. Watchlamp takes the org from t
 credential, never from the path, so no route carries a tenant path parameter: each probe sends
 the owner's resource ids as the intruder, which must answer 403 or 404 and name nothing of the
 owner's. The seeding hook creates a monitor, a status page, an incident, a maintenance window,
-an alert sink and an invite in an org through the API.
+an alert sink, an invite and an API key in an org through the API.
 """
 
 from __future__ import annotations
@@ -304,6 +304,7 @@ def _seed(tenant: Tenant) -> IsolationSeeding:
         )
     )
     invite = _created(owner.request("POST", "/v1/org/invites", json={"email": f"{suffix}@acme.dev"}))
+    key = _created(owner.request("POST", "/v1/api-keys", json={"name": f"CI {suffix}", "scopes": ["read"]}))
     incident_body = incident.get("incident")
     incident_id = _id(incident_body, "incident_id") if isinstance(incident_body, dict) else _id(incident, "incident_id")
     params = {
@@ -314,6 +315,7 @@ def _seed(tenant: Tenant) -> IsolationSeeding:
         "sink_id": _id(sink, "sink_id"),
         "user_id": tenant.owner_user_id,
         "invite_id": _id(invite, "invite_id"),
+        "key_id": _id(key, "key_id"),
         "family_id": f"family-{suffix}",
     }
     return IsolationSeeding(params=params)
