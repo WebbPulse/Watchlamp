@@ -6,6 +6,8 @@ import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+import pytest
+
 from app.domains.incidents.records import Incident, IncidentUpdate, UpdateStatus
 from app.domains.maintenance.models import MaintenanceWindow
 from app.domains.statuspages.models import PageComponent, StatusPage, Theme
@@ -111,13 +113,20 @@ def _incident(  # noqa: PLR0913
     return IncidentHistory(incident=incident, updates=updates)
 
 
-def _window(maintenance_id: str, *, starts: timedelta, components: tuple[str, ...]) -> MaintenanceWindow:
+def _window(
+    maintenance_id: str,
+    *,
+    starts: timedelta,
+    components: tuple[str, ...],
+    description: str = "Upgrading the *database*.",
+) -> MaintenanceWindow:
     """Build a two-hour maintenance window.
 
     Args:
         maintenance_id: The window.
         starts: How long after NOW it opens; negative for one already open.
         components: The monitors it covers.
+        description: The Markdown as the tenant wrote it.
 
     Returns:
         The window.
@@ -126,7 +135,7 @@ def _window(maintenance_id: str, *, starts: timedelta, components: tuple[str, ..
         maintenance_id=maintenance_id,
         org_id=ORG,
         title=f"Window {maintenance_id}",
-        description="Upgrading the *database*.",
+        description=description,
         starts_at=NOW + starts,
         ends_at=NOW + starts + timedelta(hours=2),
         components=components,
@@ -297,6 +306,28 @@ def test_maintenance_on_the_page() -> None:
     ]
     assert [c["status"] for c in document["components"]] == ["maintenance", "operational"]
     assert document["status"] == "maintenance"
+
+
+@pytest.mark.parametrize("starts", [timedelta(hours=1), timedelta(hours=-1)])
+@pytest.mark.parametrize(
+    ("written", "published"),
+    [
+        ("<script>alert(1)</script>", "&lt;script&gt;alert(1)&lt;/script&gt;"),
+        ('<img src=x onerror="alert(1)">', "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"),
+        ("[click](javascript:alert(1))", "[click](#))"),
+        ("go <javascript:alert(1)> now", "go # now"),
+        ("&lt;b&gt;", "&amp;lt;b&amp;gt;"),
+        ("R&D *upgrade*", "R&amp;D *upgrade*"),
+    ],
+)
+def test_a_stored_description_is_sanitized_once_when_published(starts: timedelta, written: str, published: str) -> None:
+    """A description is stored as written, so the document escapes it, in every phase it is shown."""
+    window = _window("w1", starts=starts, components=("mon-api",), description=written)
+
+    first, second = _render(maintenance=[window]), _render(maintenance=[window])
+
+    assert first["maintenance"][0]["description"] == published
+    assert second["maintenance"][0]["description"] == published
 
 
 def test_maintenance_outranks_a_down_signal() -> None:

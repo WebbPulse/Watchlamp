@@ -50,7 +50,7 @@ class MaintenanceCreate(_Strict):
 
     Attributes:
         title: A short public headline.
-        description: Markdown shown on the status page, sanitized before it is stored.
+        description: Markdown shown on the status page, stored as written and sanitized when the page is rendered.
         starts_at: When the window opens, timezone-aware.
         ends_at: When it closes, timezone-aware.
         components: The monitors it covers.
@@ -126,7 +126,7 @@ class MaintenanceWindow(BaseModel):
         maintenance_id: The window's id.
         org_id: The owning org.
         title: The public headline.
-        description: Sanitized Markdown, safe for a public page to render.
+        description: Markdown exactly as the tenant wrote it, untrusted: anything that renders it must sanitize it.
         starts_at: When it opens.
         ends_at: When it closes.
         components: The monitors it covers.

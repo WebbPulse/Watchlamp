@@ -6,7 +6,6 @@ import {
   checkDraft,
   draftFrom,
   EMPTY_DRAFT,
-  unescapeStored,
   type MaintenanceDraft,
 } from './draft';
 
@@ -84,13 +83,13 @@ describe('checkDraft', () => {
   });
 });
 
-describe('unescapeStored', () => {
-  it('undoes one round of escaping and no more', () => {
-    expect(
-      unescapeStored('a &amp; &lt;b&gt; &quot;c&quot; &#x27;d&#x27;')
-    ).toBe(`a & <b> "c" 'd'`);
-    expect(unescapeStored('&amp;lt;')).toBe('&lt;');
-    expect(unescapeStored('&copy;')).toBe('&copy;');
+describe('draftFrom', () => {
+  it('shows a description exactly as stored, entities included', () => {
+    const description = 'a & <b> &amp; &lt;i&gt;';
+
+    expect(draftFrom({ ...FIXTURE_WINDOW, description }).description).toBe(
+      description
+    );
   });
 });
 

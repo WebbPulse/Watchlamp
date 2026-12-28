@@ -1208,7 +1208,7 @@
       },
       "MaintenanceCreate": {
         "additionalProperties": false,
-        "description": "A maintenance window a tenant schedules.\n\nAttributes:\n    title: A short public headline.\n    description: Markdown shown on the status page, sanitized before it is stored.\n    starts_at: When the window opens, timezone-aware.\n    ends_at: When it closes, timezone-aware.\n    components: The monitors it covers.",
+        "description": "A maintenance window a tenant schedules.\n\nAttributes:\n    title: A short public headline.\n    description: Markdown shown on the status page, stored as written and sanitized when the page is rendered.\n    starts_at: When the window opens, timezone-aware.\n    ends_at: When it closes, timezone-aware.\n    components: The monitors it covers.",
         "properties": {
           "components": {
             "items": {
@@ -1383,7 +1383,7 @@
       },
       "MaintenanceWindow": {
         "additionalProperties": false,
-        "description": "A stored maintenance window, as every read returns it.\n\nAttributes:\n    maintenance_id: The window's id.\n    org_id: The owning org.\n    title: The public headline.\n    description: Sanitized Markdown, safe for a public page to render.\n    starts_at: When it opens.\n    ends_at: When it closes.\n    components: The monitors it covers.\n    version: Bumped on every change, for optimistic concurrency.\n    created_at: When it was scheduled.\n    updated_at: When it last changed.",
+        "description": "A stored maintenance window, as every read returns it.\n\nAttributes:\n    maintenance_id: The window's id.\n    org_id: The owning org.\n    title: The public headline.\n    description: Markdown exactly as the tenant wrote it, untrusted: anything that renders it must sanitize it.\n    starts_at: When it opens.\n    ends_at: When it closes.\n    components: The monitors it covers.\n    version: Bumped on every change, for optimistic concurrency.\n    created_at: When it was scheduled.\n    updated_at: When it last changed.",
         "properties": {
           "components": {
             "items": {

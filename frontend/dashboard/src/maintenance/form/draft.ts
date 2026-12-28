@@ -52,30 +52,6 @@ export const EMPTY_DRAFT: MaintenanceDraft = {
   components: [],
 };
 
-/** The entities the API's sanitizer writes, and what each stands for. */
-const ENTITIES: ReadonlyMap<string, string> = new Map([
-  ['&amp;', '&'],
-  ['&lt;', '<'],
-  ['&gt;', '>'],
-  ['&quot;', '"'],
-  ['&#x27;', "'"],
-]);
-
-/**
- * Undoes the entity escaping the API applies when it stores a description, so
- * the author edits what they wrote and saving does not escape it twice. The
- * result is for a text input only: the API escapes it again on save.
- *
- * @param stored - The stored description.
- * @returns The Markdown as written.
- */
-export function unescapeStored(stored: string): string {
-  return stored.replace(
-    /&(?:amp|lt|gt|quot|#x27);/g,
-    (entity) => ENTITIES.get(entity) ?? entity
-  );
-}
-
 /**
  * Fills the form from a stored window.
  *
@@ -85,7 +61,7 @@ export function unescapeStored(stored: string): string {
 export function draftFrom(window: MaintenanceWindow): MaintenanceDraft {
   return {
     title: window.title,
-    description: unescapeStored(window.description),
+    description: window.description,
     startsAt: toLocalInput(window.starts_at),
     endsAt: toLocalInput(window.ends_at),
     components: window.components,
@@ -194,7 +170,7 @@ export function changeFrom(
 ): MaintenanceUpdate | null {
   const changes: Omit<MaintenanceUpdate, 'version'> = {
     ...(body.title === stored.title ? {} : { title: body.title }),
-    ...(body.description === unescapeStored(stored.description).trim()
+    ...(body.description === stored.description
       ? {}
       : { description: body.description }),
     ...(body.starts_at === stored.starts_at
