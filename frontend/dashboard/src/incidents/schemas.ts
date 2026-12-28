@@ -31,6 +31,36 @@ export const incidentPageSchema = z.object({
   total_is_lower_bound: z.boolean().default(false),
 });
 
+/** One update posted on an incident; its body is sanitized Markdown. */
+export const incidentUpdateSchema = z.object({
+  update_id: z.string(),
+  incident_id: z.string(),
+  org_id: z.string(),
+  status: z.enum(['investigating', 'identified', 'monitoring', 'resolved']),
+  body: z.string(),
+  posted_at: z.string(),
+});
+
+/** One page of an incident's updates, newest first. */
+export const incidentUpdatePageSchema = z.object({
+  items: z.array(incidentUpdateSchema),
+  next_cursor: z.string().nullable().default(null),
+  total: z.number().int().nullable().default(null),
+  total_is_lower_bound: z.boolean().default(false),
+});
+
+/** A posted update, with the incident as it stands after it. */
+export const postedUpdateSchema = incidentUpdateSchema.extend({
+  incident: incidentSchema,
+});
+
+/** The body that posts an update against the version last read. */
+export const incidentUpdateCreateSchema = z.object({
+  status: z.enum(['investigating', 'identified', 'monitoring', 'resolved']),
+  body: z.string(),
+  version: z.number().int(),
+});
+
 /** An incident. */
 export type Incident = z.infer<typeof incidentSchema>;
 /** How bad an incident is. */
@@ -39,3 +69,11 @@ export type IncidentSeverity = Incident['severity'];
 export type IncidentStatus = Incident['status'];
 /** One page of incidents. */
 export type IncidentPage = z.infer<typeof incidentPageSchema>;
+/** One update posted on an incident. */
+export type IncidentUpdate = z.infer<typeof incidentUpdateSchema>;
+/** One page of an incident's updates. */
+export type IncidentUpdatePage = z.infer<typeof incidentUpdatePageSchema>;
+/** A posted update, with the incident after it. */
+export type PostedUpdate = z.infer<typeof postedUpdateSchema>;
+/** The body that posts an update. */
+export type IncidentUpdateCreate = z.infer<typeof incidentUpdateCreateSchema>;

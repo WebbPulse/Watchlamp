@@ -1,0 +1,73 @@
+.wl-incident-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wl-space-lg);
+  min-width: 0;
+}
+
+.wl-incident-components {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-update-head,
+.wl-timeline-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wl-space-2xs) var(--wl-space-sm);
+}
+
+.wl-update-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wl-space-md);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wl-update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wl-space-sm);
+}
+
+.wl-update-head .wp-button,
+.wl-update-actions .wp-button {
+  min-height: var(--wl-control-height);
+}
+
+.wl-update-note {
+  margin: 0;
+  color: var(--wl-muted);
+  font-size: var(--wl-size-small);
+}
+
+.wl-timeline {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-timeline-entry {
+  padding: var(--wl-space-sm) 0;
+  border-top: 1px solid var(--wl-line);
+}
+
+.wl-timeline-entry:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.wl-timeline-body {
+  margin: var(--wl-space-2xs) 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
