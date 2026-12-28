@@ -7,6 +7,10 @@ import {
   REDACTED,
   type HeaderRow,
 } from './headerRows';
+import type { TargetOrigin } from './target';
+
+/** The URL still points where the stored one does. */
+const HOME: TargetOrigin = { current: 'https://example.com', isNew: false };
 
 /**
  * A header typed in the form.
@@ -17,7 +21,7 @@ import {
  * @returns The row.
  */
 function typed(name: string, value: string, id = 9): HeaderRow {
-  return { id, name, value, isStored: false };
+  return { id, name, value, isStored: false, valueOrigin: null };
 }
 
 describe('headerRowsFrom', () => {
@@ -25,7 +29,13 @@ describe('headerRowsFrom', () => {
     const rows = headerRowsFrom({ Authorization: 'Bearer leaked' });
 
     expect(rows).toEqual([
-      { id: 0, name: 'Authorization', value: null, isStored: true },
+      {
+        id: 0,
+        name: 'Authorization',
+        value: null,
+        isStored: true,
+        valueOrigin: null,
+      },
     ]);
   });
 });
@@ -48,11 +58,14 @@ describe('checkHeaders', () => {
     });
 
     expect(
-      checkHeaders([
-        kept!,
-        { ...replaced!, value: ' new ' },
-        typed(' X-Added ', 'added'),
-      ]).headers
+      checkHeaders(
+        [
+          kept!,
+          { ...replaced!, value: ' new ', valueOrigin: HOME.current },
+          typed(' X-Added ', 'added'),
+        ],
+        HOME
+      ).headers
     ).toEqual({
       'X-Kept': REDACTED,
       'X-Replaced': 'new',
@@ -63,10 +76,10 @@ describe('checkHeaders', () => {
   it.each(['', 'X Key', 'X-Clé', 'X-Key:', 'host', 'x-stored'])(
     'refuses the name %j',
     (name) => {
-      const { headers, errors } = checkHeaders([
-        typed(name, 'value'),
-        ...headerRowsFrom({ 'X-Stored': REDACTED }),
-      ]);
+      const { headers, errors } = checkHeaders(
+        [typed(name, 'value'), ...headerRowsFrom({ 'X-Stored': REDACTED })],
+        HOME
+      );
 
       expect(headers).toBeNull();
       expect(errors?.get(9)?.name).toBeDefined();
@@ -75,10 +88,10 @@ describe('checkHeaders', () => {
   );
 
   it('refuses the second of two new headers with one name', () => {
-    const { errors } = checkHeaders([
-      typed('X-Key', 'a', 1),
-      typed('x-key', 'b', 2),
-    ]);
+    const { errors } = checkHeaders(
+      [typed('X-Key', 'a', 1), typed('x-key', 'b', 2)],
+      HOME
+    );
 
     expect([...(errors?.keys() ?? [])]).toEqual([2]);
   });
@@ -89,10 +102,13 @@ describe('checkHeaders', () => {
       const [stored] = headerRowsFrom({ 'X-Key': REDACTED });
 
       expect(
-        checkHeaders([{ ...stored!, value }]).errors?.get(0)?.value
+        checkHeaders(
+          [{ ...stored!, value, valueOrigin: HOME.current }],
+          HOME
+        ).errors?.get(0)?.value
       ).toBeDefined();
       expect(
-        checkHeaders([typed('X-Other', value)]).errors?.get(9)?.value
+        checkHeaders([typed('X-Other', value)], HOME).errors?.get(9)?.value
       ).toBeDefined();
     }
   );

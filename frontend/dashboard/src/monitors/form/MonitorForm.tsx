@@ -25,6 +25,7 @@ import type { MonitorCreate } from '../schemas';
 import { Assertions } from './Assertions';
 import {
   checkDraft,
+  draftOrigin,
   MAX_NAME_LENGTH,
   type DraftErrors,
   type MonitorDraft,
@@ -101,6 +102,7 @@ export function MonitorForm({
   const form = useRef<HTMLFormElement>(null);
   const [refusals, setRefusals] = useState(0);
   const checked = checkDraft(draft, stored);
+  const origin = draftOrigin(draft, stored);
   const errors: DraftErrors = {
     ...problem?.fields,
     ...(refusals > 0 && checked.errors !== null ? checked.errors : {}),
@@ -285,9 +287,11 @@ export function MonitorForm({
         <Headers
           rows={draft.headers}
           errors={
-            (refusals > 0 ? checkHeaders(draft.headers).errors : null) ??
-            NO_HEADER_ERRORS
+            (refusals > 0
+              ? checkHeaders(draft.headers, origin).errors
+              : null) ?? NO_HEADER_ERRORS
           }
+          origin={origin}
           refusal={errors.headers}
           onChange={(headers) => {
             edit({ headers });

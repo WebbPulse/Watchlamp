@@ -130,6 +130,139 @@ describe('request headers', () => {
     expect(await sentHeaders(update)).toEqual({});
   });
 
+  it.each([
+    ['scheme', (url: URL) => `http://${url.host}${url.pathname}`],
+    ['host', (url: URL) => `https://other.example.com${url.pathname}`],
+    ['port', (url: URL) => `https://${url.hostname}:8443${url.pathname}`],
+  ])(
+    'asks for a new value as soon as the %s changes, and holds the save',
+    async (_part, move) => {
+      const update = await openEdit();
+      const url = move(new URL(MONITOR.check.url));
+
+      fill(/^URL/, url);
+
+      expect(screen.queryByText('Value set')).not.toBeInTheDocument();
+      expect(
+        screen.getByText('Needs a new value, or remove the header.')
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/saved header values are not kept/)
+      ).toBeInTheDocument();
+      press('Save changes');
+      expect(
+        screen.getByText('Enter a new value or remove this header.')
+      ).toBeInTheDocument();
+      expect(
+        screen.getByLabelText(/^New value for Authorization/)
+      ).toHaveFocus();
+      expect(update).not.toHaveBeenCalled();
+
+      fill(/^New value for Authorization/, 'Bearer new');
+      press('Save changes');
+
+      expect(await sentHeaders(update)).toEqual({
+        Authorization: 'Bearer new',
+      });
+    }
+  );
+
+  it('saves a new origin once the stored header is removed', async () => {
+    const update = await openEdit();
+
+    fill(/^URL/, 'https://other.example.com/health');
+    press('Remove Authorization');
+    expect(
+      screen.queryByText(/saved header values are not kept/)
+    ).not.toBeInTheDocument();
+    press('Save changes');
+
+    expect(await sentHeaders(update)).toEqual({});
+  });
+
+  it('keeps the stored value once the URL is back on its origin', async () => {
+    const update = await openEdit();
+
+    fill(/^URL/, 'https://other.example.com/health');
+    fill(/^New value for Authorization/, 'Bearer for the other host');
+    fill(/^URL/, MONITOR.check.url);
+
+    expect(screen.getByText('Value set')).toBeInTheDocument();
+    expect(
+      screen.queryByText(/saved header values are not kept/)
+    ).not.toBeInTheDocument();
+    fill(/^Timeout/, '9000');
+    press('Save changes');
+
+    expect(await sentHeaders(update)).toEqual({ Authorization: REDACTED });
+  });
+
+  it('never sends a value typed for another host to the original one', async () => {
+    const update = await openEdit();
+
+    press('Replace Authorization');
+    fill(/^URL/, 'https://other.example.com/health');
+    fill(/^New value for Authorization/, 'Bearer for the other host');
+    fill(/^URL/, MONITOR.check.url);
+
+    expect(screen.getByText('Value set')).toBeInTheDocument();
+    fill(/^Timeout/, '9000');
+    press('Save changes');
+
+    expect(await sentHeaders(update)).toEqual({ Authorization: REDACTED });
+  });
+
+  it.each([MONITOR.check.url, 'https://first.example.com/health'])(
+    'asks again when the value was typed for %s and the URL moved on',
+    async (typedFor) => {
+      const update = await openEdit();
+
+      press('Replace Authorization');
+      fill(/^URL/, typedFor);
+      fill(/^New value for Authorization/, 'Bearer for that host');
+      fill(/^URL/, 'https://second.example.com/health');
+
+      expect(screen.getByLabelText(/^New value for Authorization/)).toHaveValue(
+        ''
+      );
+      press('Save changes');
+      expect(
+        screen.getByText('Enter a new value or remove this header.')
+      ).toBeInTheDocument();
+      expect(update).not.toHaveBeenCalled();
+    }
+  );
+
+  it('keeps a value that was replaced before the URL moved and came back', async () => {
+    const update = await openEdit();
+
+    press('Replace Authorization');
+    fill(/^New value for Authorization/, 'Bearer new');
+    fill(/^URL/, 'https://other.example.com/health');
+    expect(
+      screen.queryByRole('button', {
+        name: 'Keep the current value of Authorization',
+      })
+    ).not.toBeInTheDocument();
+    fill(/^URL/, MONITOR.check.url);
+    press('Save changes');
+
+    expect(await sentHeaders(update)).toEqual({ Authorization: 'Bearer new' });
+  });
+
+  it('asks for nothing when the origin is the same', async () => {
+    const update = await openEdit();
+    const { hostname } = new URL(MONITOR.check.url);
+    const url = `HTTPS://${hostname.toUpperCase()}:443/other?deep=1`;
+
+    fill(/^URL/, url);
+
+    expect(screen.getByText('Value set')).toBeInTheDocument();
+    press('Save changes');
+
+    expect(await sentHeaders(update)).toEqual({ Authorization: REDACTED });
+  });
+
   it('adds a header to a new monitor, once it is complete', async () => {
     const api = createFixtureApi({ delayMs: 0 });
     const create = vi.spyOn(api.monitorChanges, 'create');

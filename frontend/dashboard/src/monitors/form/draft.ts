@@ -9,7 +9,7 @@ import {
   type ExpectationDraft,
 } from './expectations';
 import { checkHeaders, headerRowsFrom, type HeaderRow } from './headerRows';
-import { checkTarget } from './target';
+import { checkTarget, targetOrigin, type TargetOrigin } from './target';
 
 /** The longest name the API takes. */
 export const MAX_NAME_LENGTH = 200;
@@ -88,6 +88,20 @@ export function draftFrom(monitor: Monitor): MonitorDraft {
 }
 
 /**
+ * Finds where the draft's URL points, next to where the stored one does.
+ *
+ * @param draft - The draft.
+ * @param stored - The monitor being edited, or null for a new one.
+ * @returns The origin the header values would be sent to.
+ */
+export function draftOrigin(
+  draft: MonitorDraft,
+  stored: Monitor | null
+): TargetOrigin {
+  return targetOrigin(draft.url.trim(), stored?.check.url ?? null);
+}
+
+/**
  * Reads a whole number within bounds from an input.
  *
  * @param value - What the input holds.
@@ -118,7 +132,7 @@ export function checkDraft(
   stored: Monitor | null
 ): CheckedDraft {
   const expectations = checkExpectations(draft);
-  const { headers } = checkHeaders(draft.headers);
+  const { headers } = checkHeaders(draft.headers, draftOrigin(draft, stored));
   const errors: DraftErrors = { ...expectations.errors };
   const name = draft.name.trim();
   const url = draft.url.trim();
