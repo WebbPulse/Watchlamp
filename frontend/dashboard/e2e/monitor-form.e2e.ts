@@ -138,6 +138,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Add header' }).click();
     await page.getByRole('button', { name: 'Create monitor' }).click();
     await expect(page.getByText('Enter a name.')).toBeVisible();
+    await expect(page.getByText('Enter a header name.')).toBeVisible();
     await expect(page.getByText('Enter the expected value.')).toBeVisible();
 
     await expect(page.locator('html')).toHaveAttribute(

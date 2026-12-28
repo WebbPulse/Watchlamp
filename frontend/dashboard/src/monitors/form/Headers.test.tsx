@@ -139,6 +139,8 @@ describe('request headers', () => {
 
     press('Add header');
     expect(screen.getByLabelText(/^Header/)).toHaveFocus();
+    press('Create monitor');
+    expect(screen.getByText('Enter a header name.')).toBeInTheDocument();
     fill(/^Header/, 'X-Api-Key');
     press('Create monitor');
     expect(screen.getByText('Enter a value.')).toBeInTheDocument();

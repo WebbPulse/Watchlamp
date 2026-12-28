@@ -78,7 +78,7 @@ export function addHeaderRow(rows: readonly HeaderRow[]): readonly HeaderRow[] {
  */
 function nameError(name: string, isRepeated: boolean): string | undefined {
   if (name === '') {
-    return 'Enter a name.';
+    return 'Enter a header name.';
   }
   if (!HEADER_NAME.test(name)) {
     return 'Use letters, digits and hyphens, without spaces.';
