@@ -9,6 +9,7 @@ import type { WatchlampApi } from './api/client';
 import type { StatusPagesApi } from './api/statusPages';
 import { App } from './App';
 import type { MaintenanceApi } from './maintenance/api';
+import type { MonitorChangesApi } from './monitors/api';
 
 /** The API origin the tests bind the dashboard to. */
 export const TEST_API_BASE_URL = 'https://api.example.test';
@@ -19,6 +20,13 @@ export const unusedMaintenanceApi: MaintenanceApi = {
   get: () => Promise.reject(new Error('not used')),
   update: () => Promise.reject(new Error('not used')),
   cancel: () => Promise.reject(new Error('not used')),
+};
+
+/** A client that refuses every monitor change, for tests that make none. */
+export const unusedMonitorChangesApi: MonitorChangesApi = {
+  create: () => Promise.reject(new Error('not used')),
+  update: () => Promise.reject(new Error('not used')),
+  remove: () => Promise.reject(new Error('not used')),
 };
 
 /**

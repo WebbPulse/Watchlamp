@@ -15,6 +15,7 @@ import { createFixtureAlertsApi } from '../alerts/fixtureAlerts';
 import { monitorSchema, type Monitor, type MonitorPage } from '../api/schemas';
 import { createFixtureStatusPages } from './fixtureStatusPages';
 import { createFixtureMaintenance } from './fixtureMaintenance';
+import { createFixtureMonitorChanges } from './fixtureMonitorChanges';
 import { fixtureError, settle } from './answers';
 
 /** Which canned situation the fixture source plays. */
@@ -265,7 +266,7 @@ export function createFixtureApi(
 ): WatchlampApi {
   const scenario = options.scenario ?? 'default';
   const delayMs = options.delayMs ?? 250;
-  const monitors = monitorsFor(scenario);
+  let monitors = monitorsFor(scenario);
 
   return {
     source: 'fixture',
@@ -286,6 +287,14 @@ export function createFixtureApi(
       },
     }),
     alerts: createFixtureAlertsApi({ scenario, delayMs }),
+    monitorChanges: createFixtureMonitorChanges({
+      delayMs,
+      isFailing: scenario === 'error',
+      read: () => monitors,
+      write: (next) => {
+        monitors = [...next].sort(compareInListOrder);
+      },
+    }),
     async listMonitors(list: ListOptions = {}): Promise<MonitorPage> {
       await settle(delayMs, list.signal);
       if (scenario === 'error') {

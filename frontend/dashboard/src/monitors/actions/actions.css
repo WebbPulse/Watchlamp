@@ -1,0 +1,25 @@
+.wl-monitor-actions {
+  grid-row: 1;
+  grid-column: 4;
+}
+
+.wl-group[data-group='quiet'] .wl-monitor-actions {
+  grid-column: 3;
+}
+
+.wl-monitor-problem {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  min-width: 0;
+  color: var(--wl-state-down);
+  font-size: var(--wl-size-small);
+}
+
+@media (max-width: 640px) {
+  .wl-monitor-actions {
+    grid-column: 3;
+  }
+}
