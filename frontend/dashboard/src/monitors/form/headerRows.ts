@@ -16,6 +16,11 @@ export interface HeaderRow {
   readonly value: string | null;
   /** Whether the API already holds a value under this name. */
   readonly isStored: boolean;
+  /**
+   * Whether the value was typed only because the URL's origin changed. It
+   * gives way to the stored value when the URL goes back.
+   */
+  readonly isForNewOrigin: boolean;
 }
 
 /** The message under each input of a row that needs fixing. */
@@ -55,6 +60,7 @@ export function headerRowsFrom(
     name,
     value: null,
     isStored: true,
+    isForNewOrigin: false,
   }));
 }
 
@@ -66,7 +72,24 @@ export function headerRowsFrom(
  */
 export function addHeaderRow(rows: readonly HeaderRow[]): readonly HeaderRow[] {
   const id = Math.max(-1, ...rows.map((row) => row.id)) + 1;
-  return [...rows, { id, name: '', value: '', isStored: false }];
+  return [
+    ...rows,
+    { id, name: '', value: '', isStored: false, isForNewOrigin: false },
+  ];
+}
+
+/**
+ * Reads a row for the URL the form holds: on the stored origin, a value typed
+ * for another one is set aside and the stored value is kept.
+ *
+ * @param row - The row.
+ * @param isNewOrigin - Whether the URL's origin differs from the stored one.
+ * @returns The row to show and send.
+ */
+export function rowAt(row: HeaderRow, isNewOrigin: boolean): HeaderRow {
+  return row.isForNewOrigin && !isNewOrigin
+    ? { ...row, value: null, isForNewOrigin: false }
+    : row;
 }
 
 /**
@@ -110,24 +133,35 @@ function valueError(value: string): string | undefined {
 /**
  * Checks the rows and builds the headers to send. The API replaces the whole
  * set: a kept header goes back as the mask, which keeps its stored value, and
- * one left out is removed.
+ * one left out is removed. On a new origin the API keeps no stored value, so
+ * every stored header needs a new one.
  *
  * @param rows - The rows.
+ * @param isNewOrigin - Whether the URL's origin differs from the stored one.
  * @returns The headers, or the messages to show.
  */
-export function checkHeaders(rows: readonly HeaderRow[]): CheckedHeaders {
+export function checkHeaders(
+  rows: readonly HeaderRow[],
+  isNewOrigin: boolean
+): CheckedHeaders {
   const errors = new Map<number, HeaderRowErrors>();
   const stored = rows.filter((row) => row.isStored);
   const seen = new Set(stored.map((row) => row.name.toLowerCase()));
   const headers: [string, string][] = [];
-  for (const row of rows) {
+  for (const held of rows) {
+    const row = rowAt(held, isNewOrigin);
     const name = row.isStored ? row.name : row.name.trim();
     const value = row.value === null ? REDACTED : row.value.trim();
+    const isMissing =
+      row.isStored && isNewOrigin && (row.value ?? '').trim() === '';
+    const typedError = row.value === null ? undefined : valueError(value);
     const problems = {
       name: row.isStored
         ? undefined
         : nameError(name, seen.has(name.toLowerCase())),
-      value: row.value === null ? undefined : valueError(value),
+      value: isMissing
+        ? 'Enter a new value or remove this header.'
+        : typedError,
     };
     if (problems.name !== undefined || problems.value !== undefined) {
       errors.set(row.id, problems);

@@ -17,7 +17,7 @@ import {
  * @returns The row.
  */
 function typed(name: string, value: string, id = 9): HeaderRow {
-  return { id, name, value, isStored: false };
+  return { id, name, value, isStored: false, isForNewOrigin: false };
 }
 
 describe('headerRowsFrom', () => {
@@ -25,7 +25,13 @@ describe('headerRowsFrom', () => {
     const rows = headerRowsFrom({ Authorization: 'Bearer leaked' });
 
     expect(rows).toEqual([
-      { id: 0, name: 'Authorization', value: null, isStored: true },
+      {
+        id: 0,
+        name: 'Authorization',
+        value: null,
+        isStored: true,
+        isForNewOrigin: false,
+      },
     ]);
   });
 });
@@ -48,11 +54,10 @@ describe('checkHeaders', () => {
     });
 
     expect(
-      checkHeaders([
-        kept!,
-        { ...replaced!, value: ' new ' },
-        typed(' X-Added ', 'added'),
-      ]).headers
+      checkHeaders(
+        [kept!, { ...replaced!, value: ' new ' }, typed(' X-Added ', 'added')],
+        false
+      ).headers
     ).toEqual({
       'X-Kept': REDACTED,
       'X-Replaced': 'new',
@@ -63,10 +68,10 @@ describe('checkHeaders', () => {
   it.each(['', 'X Key', 'X-Clé', 'X-Key:', 'host', 'x-stored'])(
     'refuses the name %j',
     (name) => {
-      const { headers, errors } = checkHeaders([
-        typed(name, 'value'),
-        ...headerRowsFrom({ 'X-Stored': REDACTED }),
-      ]);
+      const { headers, errors } = checkHeaders(
+        [typed(name, 'value'), ...headerRowsFrom({ 'X-Stored': REDACTED })],
+        false
+      );
 
       expect(headers).toBeNull();
       expect(errors?.get(9)?.name).toBeDefined();
@@ -75,10 +80,10 @@ describe('checkHeaders', () => {
   );
 
   it('refuses the second of two new headers with one name', () => {
-    const { errors } = checkHeaders([
-      typed('X-Key', 'a', 1),
-      typed('x-key', 'b', 2),
-    ]);
+    const { errors } = checkHeaders(
+      [typed('X-Key', 'a', 1), typed('x-key', 'b', 2)],
+      false
+    );
 
     expect([...(errors?.keys() ?? [])]).toEqual([2]);
   });
@@ -89,10 +94,10 @@ describe('checkHeaders', () => {
       const [stored] = headerRowsFrom({ 'X-Key': REDACTED });
 
       expect(
-        checkHeaders([{ ...stored!, value }]).errors?.get(0)?.value
+        checkHeaders([{ ...stored!, value }], false).errors?.get(0)?.value
       ).toBeDefined();
       expect(
-        checkHeaders([typed('X-Other', value)]).errors?.get(9)?.value
+        checkHeaders([typed('X-Other', value)], false).errors?.get(9)?.value
       ).toBeDefined();
     }
   );

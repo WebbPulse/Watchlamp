@@ -36,6 +36,22 @@ function isLocalHostname(hostname: string): boolean {
 }
 
 /**
+ * Whether two URLs differ in scheme, host or port, which is when the API stops
+ * keeping stored header values. A URL that cannot be read yet has not moved.
+ *
+ * @param from - The URL the stored values are sent to.
+ * @param to - The URL as it is typed.
+ * @returns True when the stored values would go somewhere else.
+ */
+export function hasNewOrigin(from: string, to: string): boolean {
+  return (
+    URL.canParse(from) &&
+    URL.canParse(to) &&
+    new URL(from).origin !== new URL(to).origin
+  );
+}
+
+/**
  * Finds what is wrong with a target URL.
  *
  * @param value - The URL, trimmed.

@@ -6,6 +6,7 @@ import {
   addHeaderRow,
   type HeaderRow,
   type HeaderRowErrors,
+  rowAt,
 } from './headerRows';
 
 /** Props for {@link Headers}. */
@@ -14,6 +15,8 @@ export interface HeadersProps {
   readonly rows: readonly HeaderRow[];
   /** The messages to show, by row id. */
   readonly errors: ReadonlyMap<number, HeaderRowErrors>;
+  /** Whether the URL's origin differs from the stored one. */
+  readonly isNewOrigin: boolean;
   /** Why the API refused the headers, if it did. */
   readonly refusal: string | undefined;
   /** Called with the rows after an edit. */
@@ -26,6 +29,8 @@ interface HeaderRowFieldsProps {
   readonly row: HeaderRow;
   /** What needs fixing in it. */
   readonly errors: HeaderRowErrors | undefined;
+  /** Whether its stored value cannot be kept, because the URL has moved. */
+  readonly isNewOrigin: boolean;
   /** Called with the header after an edit. */
   readonly onChange: (row: HeaderRow) => void;
   /** Called to take the header off the monitor. */
@@ -34,17 +39,20 @@ interface HeaderRowFieldsProps {
 
 /**
  * One header. A stored one shows its name and that a value is set, never the
- * value, with buttons to replace or remove it.
+ * value, with buttons to replace or remove it. Once the URL's origin changes it
+ * asks for a new value instead.
  *
  * @param props - The header, its errors and the handlers.
  * @returns The list item.
  */
 function HeaderRowFields({
-  row,
+  row: held,
   errors,
+  isNewOrigin,
   onChange,
   onRemove,
 }: HeaderRowFieldsProps) {
+  const row = rowAt(held, isNewOrigin);
   const valueInput = useRef<HTMLInputElement>(null);
   const replaceButton = useRef<HTMLButtonElement>(null);
   const label = row.name.trim() === '' ? 'new header' : row.name.trim();
@@ -74,7 +82,7 @@ function HeaderRowFields({
     </Button>
   );
 
-  if (row.value === null) {
+  if (row.value === null && !isNewOrigin) {
     return (
       <li className="wl-monitor-header" data-stored>
         <span className="wl-monitor-header-name wl-break">{row.name}</span>
@@ -119,6 +127,11 @@ function HeaderRowFields({
       <Field
         label={row.isStored ? `New value for ${row.name}` : 'Value'}
         required
+        hint={
+          row.isStored && isNewOrigin
+            ? 'Needs a new value, or remove the header.'
+            : undefined
+        }
         error={errors?.value}
       >
         {(control) => (
@@ -132,13 +145,17 @@ function HeaderRowFields({
             data-lpignore="true"
             value={row.value ?? ''}
             onChange={(event) => {
-              onChange({ ...row, value: event.target.value });
+              onChange({
+                ...row,
+                value: event.target.value,
+                isForNewOrigin: row.isForNewOrigin || row.value === null,
+              });
             }}
           />
         )}
       </Field>
       <span className="wl-monitor-header-actions">
-        {row.isStored ? (
+        {row.isStored && !isNewOrigin ? (
           <Button
             type="button"
             variant="ghost"
@@ -163,7 +180,13 @@ function HeaderRowFields({
  * @param props - The headers, what needs fixing and the change handler.
  * @returns The section.
  */
-export function Headers({ rows, errors, refusal, onChange }: HeadersProps) {
+export function Headers({
+  rows,
+  errors,
+  isNewOrigin,
+  refusal,
+  onChange,
+}: HeadersProps) {
   const headingId = useId();
   const list = useRef<HTMLUListElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -177,9 +200,19 @@ export function Headers({ rows, errors, refusal, onChange }: HeadersProps) {
       <h2 id={headingId} className="wl-section-title">
         Request headers
       </h2>
-      <p className="wl-channel-note">
-        Sent with every check. A saved value is never shown again.
-      </p>
+      <div>
+        <p className="wl-channel-note">
+          Sent with every check. A saved value is never shown again.
+        </p>
+        <div role="status">
+          {isNewOrigin && rows.some((row) => row.isStored) ? (
+            <p className="wl-channel-note">
+              The URL now points somewhere else, so saved header values are not
+              kept.
+            </p>
+          ) : null}
+        </div>
+      </div>
       {refusal === undefined ? null : (
         <p className="wl-problem" role="alert">
           {refusal}
@@ -192,6 +225,7 @@ export function Headers({ rows, errors, refusal, onChange }: HeadersProps) {
               key={row.id}
               row={row}
               errors={errors.get(row.id)}
+              isNewOrigin={isNewOrigin}
               onChange={(changed) => {
                 onChange(
                   rows.map((item) => (item.id === row.id ? changed : item))
