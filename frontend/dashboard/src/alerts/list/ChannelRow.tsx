@@ -1,16 +1,37 @@
 import { ConfirmDialog, Button, Switch } from '@webbpulse/ui';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import { StatusGlyph } from '../../../../brand/StatusGlyph';
 import { useWatchlampApi } from '../../api/context';
+import { CHANNEL_FORMS } from '../channel/forms';
 import {
   cacheChannel,
   CHANNEL_LABELS,
+  channelPagePath,
   explainFailedChange,
   isGone,
   uncacheChannel,
 } from '../channels';
 import type { AlertChannel } from '../schemas';
+
+/**
+ * Says what kind of channel it is, and for email how many recipients agreed to
+ * receive alerts, since the others get none.
+ *
+ * @param channel - The channel.
+ * @returns The line under the channel's name.
+ */
+function describeKind(channel: AlertChannel): string {
+  const label = CHANNEL_LABELS[channel.type];
+  if (!('recipient_status' in channel)) {
+    return label;
+  }
+  const confirmed = channel.recipient_status.filter(
+    ({ status }) => status === 'confirmed'
+  ).length;
+  return `${label}, ${String(confirmed)} of ${String(channel.recipient_status.length)} confirmed`;
+}
 
 /** Props for {@link ChannelRow}. */
 export interface ChannelRowProps {
@@ -95,8 +116,14 @@ export function ChannelRow({ channel, onDeleted }: ChannelRowProps) {
   return (
     <li className="wl-channel" data-stopped={stoppedBecause !== null}>
       <div className="wl-channel-text">
-        <span className="wl-channel-name wl-break">{channel.name}</span>
-        <span className="wl-channel-type">{CHANNEL_LABELS[channel.type]}</span>
+        <span className="wl-channel-name wl-break">
+          {CHANNEL_FORMS[channel.type] === undefined ? (
+            channel.name
+          ) : (
+            <Link to={channelPagePath(channel.sink_id)}>{channel.name}</Link>
+          )}
+        </span>
+        <span className="wl-channel-type">{describeKind(channel)}</span>
       </div>
       <span
         className="wl-state"

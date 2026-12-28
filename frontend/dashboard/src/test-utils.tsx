@@ -90,7 +90,10 @@ export function unreadAlertsApi(): AlertsApi {
   const refuse = () => Promise.reject(new Error('not used'));
   return {
     listChannels: refuse,
+    createChannel: refuse,
+    getChannel: refuse,
     updateChannel: refuse,
     deleteChannel: refuse,
+    resendConfirmation: refuse,
   };
 }

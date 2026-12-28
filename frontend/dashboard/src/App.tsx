@@ -4,6 +4,8 @@ import { AuthProvider } from '@webbpulse/auth/react';
 import { RequireAuth, RequireGuest } from '@webbpulse/auth/react-router';
 import { Navigate, Route, Routes } from 'react-router-dom';
 
+import { ChannelPage } from './alerts/channel/ChannelPage';
+import { NewChannelPage } from './alerts/channel/NewChannelPage';
 import { ALERTS_PATH } from './alerts/channels';
 import { AlertChannelsPage } from './alerts/list/AlertChannelsPage';
 import type { WatchlampApi } from './api/client';
@@ -103,6 +105,14 @@ export function App({ api, auth, apiBaseUrl }: AppProps) {
                 element={<MonitorDetailPage />}
               />
               <Route path={ALERTS_PATH} element={<AlertChannelsPage />} />
+              <Route
+                path={`${ALERTS_PATH}/new/:type`}
+                element={<NewChannelPage />}
+              />
+              <Route
+                path={`${ALERTS_PATH}/:sinkId`}
+                element={<ChannelPage />}
+              />
               <Route
                 path={STATUS_PAGES_PATH}
                 element={<StatusPageListPage />}
