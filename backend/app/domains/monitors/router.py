@@ -10,13 +10,13 @@ request, and no response ever carries one: every read shows them redacted.
 
 from datetime import UTC, date, datetime
 from functools import partial
-from typing import Annotated, Final, Self
+from typing import Annotated, Final, Self, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_key, now_iso
 from webbpulse.identity.crypto import MasterKeyUnavailable, SealedSecret, SecretEnvelope
-from webbpulse.listing import PagedResponse, include_total_query
+from webbpulse.listing import ListTotal, PagedResponse
 from webbpulse.pagination import PageResult
 
 from app.crypto import master_key_source
@@ -24,8 +24,8 @@ from app.domains.checks.models import CheckConfig, Outcome
 from app.domains.checks.results import ResultEntry, ResultQuery, ResultRepository, result_repository
 from app.domains.incidents.repository import incident_repository
 from app.domains.monitors import service
-from app.domains.monitors.listing import MonitorListing, MonitorPosition
-from app.domains.monitors.models import Monitor, MonitorCreate, MonitorUpdate, StoredMonitor
+from app.domains.monitors.listing import STATE_RANKS, MonitorFilter, MonitorListing, MonitorPosition
+from app.domains.monitors.models import Monitor, MonitorCreate, MonitorStatus, MonitorUpdate, StoredMonitor
 from app.domains.monitors.plans import PlanLimitExceededError, check_interval
 from app.domains.monitors.repository import (
     MonitorConflictError,
@@ -54,6 +54,10 @@ VERSION_CONFLICT: Final = "VERSION_CONFLICT"
 INVALID_CURSOR: Final = "INVALID_CURSOR"
 INVALID_HEADERS: Final = "INVALID_HEADERS"
 SECRETS_UNAVAILABLE: Final = "SECRETS_UNAVAILABLE"
+ANY_STATE: Final = "|".join(get_args(MonitorStatus))
+STATES_PATTERN: Final = f"^({ANY_STATE})(,({ANY_STATE}))*$"
+"""One or more monitor states, separated by commas."""
+MAX_SEARCH_LENGTH: Final = 200
 
 
 class MonitorPage(PagedResponse[Monitor]):
@@ -62,6 +66,37 @@ class MonitorPage(PagedResponse[Monitor]):
 
 class CheckResultPage(PagedResponse[ResultEntry]):
     """One page of check results, the cursor for the next and, on the first page, the total."""
+
+
+class MonitorListParams(BaseModel):
+    """The query parameters that choose which of the caller's monitors to list.
+
+    Attributes:
+        state: Only monitors in one of these states, separated by commas.
+        q: Only monitors whose name or URL contains this, without case.
+        limit: The page size.
+        cursor: The `next_cursor` of the previous page, or None for the first.
+        include_total: Whether to count the monitors on the first page.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    state: str | None = Field(default=None, pattern=STATES_PATTERN, max_length=200, examples=["down,degraded"])
+    q: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_SEARCH_LENGTH)] | None = (
+        None
+    )
+    limit: int = Field(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE)
+    cursor: str | None = Field(default=None, max_length=4096)
+    include_total: bool = True
+
+    def only(self) -> MonitorFilter:
+        """Return the filter to list by.
+
+        Returns:
+            The monitor filter.
+        """
+        asked = self.state.split(",") if self.state is not None else []
+        return MonitorFilter(states=frozenset(state for state in STATE_RANKS if state in asked), text=self.q)
 
 
 class ResultListParams(BaseModel):
@@ -200,7 +235,6 @@ Rollups = Annotated[RollupRepository, Depends(get_rollup_repository)]
 Today = Annotated[date, Depends(get_today)]
 Shards = Annotated[ShardMembership, Depends(get_shard_membership)]
 Envelope = Annotated[SecretEnvelope, Depends(get_header_envelope)]
-IncludeTotal = Annotated[bool, Depends(include_total_query)]
 
 
 def _found(repository: MonitorRepository, org_id: str, monitor_id: str) -> StoredMonitor:
@@ -330,13 +364,7 @@ def create_monitor(body: MonitorCreate, org_id: OrgId, repository: Repo, shards:
 
 
 @router.get("")
-def list_monitors(
-    org_id: OrgId,
-    listing: Listing,
-    include_total: IncludeTotal,
-    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
-    cursor: Annotated[str | None, Query(max_length=4096)] = None,
-) -> MonitorPage:
+def list_monitors(params: Annotated[MonitorListParams, Query()], org_id: OrgId, listing: Listing) -> MonitorPage:
     """List the caller's monitors one page at a time, problems first.
 
     Down monitors come first, then degraded, then up, then paused ones and those waiting on
@@ -344,31 +372,39 @@ def list_monitors(
     monitor that keeps its state and name exactly once. One that goes down after the first
     page was read moves ahead of the cursor, so read the first page again to see it.
 
+    `state` and `q` narrow the list, and the total then counts only the monitors that match.
+    A cursor resumes only the filter it was issued for.
+
     Args:
+        params: The filters and the page to read.
         org_id: The caller's org.
         listing: The monitors with their current state, in order, and their count.
-        include_total: Whether to count the list on the first page, `?include_total`.
-        limit: The page size.
-        cursor: The `next_cursor` of the previous page, or None for the first.
 
     Returns:
         One page of monitors, with header values redacted, the next cursor and, on the first page, the list's total.
 
     Raises:
-        HTTPException: 400 when the cursor is malformed or was issued to another org.
+        HTTPException: 400 when the cursor is malformed or was issued to another org or filter.
     """
+    only = params.only()
+    filtered = only.scope()
+    scope = f"{org_id}#{filtered}" if filtered else org_id
     try:
-        start_key = decode_start_key(cursor, scope=org_id)
+        start_key = decode_start_key(params.cursor, scope=scope)
         after = MonitorPosition.from_key(start_key) if start_key is not None else None
     except InvalidStartKey as error:
         raise _error(status.HTTP_400_BAD_REQUEST, INVALID_CURSOR, str(error)) from error
-    monitors, last = listing.page(org_id, limit=limit, after=after)
+    listed = listing.page(org_id, limit=params.limit, after=after, only=only)
+    last = listed.resume_after
     page = PageResult(
-        items=[monitor.redacted() for monitor in monitors],
-        next_cursor=encode_start_key(last.to_key() if last is not None else None, scope=org_id),
+        items=[monitor.redacted() for monitor in listed.monitors],
+        next_cursor=encode_start_key(last.to_key() if last is not None else None, scope=scope),
     )
     return MonitorPage.from_result(
-        page, request_cursor=cursor, total=partial(listing.total, org_id), include_total=include_total
+        page,
+        request_cursor=params.cursor,
+        total=partial(ListTotal.exact, listed.matching) if filtered else partial(listing.total, org_id),
+        include_total=params.include_total,
     )
 
 
