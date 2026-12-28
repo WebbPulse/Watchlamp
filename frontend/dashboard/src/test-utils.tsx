@@ -35,6 +35,7 @@ export const unusedMonitorChangesApi: MonitorChangesApi = {
 export const unusedIncidentsApi: IncidentsApi = {
   list: () => Promise.reject(new Error('not used')),
   get: () => Promise.reject(new Error('not used')),
+  declare: () => Promise.reject(new Error('not used')),
   updates: () => Promise.reject(new Error('not used')),
   postUpdate: () => Promise.reject(new Error('not used')),
 };

@@ -1,6 +1,6 @@
 import { Count, type InfiniteListResult } from '@webbpulse/api-client/react';
 import { RelativeTime } from '@webbpulse/app-shell/time';
-import { Tabs } from '@webbpulse/ui';
+import { Button, Tabs } from '@webbpulse/ui';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import { PageHeader } from '../components/PageHeader';
@@ -13,7 +13,7 @@ import {
 } from './display';
 import { IncidentBadges } from './IncidentBadges';
 import './incidents.css';
-import { incidentPath } from './paths';
+import { incidentPath, NEW_INCIDENT_PATH } from './paths';
 import type { Incident } from './schemas';
 import { useIncidents } from './useIncidents';
 import { useMonitorNames } from './useMonitorNames';
@@ -213,6 +213,11 @@ export function IncidentListPage() {
       <PageHeader
         title="Incidents"
         description="What went wrong, what is affected and what has been fixed."
+        aside={
+          <Button asChild>
+            <Link to={NEW_INCIDENT_PATH}>Declare incident</Link>
+          </Button>
+        }
       />
       <Tabs<IncidentState>
         label="Incidents by state"

@@ -16,7 +16,12 @@ import { SignInPage } from './auth/SignInPage';
 import { AppFrame } from './components/AppFrame';
 import { IncidentDetailPage } from './incidents/detail/IncidentDetailPage';
 import { IncidentListPage } from './incidents/IncidentListPage';
-import { INCIDENT_PATH, INCIDENTS_PATH } from './incidents/paths';
+import { NewIncidentPage } from './incidents/new/NewIncidentPage';
+import {
+  INCIDENT_PATH,
+  INCIDENTS_PATH,
+  NEW_INCIDENT_PATH,
+} from './incidents/paths';
 import { ContactPage } from './legal/ContactPage';
 import { CONTACT_PATH, PRIVACY_PATH, TERMS_PATH } from './legal/facts';
 import { PrivacyPage } from './legal/PrivacyPage';
@@ -114,6 +119,7 @@ export function App({ api, auth, apiBaseUrl }: AppProps) {
                 element={<MonitorDetailPage />}
               />
               <Route path={INCIDENTS_PATH} element={<IncidentListPage />} />
+              <Route path={NEW_INCIDENT_PATH} element={<NewIncidentPage />} />
               <Route path={INCIDENT_PATH} element={<IncidentDetailPage />} />
               <Route path={ALERTS_PATH} element={<AlertChannelsPage />} />
               <Route

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import openapi from '../../../../backend/openapi.json';
 import { INCIDENT_ROUTES } from '../incidents/api';
 import {
+  incidentCreateSchema,
   incidentPageSchema,
   incidentSchema,
   incidentUpdateCreateSchema,
@@ -116,6 +117,7 @@ describe('the dashboard schemas match backend/openapi.json', () => {
     ['MaintenanceCreate', maintenanceCreateSchema],
     ['MaintenanceUpdate', maintenanceUpdateSchema],
     ['Incident', incidentSchema],
+    ['IncidentCreate', incidentCreateSchema],
     ['IncidentPage', incidentPageSchema],
     ['IncidentUpdate', incidentUpdateSchema],
     ['IncidentUpdatePage', incidentUpdatePageSchema],
