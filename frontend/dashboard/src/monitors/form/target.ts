@@ -35,20 +35,42 @@ function isLocalHostname(hostname: string): boolean {
   );
 }
 
+/** Where the URL in the form points, next to where the stored one does. */
+export interface TargetOrigin {
+  /** Its scheme, host and port, or null while the URL cannot be read. */
+  readonly current: string | null;
+  /** Whether the API would refuse to keep stored header values there. */
+  readonly isNew: boolean;
+}
+
 /**
- * Whether two URLs differ in scheme, host or port, which is when the API stops
- * keeping stored header values. A URL that cannot be read yet has not moved.
+ * Reads the scheme, host and port that decide who receives a request.
  *
- * @param from - The URL the stored values are sent to.
- * @param to - The URL as it is typed.
- * @returns True when the stored values would go somewhere else.
+ * @param url - The URL as it is typed.
+ * @returns The origin, or null when the URL cannot be read.
  */
-export function hasNewOrigin(from: string, to: string): boolean {
-  return (
-    URL.canParse(from) &&
-    URL.canParse(to) &&
-    new URL(from).origin !== new URL(to).origin
-  );
+function originOf(url: string): string | null {
+  return URL.canParse(url) ? new URL(url).origin : null;
+}
+
+/**
+ * Compares the origin of the URL in the form with the stored one. A URL that
+ * cannot be read yet has not moved.
+ *
+ * @param url - The URL as it is typed.
+ * @param storedUrl - The stored URL, or null for a new monitor.
+ * @returns Where the URL points.
+ */
+export function targetOrigin(
+  url: string,
+  storedUrl: string | null
+): TargetOrigin {
+  const current = originOf(url);
+  return {
+    current,
+    isNew:
+      storedUrl !== null && current !== null && current !== originOf(storedUrl),
+  };
 }
 
 /**

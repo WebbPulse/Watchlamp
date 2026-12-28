@@ -1,5 +1,7 @@
 /** What the monitor form holds, checks and sends about request headers. */
 
+import type { TargetOrigin } from './target';
+
 /**
  * What the API answers instead of a header's value, and what it takes back to
  * mean "keep the stored value".
@@ -17,10 +19,10 @@ export interface HeaderRow {
   /** Whether the API already holds a value under this name. */
   readonly isStored: boolean;
   /**
-   * Whether the value was typed only because the URL's origin changed. It
-   * gives way to the stored value when the URL goes back.
+   * The origin the URL had when the value was last typed, or null when nothing
+   * was typed or the URL could not be read.
    */
-  readonly isForNewOrigin: boolean;
+  readonly valueOrigin: string | null;
 }
 
 /** The message under each input of a row that needs fixing. */
@@ -60,7 +62,7 @@ export function headerRowsFrom(
     name,
     value: null,
     isStored: true,
-    isForNewOrigin: false,
+    valueOrigin: null,
   }));
 }
 
@@ -74,21 +76,22 @@ export function addHeaderRow(rows: readonly HeaderRow[]): readonly HeaderRow[] {
   const id = Math.max(-1, ...rows.map((row) => row.id)) + 1;
   return [
     ...rows,
-    { id, name: '', value: '', isStored: false, isForNewOrigin: false },
+    { id, name: '', value: '', isStored: false, valueOrigin: null },
   ];
 }
 
 /**
- * Reads a row for the URL the form holds: on the stored origin, a value typed
- * for another one is set aside and the stored value is kept.
+ * Reads a row for the URL the form holds. A stored header's replacement counts
+ * only on the origin it was typed for, so a secret meant for one host is never
+ * sent to another. Anywhere else it is as if nothing had been typed.
  *
  * @param row - The row.
- * @param isNewOrigin - Whether the URL's origin differs from the stored one.
+ * @param origin - Where the URL in the form points.
  * @returns The row to show and send.
  */
-export function rowAt(row: HeaderRow, isNewOrigin: boolean): HeaderRow {
-  return row.isForNewOrigin && !isNewOrigin
-    ? { ...row, value: null, isForNewOrigin: false }
+export function rowAt(row: HeaderRow, origin: TargetOrigin): HeaderRow {
+  return row.isStored && row.valueOrigin !== origin.current
+    ? { ...row, value: null, valueOrigin: null }
     : row;
 }
 
@@ -134,26 +137,26 @@ function valueError(value: string): string | undefined {
  * Checks the rows and builds the headers to send. The API replaces the whole
  * set: a kept header goes back as the mask, which keeps its stored value, and
  * one left out is removed. On a new origin the API keeps no stored value, so
- * every stored header needs a new one.
+ * every stored header needs one typed for it.
  *
  * @param rows - The rows.
- * @param isNewOrigin - Whether the URL's origin differs from the stored one.
+ * @param origin - Where the URL in the form points.
  * @returns The headers, or the messages to show.
  */
 export function checkHeaders(
   rows: readonly HeaderRow[],
-  isNewOrigin: boolean
+  origin: TargetOrigin
 ): CheckedHeaders {
   const errors = new Map<number, HeaderRowErrors>();
   const stored = rows.filter((row) => row.isStored);
   const seen = new Set(stored.map((row) => row.name.toLowerCase()));
   const headers: [string, string][] = [];
   for (const held of rows) {
-    const row = rowAt(held, isNewOrigin);
+    const row = rowAt(held, origin);
     const name = row.isStored ? row.name : row.name.trim();
     const value = row.value === null ? REDACTED : row.value.trim();
     const isMissing =
-      row.isStored && isNewOrigin && (row.value ?? '').trim() === '';
+      row.isStored && origin.isNew && (row.value ?? '').trim() === '';
     const typedError = row.value === null ? undefined : valueError(value);
     const problems = {
       name: row.isStored

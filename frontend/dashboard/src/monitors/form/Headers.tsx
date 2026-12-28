@@ -8,6 +8,7 @@ import {
   type HeaderRowErrors,
   rowAt,
 } from './headerRows';
+import type { TargetOrigin } from './target';
 
 /** Props for {@link Headers}. */
 export interface HeadersProps {
@@ -15,8 +16,8 @@ export interface HeadersProps {
   readonly rows: readonly HeaderRow[];
   /** The messages to show, by row id. */
   readonly errors: ReadonlyMap<number, HeaderRowErrors>;
-  /** Whether the URL's origin differs from the stored one. */
-  readonly isNewOrigin: boolean;
+  /** Where the URL in the form points. */
+  readonly origin: TargetOrigin;
   /** Why the API refused the headers, if it did. */
   readonly refusal: string | undefined;
   /** Called with the rows after an edit. */
@@ -29,8 +30,8 @@ interface HeaderRowFieldsProps {
   readonly row: HeaderRow;
   /** What needs fixing in it. */
   readonly errors: HeaderRowErrors | undefined;
-  /** Whether its stored value cannot be kept, because the URL has moved. */
-  readonly isNewOrigin: boolean;
+  /** Where the URL in the form points. */
+  readonly origin: TargetOrigin;
   /** Called with the header after an edit. */
   readonly onChange: (row: HeaderRow) => void;
   /** Called to take the header off the monitor. */
@@ -48,11 +49,11 @@ interface HeaderRowFieldsProps {
 function HeaderRowFields({
   row: held,
   errors,
-  isNewOrigin,
+  origin,
   onChange,
   onRemove,
 }: HeaderRowFieldsProps) {
-  const row = rowAt(held, isNewOrigin);
+  const row = rowAt(held, origin);
   const valueInput = useRef<HTMLInputElement>(null);
   const replaceButton = useRef<HTMLButtonElement>(null);
   const label = row.name.trim() === '' ? 'new header' : row.name.trim();
@@ -65,7 +66,7 @@ function HeaderRowFields({
    */
   const switchTo = (value: string | null) => {
     flushSync(() => {
-      onChange({ ...row, value });
+      onChange({ ...row, value, valueOrigin: origin.current });
     });
     (value === null ? replaceButton : valueInput).current?.focus();
   };
@@ -82,7 +83,7 @@ function HeaderRowFields({
     </Button>
   );
 
-  if (row.value === null && !isNewOrigin) {
+  if (row.value === null && !origin.isNew) {
     return (
       <li className="wl-monitor-header" data-stored>
         <span className="wl-monitor-header-name wl-break">{row.name}</span>
@@ -128,7 +129,7 @@ function HeaderRowFields({
         label={row.isStored ? `New value for ${row.name}` : 'Value'}
         required
         hint={
-          row.isStored && isNewOrigin
+          row.isStored && origin.isNew
             ? 'Needs a new value, or remove the header.'
             : undefined
         }
@@ -148,14 +149,14 @@ function HeaderRowFields({
               onChange({
                 ...row,
                 value: event.target.value,
-                isForNewOrigin: row.isForNewOrigin || row.value === null,
+                valueOrigin: origin.current,
               });
             }}
           />
         )}
       </Field>
       <span className="wl-monitor-header-actions">
-        {row.isStored && !isNewOrigin ? (
+        {row.isStored && !origin.isNew ? (
           <Button
             type="button"
             variant="ghost"
@@ -183,7 +184,7 @@ function HeaderRowFields({
 export function Headers({
   rows,
   errors,
-  isNewOrigin,
+  origin,
   refusal,
   onChange,
 }: HeadersProps) {
@@ -205,7 +206,7 @@ export function Headers({
           Sent with every check. A saved value is never shown again.
         </p>
         <div role="status">
-          {isNewOrigin && rows.some((row) => row.isStored) ? (
+          {origin.isNew && rows.some((row) => row.isStored) ? (
             <p className="wl-channel-note">
               The URL now points somewhere else, so saved header values are not
               kept.
@@ -225,7 +226,7 @@ export function Headers({
               key={row.id}
               row={row}
               errors={errors.get(row.id)}
-              isNewOrigin={isNewOrigin}
+              origin={origin}
               onChange={(changed) => {
                 onChange(
                   rows.map((item) => (item.id === row.id ? changed : item))

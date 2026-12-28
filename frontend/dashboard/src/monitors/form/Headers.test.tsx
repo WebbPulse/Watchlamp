@@ -197,6 +197,42 @@ describe('request headers', () => {
     expect(await sentHeaders(update)).toEqual({ Authorization: REDACTED });
   });
 
+  it('never sends a value typed for another host to the original one', async () => {
+    const update = await openEdit();
+
+    press('Replace Authorization');
+    fill(/^URL/, 'https://other.example.com/health');
+    fill(/^New value for Authorization/, 'Bearer for the other host');
+    fill(/^URL/, MONITOR.check.url);
+
+    expect(screen.getByText('Value set')).toBeInTheDocument();
+    fill(/^Timeout/, '9000');
+    press('Save changes');
+
+    expect(await sentHeaders(update)).toEqual({ Authorization: REDACTED });
+  });
+
+  it.each([MONITOR.check.url, 'https://first.example.com/health'])(
+    'asks again when the value was typed for %s and the URL moved on',
+    async (typedFor) => {
+      const update = await openEdit();
+
+      press('Replace Authorization');
+      fill(/^URL/, typedFor);
+      fill(/^New value for Authorization/, 'Bearer for that host');
+      fill(/^URL/, 'https://second.example.com/health');
+
+      expect(screen.getByLabelText(/^New value for Authorization/)).toHaveValue(
+        ''
+      );
+      press('Save changes');
+      expect(
+        screen.getByText('Enter a new value or remove this header.')
+      ).toBeInTheDocument();
+      expect(update).not.toHaveBeenCalled();
+    }
+  );
+
   it('keeps a value that was replaced before the URL moved and came back', async () => {
     const update = await openEdit();
 
