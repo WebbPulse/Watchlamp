@@ -30,7 +30,7 @@ export const SIGN_IN_MESSAGES = {
  * @param retryAfterSeconds - The wait the API asked for, if it named one.
  * @returns The sentence, without a time when the API named no usable wait.
  */
-function describeTooManyAttempts(
+export function describeTooManyAttempts(
   retryAfterSeconds: number | undefined
 ): string {
   if (
@@ -117,7 +117,7 @@ export function describeSessionEnding(
  * @param body - The untyped body.
  * @returns The code, or undefined when the body carries none.
  */
-function errorCodeOf(body: unknown): unknown {
+export function errorCodeOf(body: unknown): unknown {
   return typeof body === 'object' && body !== null && 'error_code' in body
     ? body.error_code
     : undefined;

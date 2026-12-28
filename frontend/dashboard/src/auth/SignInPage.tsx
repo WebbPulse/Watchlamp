@@ -1,18 +1,14 @@
 import { useAuth } from '@webbpulse/auth/react';
-import { Button, Field, Input, ThemeToggle } from '@webbpulse/ui';
+import { Button, Field, Input } from '@webbpulse/ui';
 import { useState, type FormEvent } from 'react';
 
-import { FixtureBanner } from '../components/FixtureBanner';
-import { ProductMark } from '../components/ProductMark';
-import { StreetScene } from '../components/StreetScene';
 import type { DataSource } from '../config';
-import { SiteFooter } from '../legal/SiteFooter';
-import { themeStore } from '../theme';
 import {
   describeSessionEnding,
   describeSignInError,
   SIGN_IN_MESSAGES,
 } from './messages';
+import { SignedOutPage } from './SignedOutPage';
 
 /** Props for {@link SignInPage}. */
 export interface SignInPageProps {
@@ -31,38 +27,15 @@ export interface SignInPageProps {
  * @returns The page.
  */
 export function SignInPage({ source, apiBaseUrl }: SignInPageProps) {
-  const isFixture = source === 'fixture';
   return (
-    <div
-      className="wl-app"
-      data-testid="page-dashboard"
-      data-api-base-url={apiBaseUrl}
-      data-source={source}
+    <SignedOutPage
+      source={source}
+      apiBaseUrl={apiBaseUrl}
+      testId="page-sign-in"
+      title="Sign in"
     >
-      <header className="wl-header">
-        <div className="wl-header-inner">
-          <span className="wl-brand">
-            <ProductMark />
-            <span className="wl-wordmark">watchlamp</span>
-          </span>
-          <div className="wl-header-tools wl-header-tools-end">
-            <ThemeToggle store={themeStore} className="wl-theme-toggle" />
-          </div>
-        </div>
-      </header>
-      {isFixture ? <FixtureBanner /> : null}
-      <main className="wl-main wl-sign-in" data-testid="page-sign-in">
-        <section className="wl-card wl-sign-in-card">
-          <h1 className="wl-page-title">Sign in</h1>
-          <SignInForm />
-        </section>
-        <div className="wl-night">
-          <StreetScene />
-          <p className="wl-night-line">The night shift for your endpoints.</p>
-        </div>
-      </main>
-      <SiteFooter />
-    </div>
+      <SignInForm />
+    </SignedOutPage>
   );
 }
 
