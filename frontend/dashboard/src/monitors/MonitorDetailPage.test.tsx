@@ -141,7 +141,7 @@ describe('MonitorDetailPage', () => {
     const { api } = apiReading([fresh!]);
     renderDashboard(api, `/monitors/${fresh!.monitor_id}`);
 
-    expect(await screen.findByText('No checks yet')).toBeInTheDocument();
+    expect(await screen.findByText('Not checked yet')).toBeInTheDocument();
     expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
   });
 
@@ -186,7 +186,7 @@ describe('MonitorDetailPage', () => {
     };
     await expectNoPlaceholderWhilePending(
       dashboardAt(api, '/monitors/mon_checkout_api'),
-      { pending: gate, extraText: ['No checks yet', 'Monitor not found'] }
+      { pending: gate, extraText: ['Not checked yet', 'Monitor not found'] }
     );
 
     expect(screen.getByTestId('state-loading')).toBeInTheDocument();

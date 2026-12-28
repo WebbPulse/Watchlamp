@@ -7,6 +7,7 @@ import {
 } from '@testing-library/react';
 import { ApiError } from '@webbpulse/api-client';
 import { invalidateQueries } from '@webbpulse/api-client/react';
+import { formatDateTime } from '@webbpulse/app-shell/time';
 import {
   createPendingGate,
   expectNoPlaceholderWhilePending,
@@ -98,6 +99,21 @@ function fixture(name: string): Monitor {
 }
 
 /**
+ * A fixture monitor whose last check the API never stored.
+ *
+ * @param name - The monitor's name.
+ * @returns The monitor.
+ */
+function withoutLastCheck(name: string): Monitor {
+  return {
+    ...fixture(name),
+    last_checked_at: null,
+    last_outcome: null,
+    last_response_ms: null,
+  };
+}
+
+/**
  * Finds the card holding the named monitor.
  *
  * @param name - The monitor's name.
@@ -124,9 +140,9 @@ describe('MonitorListPage', () => {
     expect(card.getByText('every 30s')).toBeInTheDocument();
   });
 
-  it('leaves out last checks while the API reports no check times', async () => {
+  it('does not repeat a missing check time when no monitor has one', async () => {
     const { api } = apiAnswering([
-      { items: [fixture('Checkout API')], next_cursor: null },
+      { items: [withoutLastCheck('Checkout API')], next_cursor: null },
     ]);
     renderDashboard(api, '/monitors');
 
@@ -136,14 +152,14 @@ describe('MonitorListPage', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('shows last checks once the API reports a check time', async () => {
+  it('shows when each monitor was last checked', async () => {
     const checked = {
       ...fixture('Checkout API'),
       last_checked_at: new Date(Date.now() - 5 * 60_000).toISOString(),
     };
     const { api } = apiAnswering([
       {
-        items: [checked, fixture('Docs'), fixture('EU edge (new)')],
+        items: [checked, withoutLastCheck('Docs'), fixture('EU edge (new)')],
         next_cursor: null,
       },
     ]);
@@ -155,8 +171,48 @@ describe('MonitorListPage', () => {
       within(await cardFor('Docs')).getByText('Last check not reported')
     ).toBeInTheDocument();
     expect(
-      within(await cardFor('EU edge (new)')).getByText('No checks yet')
+      within(await cardFor('EU edge (new)')).getByText('Not checked yet')
     ).toBeInTheDocument();
+  });
+
+  it('shows how long the last check took', async () => {
+    const { api } = apiAnswering([
+      {
+        items: [
+          { ...fixture('Checkout API'), last_response_ms: 182 },
+          { ...fixture('Docs'), last_response_ms: null },
+        ],
+        next_cursor: null,
+      },
+    ]);
+    renderDashboard(api, '/monitors');
+
+    const card = within(await cardFor('Checkout API'));
+    expect(card.getByText('182 ms')).toHaveTextContent('Response time 182 ms');
+    expect(
+      within(await cardFor('Docs')).queryByText('Response time')
+    ).not.toBeInTheDocument();
+  });
+
+  it('gives the exact time of the last check on keyboard focus', async () => {
+    const checkedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+    const { api } = apiAnswering([
+      {
+        items: [{ ...fixture('Checkout API'), last_checked_at: checkedAt }],
+        next_cursor: null,
+      },
+    ]);
+    renderDashboard(api, '/monitors');
+
+    const card = within(await cardFor('Checkout API'));
+    const time = card.getByText('5 minutes ago');
+    act(() => {
+      time.focus();
+    });
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      formatDateTime(checkedAt)
+    );
   });
 
   it('says a monitor with no check has none, and invents no state', async () => {
@@ -166,7 +222,7 @@ describe('MonitorListPage', () => {
     renderDashboard(api, '/monitors');
 
     const card = within(await cardFor('EU edge (new)'));
-    expect(card.getByText('No checks yet')).toBeInTheDocument();
+    expect(card.getByText('Not checked yet')).toBeInTheDocument();
     expect(card.queryByText('Unknown')).not.toBeInTheDocument();
     expect(card.queryByText('Up')).not.toBeInTheDocument();
   });
@@ -512,7 +568,7 @@ describe('MonitorListPage', () => {
     };
     await expectNoPlaceholderWhilePending(dashboardAt(api, '/monitors'), {
       pending: gate,
-      extraText: ['No checks yet', 'Last check not reported'],
+      extraText: ['Not checked yet', 'Last check not reported'],
     });
 
     expect(screen.getByTestId('state-loading')).toBeInTheDocument();
