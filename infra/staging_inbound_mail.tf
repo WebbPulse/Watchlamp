@@ -18,7 +18,7 @@ locals {
 
 module "inbound_mail_bucket" {
   source  = "terraform.webbpulse.com/WebbPulse/platform-modules/aws//modules/s3-bucket"
-  version = "2.89.0"
+  version = "2.106.0"
 
   count = local.inbound_mail_enabled ? 1 : 0
 
