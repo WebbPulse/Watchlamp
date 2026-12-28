@@ -52,6 +52,7 @@ test('confirms an address from its link and leads to sign-in', async ({
   await expect(
     page.getByRole('heading', { level: 1, name: 'Email confirmed' })
   ).toBeVisible();
+  await expect(page).toHaveURL('/verify-email?auth=signed-out');
 
   await page.getByRole('link', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/sign-in$/);
