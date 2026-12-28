@@ -150,7 +150,7 @@ describe('the page theme', () => {
     ['dark', 'dark'],
     ['auto', null],
   ] as const)('paints a %s page on the whole document', async (mode, theme) => {
-    document.documentElement.setAttribute('data-theme', 'light');
+    document.documentElement.setAttribute('data-theme', 'unpainted');
     const shown = statusFixture();
     shown.page.theme.mode = mode;
 
