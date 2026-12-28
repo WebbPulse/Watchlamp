@@ -13,6 +13,7 @@ import {
   renderDashboard,
   unreadAlertsApi,
   unreadStatusPages,
+  unusedChecksApi,
   unusedMaintenanceApi,
 } from '../test-utils';
 
@@ -44,6 +45,7 @@ function apiReading(answers: readonly (Monitor | Error)[]) {
     statusPages: unreadStatusPages(),
     maintenance: unusedMaintenanceApi,
     alerts: unreadAlertsApi(),
+    checks: unusedChecksApi,
     listMonitors: () => Promise.reject(new Error('not used')),
     getMonitor: (monitorId) => {
       reads.push(monitorId);
@@ -90,49 +92,6 @@ describe('MonitorDetailPage', () => {
     expect(screen.queryByText(/\*{4}/)).not.toBeInTheDocument();
   });
 
-  it.each<[string, Partial<Monitor>, string, string]>([
-    ['up', { state: 'up' }, 'Coming soon', 'No check history yet'],
-    ['paused', { state: 'paused' }, 'Coming soon', 'No check history yet'],
-    [
-      'resumed',
-      { state: 'pending', last_checked_at: '2026-12-27T08:00:00Z' },
-      'Coming soon',
-      'No check history yet',
-    ],
-    [
-      'never checked',
-      { state: 'pending', last_checked_at: null },
-      'No check history yet',
-      'Coming soon',
-    ],
-  ])(
-    'titles the history of a monitor that is %s honestly',
-    async (_case, fields, shown, absent) => {
-      const { api } = apiReading([
-        { ...fixture('mon_checkout_api'), ...fields },
-      ]);
-      renderDashboard(api, '/monitors/mon_checkout_api');
-
-      const history = within(await screen.findByTestId('monitor-history'));
-      expect(history.getByText(shown)).toBeInTheDocument();
-      expect(history.queryByText(absent)).not.toBeInTheDocument();
-      expect(
-        history.getByText(
-          'Recent checks, uptime and response times will show here.'
-        )
-      ).toBeInTheDocument();
-    }
-  );
-
-  it('draws no history the API does not serve', async () => {
-    const { api } = apiReading([fixture('mon_checkout_api')]);
-    renderDashboard(api, '/monitors/mon_checkout_api');
-
-    expect(await screen.findByTestId('monitor-history')).toBeInTheDocument();
-    expect(screen.queryByRole('figure')).not.toBeInTheDocument();
-    expect(screen.queryByText(/uptime \d/i)).not.toBeInTheDocument();
-  });
-
   it('says a monitor never checked has no checks yet', async () => {
     const fresh = fixtureMonitors().find(
       (monitor) => monitor.state === 'pending'
@@ -143,6 +102,9 @@ describe('MonitorDetailPage', () => {
 
     expect(await screen.findByText('Not checked yet')).toBeInTheDocument();
     expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
+    const history = within(screen.getByTestId('monitor-history'));
+    expect(history.getByText('No check history yet')).toBeInTheDocument();
+    expect(history.queryByTestId('state-error')).not.toBeInTheDocument();
   });
 
   it('says when the monitor does not exist', async () => {
@@ -181,6 +143,7 @@ describe('MonitorDetailPage', () => {
       statusPages: unreadStatusPages(),
       maintenance: unusedMaintenanceApi,
       alerts: unreadAlertsApi(),
+      checks: unusedChecksApi,
       listMonitors: () => Promise.reject(new Error('not used')),
       getMonitor: () => gate.promise,
     };

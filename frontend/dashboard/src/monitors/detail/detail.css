@@ -1,0 +1,294 @@
+.wl-history {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.wl-history,
+.wl-day-chart {
+  --wl-chart-p50: light-dark(#5b3a9a, #9a80e8);
+  --wl-chart-p95: light-dark(#b0568f, #c4558f);
+}
+
+.wl-history-note {
+  margin: 0;
+  color: var(--wl-muted);
+  font-size: var(--wl-size-small);
+}
+
+.wl-uptime-figures {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.wl-uptime-figures div {
+  display: flex;
+  flex-direction: column;
+}
+
+.wl-uptime-figures dt {
+  color: var(--wl-muted);
+  font-size: var(--wl-size-small);
+}
+
+.wl-uptime-figures dd {
+  margin: 0;
+  color: var(--wl-muted);
+  font-size: var(--wl-size-chip);
+}
+
+.wl-uptime-figures dd:first-of-type {
+  color: var(--wl-ink);
+  font-size: 1.375rem;
+  font-weight: 700;
+}
+
+.wl-day-chart {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.wl-scrubber {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  touch-action: pan-y;
+}
+
+.wl-scrubber-bubble {
+  position: absolute;
+  bottom: calc(100% + 0.375rem);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem 0.75rem;
+  background: var(--wl-ink);
+  border-radius: var(--wl-radius-tile-sm);
+  color: var(--wl-surface);
+  font-size: var(--wl-size-small);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.wl-uptime-bars {
+  display: flex;
+  gap: 2px;
+  height: 3rem;
+}
+
+.wl-uptime-day {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wl-uptime-day[data-active='true'] {
+  outline: 2px solid var(--wl-ink);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+.wl-uptime-day > span {
+  flex: 1 1 0;
+  border-radius: 2px;
+}
+
+.wl-uptime-day > .wl-uptime-none {
+  flex: 0 0 4px;
+}
+
+.wl-uptime-passed {
+  background: var(--wl-state-up);
+}
+
+.wl-uptime-failed {
+  background: var(--wl-state-down);
+}
+
+.wl-uptime-none {
+  background: var(--wl-edge);
+  opacity: 0.55;
+}
+
+.wl-day-axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--wl-muted);
+  font-size: var(--wl-size-chip);
+}
+
+.wl-chart-key {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  color: var(--wl-muted);
+  font-size: var(--wl-size-small);
+  list-style: none;
+}
+
+.wl-chart-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.wl-key-bar {
+  width: 5px;
+  height: 0.875rem;
+  border-radius: 2px;
+}
+
+.wl-key-bar.wl-uptime-none {
+  height: 4px;
+  align-self: flex-end;
+  margin-bottom: 0.25rem;
+}
+
+.wl-key-split {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wl-key-split > span {
+  flex: 2;
+  border-radius: 2px;
+}
+
+.wl-key-split > .wl-uptime-failed {
+  flex: 1;
+}
+
+.wl-key-line {
+  width: 1.25rem;
+  border-top: 2px solid var(--wl-chart-p50);
+}
+
+.wl-key-line[data-series='p95'] {
+  border-top: 2px dashed var(--wl-chart-p95);
+}
+
+.wl-response-frame {
+  display: flex;
+  height: 10rem;
+}
+
+.wl-response-scale {
+  flex: 0 0 3.25rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin: -0.5rem 0;
+  padding-inline-end: 0.5rem;
+  color: var(--wl-muted);
+  font-size: var(--wl-size-chip);
+  line-height: 1rem;
+  text-align: end;
+}
+
+.wl-response-plot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.wl-response-plot path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.wl-response-grid {
+  stroke: var(--wl-line);
+  stroke-width: 1;
+}
+
+.wl-response-cursor {
+  stroke: var(--wl-muted);
+  stroke-width: 1;
+}
+
+.wl-response-line {
+  stroke: var(--wl-chart-p50);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wl-response-line[data-series='p95'] {
+  stroke: var(--wl-chart-p95);
+  stroke-dasharray: 5 5;
+}
+
+.wl-response-ends {
+  position: relative;
+  flex: 0 0 2rem;
+  color: var(--wl-muted);
+  font-size: var(--wl-size-chip);
+  line-height: 1;
+}
+
+.wl-response-ends span {
+  position: absolute;
+  inset-inline-start: 0.375rem;
+}
+
+.wl-response-ends span[data-series='p95'] {
+  transform: translateY(-85%);
+}
+
+.wl-response-ends span[data-series='p50'] {
+  transform: translateY(-15%);
+}
+
+.wl-response-axis {
+  margin-inline: 3.25rem 2rem;
+}
+
+.wl-day-table summary {
+  color: var(--wl-link);
+  cursor: pointer;
+  font-size: var(--wl-size-small);
+}
+
+.wl-day-table table {
+  width: 100%;
+  margin-top: 0.5rem;
+  border-collapse: collapse;
+  font-size: var(--wl-size-small);
+}
+
+.wl-day-table th,
+.wl-day-table td {
+  padding: 0.375rem 0.5rem 0.375rem 0;
+  border-bottom: 1px solid var(--wl-line);
+  text-align: end;
+}
+
+.wl-day-table th:first-child {
+  text-align: start;
+}
+
+.wl-day-table tbody th {
+  font-weight: 400;
+}
+
+@media (max-width: 640px) {
+  .wl-uptime-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .wl-uptime-bars {
+    gap: 1px;
+  }
+}
