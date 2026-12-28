@@ -10,9 +10,11 @@ from dataclasses import dataclass, field
 from ipaddress import ip_address
 from typing import Annotated, Final, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, ValidationError, field_validator
+from pydantic_core import InitErrorDetails, PydanticCustomError
 from webbpulse.identity.crypto import SealedSecret
 
+from app.domains.checks.headers import header_problems
 from app.domains.checks.models import CheckConfig, Outcome
 from app.domains.checks.ssrf import is_allowed_port, is_blocked_address
 
@@ -77,8 +79,32 @@ def validate_target(url: HttpUrl) -> None:
         raise ValueError(msg)
 
 
+def validate_headers(headers: Mapping[str, str]) -> None:
+    """Refuse headers no request can carry, one error on the `headers` field for each.
+
+    This runs on what a client writes and not on `CheckConfig`, so a monitor stored before
+    the rule existed can still be read.
+
+    Args:
+        headers: The headers as given, by name.
+
+    Raises:
+        ValidationError: When a header cannot be sent. It names the header, never its value.
+    """
+    errors = [
+        InitErrorDetails(
+            type=PydanticCustomError("unsendable_header", "{problem}", {"problem": problem}),
+            loc=("headers",),
+            input=name,
+        )
+        for name, problem in header_problems(headers).items()
+    ]
+    if errors:
+        raise ValidationError.from_exception_data(CheckConfig.__name__, errors)
+
+
 def _vetted(check: CheckConfig) -> CheckConfig:
-    """Vet a check's target URL.
+    """Vet a check's target URL and request headers.
 
     Args:
         check: The check as given.
@@ -87,6 +113,7 @@ def _vetted(check: CheckConfig) -> CheckConfig:
         The check unchanged.
     """
     validate_target(check.url)
+    validate_headers(check.headers)
     return check
 
 
@@ -105,7 +132,7 @@ class MonitorCreate(BaseModel):
     @field_validator("check")
     @classmethod
     def _vet_check(cls, value: CheckConfig) -> CheckConfig:
-        """Vet the target URL at write time.
+        """Vet the target URL and the headers at write time.
 
         Args:
             value: The check as given.
@@ -135,7 +162,7 @@ class MonitorUpdate(BaseModel):
     @field_validator("check")
     @classmethod
     def _vet_check(cls, value: CheckConfig | None) -> CheckConfig | None:
-        """Vet a replacement target URL at write time.
+        """Vet a replacement target URL and headers at write time.
 
         Args:
             value: The replacement check, or None to keep the stored one.
