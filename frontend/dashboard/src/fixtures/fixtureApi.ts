@@ -44,6 +44,7 @@ interface FixtureSeed {
   readonly failures?: number;
   readonly assertion?: Monitor['check']['assertion'];
   readonly maxLatencyMs?: number;
+  readonly responseMs?: number;
 }
 
 const SEEDS: readonly FixtureSeed[] = [
@@ -76,6 +77,7 @@ const SEEDS: readonly FixtureSeed[] = [
     state: 'down',
     interval: 30,
     failures: 7,
+    responseMs: 10_000,
   },
   {
     id: 'mon_search',
@@ -85,6 +87,7 @@ const SEEDS: readonly FixtureSeed[] = [
     interval: 60,
     failures: 2,
     maxLatencyMs: 400,
+    responseMs: 1_240,
   },
   {
     id: 'mon_new_region',
@@ -142,6 +145,39 @@ const FILLER_STATES: readonly Monitor['state'][] = [
 
 const FILLER_INTERVALS: readonly Monitor['interval_s'][] = [30, 60, 180, 300];
 
+/** What a monitor stores about its latest check. */
+type LastCheck = Pick<
+  Monitor,
+  'last_checked_at' | 'last_outcome' | 'last_response_ms'
+>;
+
+/**
+ * Builds a seed's latest check, a few minutes back so the relative time reads
+ * the same on every run. A monitor waiting on its first check has none, and a
+ * paused one keeps the check from before it was paused.
+ *
+ * @param seed - The hand-written fields.
+ * @param index - The seed's position, used to vary the times.
+ * @returns The latest check's fields.
+ */
+function lastCheckFromSeed(seed: FixtureSeed, index: number): LastCheck {
+  if (seed.state === 'pending') {
+    return {
+      last_checked_at: null,
+      last_outcome: null,
+      last_response_ms: null,
+    };
+  }
+  const minutesAgo = seed.state === 'paused' ? 3 * 24 * 60 : 1 + (index % 4);
+  return {
+    last_checked_at: new Date(
+      Date.now() - minutesAgo * 60_000 - 5_000
+    ).toISOString(),
+    last_outcome: seed.state === 'paused' ? 'up' : seed.state,
+    last_response_ms: seed.responseMs ?? 120 + ((index * 37) % 240),
+  };
+}
+
 /**
  * Builds one stored monitor from a seed, through the same schema the live
  * client parses with, so a fixture can never hold a shape the API cannot.
@@ -178,6 +214,7 @@ function monitorFromSeed(seed: FixtureSeed, index: number): Monitor {
     version: 1 + (index % 3),
     created_at: new Date(created).toISOString(),
     updated_at: new Date(created + 86_400_000 * 3).toISOString(),
+    ...lastCheckFromSeed(seed, index),
   });
 }
 

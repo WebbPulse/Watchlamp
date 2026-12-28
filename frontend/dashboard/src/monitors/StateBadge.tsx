@@ -1,6 +1,11 @@
 import type { Monitor } from '../api/schemas';
 import { StatusGlyph } from '../../../brand/StatusGlyph';
-import { displayState, hasBeenChecked, STATE_LABELS } from './display';
+import {
+  displayState,
+  hasBeenChecked,
+  NOT_CHECKED_YET,
+  STATE_LABELS,
+} from './display';
 
 /** Props for {@link StateBadge}. */
 export interface StateBadgeProps {
@@ -22,7 +27,7 @@ export function StateBadge({ monitor }: StateBadgeProps) {
     <span className="wl-state" data-state={state}>
       <StatusGlyph status={state} />
       {state === 'unknown' && !hasBeenChecked(monitor)
-        ? 'No checks yet'
+        ? NOT_CHECKED_YET
         : STATE_LABELS[state]}
     </span>
   );
