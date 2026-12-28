@@ -1028,6 +1028,27 @@ code,
   gap: var(--wl-space-sm);
 }
 
+.wl-secret {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--wl-space-sm);
+  align-items: center;
+}
+
+.wl-secret-label {
+  font-size: var(--wl-size-small);
+  font-weight: 700;
+}
+
+.wl-secret > .wl-channel-note {
+  grid-row: 2;
+}
+
+.wl-secret > button {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+
 .wl-recipients {
   display: flex;
   flex-direction: column;
