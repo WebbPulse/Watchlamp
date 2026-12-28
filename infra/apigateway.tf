@@ -71,6 +71,7 @@ module "api" {
     "DELETE /v1/alert-sinks/{sink_id}" = local.tenant_route
 
     "POST /v1/alert-sinks/{sink_id}/recipients/resend" = local.tenant_route
+    "POST /v1/alert-sinks/{sink_id}/test"              = local.tenant_route
 
     "GET /v1/email-confirmations"  = { integration = "api" }
     "POST /v1/email-confirmations" = { integration = "api" }

@@ -17,6 +17,7 @@ EmailAction = Literal["trigger", "resolve"]
 
 _SUBJECT_PREFIX: dict[EmailAction, str] = {"trigger": "Down", "resolve": "Resolved"}
 _HEADLINE: dict[EmailAction, str] = {"trigger": "Monitor is down", "resolve": "Monitor has recovered"}
+_TEST_LABEL = "Test alert"
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +111,8 @@ def render_alert_email(event: AlertEvent, footer: EmailFooter) -> AlertEmail:
     """
     action = _email_action(event)
     summary = _single_line(event.summary)
-    subject = f"[Watchlamp] {_SUBJECT_PREFIX[action]}: {summary}"
+    headline = _TEST_LABEL if event.is_test else _HEADLINE[action]
+    subject = f"[Watchlamp] {summary}" if event.is_test else f"[Watchlamp] {_SUBJECT_PREFIX[action]}: {summary}"
     occurred_at = rfc3339_utc(event.occurred_at)
     details = [
         ("Severity", event.severity),
@@ -120,7 +122,7 @@ def render_alert_email(event: AlertEvent, footer: EmailFooter) -> AlertEmail:
         ("Dedup key", event.dedup_key),
     ]
 
-    text_lines = [_HEADLINE[action], "", event.summary, ""]
+    text_lines = [headline, "", event.summary, ""]
     text_lines += [f"{label}: {value}" for label, value in details]
     if event.links:
         text_lines += ["", *(f"{link.text}: {link.href}" for link in event.links)]
@@ -131,7 +133,7 @@ def render_alert_email(event: AlertEvent, footer: EmailFooter) -> AlertEmail:
     links = "".join(f'<li><a href="{escape(link.href)}">{escape(link.text)}</a></li>' for link in event.links)
     html = (
         "<!DOCTYPE html><html><body>"
-        f"<h1>{escape(_HEADLINE[action])}</h1>"
+        f"<h1>{escape(headline)}</h1>"
         f"<p>{escape(event.summary)}</p>"
         f"<table>{rows}</table>" + (f"<ul>{links}</ul>" if links else "") + f"{footer_html}</body></html>"
     )

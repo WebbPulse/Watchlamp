@@ -25,35 +25,29 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Final, NotRequired, Protocol, TypedDict
 
 from pydantic import ValidationError
-from webbpulse.identity.crypto import EnvelopeDecryptionFailed, MasterKeyUnavailable
+from webbpulse.identity.crypto import MasterKeyUnavailable
 from webbpulse.logging import configure_logging
 
+from app.domains.alerts.delivery_setup import opened_config, sink_dependencies
 from app.domains.alerts.dispatcher import AlertMessage
-from app.domains.alerts.email_confirmations import daily_email_cap, email_recipient_repository
-from app.domains.alerts.email_unsubscribes import email_unsubscribe_repository
-from app.domains.alerts.linear_client import linear_client_secret_source
 from app.domains.alerts.records import DELIVERY_KINDS
 from app.domains.alerts.registry import (
     Delivery,
     DeliveryResult,
     PermanentDeliveryError,
     RateLimitedError,
-    SinkDependencies,
     TransientDeliveryError,
     default_registry,
 )
 from app.domains.alerts.repository import alert_sink_repository
 from app.domains.alerts.sealing import sink_sealer
-from app.domains.alerts.secret_store import SealedSinkSecretStore
-from app.domains.alerts.ses import SesEmailSender
-from app.domains.alerts.unsubscribe_links import unsubscribe_links
 from app.settings import get_settings
 
 if TYPE_CHECKING:
     from mypy_boto3_sqs import SQSClient
 
     from app.domains.alerts.records import DeliveryKind, DeliveryRecord, DeliveryStatus, StoredSink
-    from app.domains.alerts.registry import Sink, SinkConfig, SinkPlugin, SinkRegistry
+    from app.domains.alerts.registry import Sink, SinkConfig, SinkDependencies, SinkPlugin, SinkRegistry
     from app.domains.alerts.repository import AlertSinkRepository
     from app.domains.alerts.sealing import SinkSealer
 
@@ -249,27 +243,13 @@ class AlertWorker:
             The configuration.
 
         Raises:
-            PermanentDeliveryError: When a secret cannot be opened or the configuration is
-                no longer valid, disabling the sink.
             RetryLaterError: When the master key cannot be read right now.
         """
-        sink = stored.sink
         try:
-            secrets = {
-                name: self.sealer.open(sink.type, org_id=sink.org_id, sink_id=sink.sink_id, field=name, sealed=sealed)
-                for name, sealed in stored.sealed.items()
-            }
+            return opened_config(plugin, stored, self.sealer)
         except MasterKeyUnavailable as error:
             msg = "the master key is unavailable"
             raise RetryLaterError(msg) from error
-        except EnvelopeDecryptionFailed as error:
-            msg = "the sink's secrets cannot be opened"
-            raise PermanentDeliveryError(msg, disable_sink=True) from error
-        try:
-            return plugin.config_model.from_stored(sink.config, secrets)
-        except ValidationError as error:
-            msg = "the sink's configuration is no longer valid"
-            raise PermanentDeliveryError(msg, disable_sink=True) from error
 
     async def _send(self, sink: Sink, message: AlertMessage, delivery: Delivery) -> DeliveryResult:
         """Call the sink method for the message's kind.
@@ -499,24 +479,11 @@ def default_worker() -> AlertWorker:
     configure_logging(service=f"watchlamp-{settings.environment}-alert-worker", environment=settings.environment)
     repository = alert_sink_repository(settings)
     sealer = sink_sealer(settings)
-    recipients = email_recipient_repository(settings)
     return AlertWorker(
         repository=repository,
         sealer=sealer,
         registry=default_registry(),
-        dependencies=SinkDependencies(
-            email_sender=SesEmailSender(configuration_set=settings.alert_email_configuration_set),
-            email_from=settings.alert_email_from,
-            email_recipients=recipients,
-            email_cap=daily_email_cap(settings, recipients),
-            email_links=unsubscribe_links(settings),
-            email_ledger=email_unsubscribe_repository(settings),
-            standupless_alerts_url=settings.standupless_alerts_url,
-            dashboard_url=settings.dashboard_url,
-            linear_client_id=settings.linear_client_id,
-            linear_client_secret=linear_client_secret_source(settings),
-            sink_secrets=SealedSinkSecretStore(repository, sealer),
-        ),
+        dependencies=sink_dependencies(settings, repository, sealer),
         visibility=SqsVisibilityChanger(),
     )
 

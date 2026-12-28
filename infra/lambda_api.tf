@@ -68,6 +68,7 @@ module "api_lambda" {
     ALERT_EMAIL_CONFIGURATION_SET = local.alert_email_configuration_set_name
 
     API_URL                 = local.api_public_url
+    STANDUPLESS_ALERTS_URL  = local.standupless_alerts_url
     DASHBOARD_URL           = module.dashboard.frontend_url
     LINEAR_CLIENT_ID        = local.linear_client_id
     LINEAR_CLIENT_SECRET_ID = module.linear_secrets.arns["linear-client-secret"]

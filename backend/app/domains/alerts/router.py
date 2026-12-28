@@ -25,6 +25,7 @@ from webbpulse.dynamodb import new_ulid, now_iso
 from webbpulse.identity.crypto import MasterKeyUnavailable, SealedSecret
 
 from app.domains.alerts.confirmation_page import PAGE, PAGE_HEADERS
+from app.domains.alerts.delivery_setup import opened_config, sink_dependencies
 from app.domains.alerts.email_confirmations import (
     ConfirmationMailer,
     EmailRecipientRepository,
@@ -49,7 +50,14 @@ from app.domains.alerts.records import (
     SinkUpdate,
     StoredSink,
 )
-from app.domains.alerts.registry import SinkConfig, SinkPlugin, SinkRegistry, default_registry
+from app.domains.alerts.registry import (
+    PermanentDeliveryError,
+    SinkConfig,
+    SinkDependencies,
+    SinkPlugin,
+    SinkRegistry,
+    default_registry,
+)
 from app.domains.alerts.repository import (
     AlertSinkRepository,
     SinkConflictError,
@@ -59,6 +67,7 @@ from app.domains.alerts.repository import (
 from app.domains.alerts.resubscribe_mail import ResubscribeMailer
 from app.domains.alerts.sealing import SinkSealer, sink_sealer
 from app.domains.alerts.ses import SesEmailSender
+from app.domains.alerts.sink_test import SinkTestQuota, SinkTestResult, send_test_alert, sink_test_quota
 from app.domains.alerts.sinks.email import EmailSinkConfig, validate_address
 from app.domains.checks.ssrf import Resolver, system_resolver
 from app.settings import get_settings
@@ -79,6 +88,8 @@ EMAIL_CAP_REACHED: Final = "EMAIL_CAP_REACHED"
 EMAIL_SEND_FAILED: Final = "EMAIL_SEND_FAILED"
 EMAIL_UNAVAILABLE: Final = "EMAIL_UNAVAILABLE"
 INVALID_LINK: Final = "INVALID_LINK"
+SINK_DISABLED: Final = "SINK_DISABLED"
+TEST_LIMIT: Final = "TEST_ALERT_LIMIT"
 MAX_TOKEN_LENGTH: Final = 1024
 INVALID_LINK_RESPONSES: Final[dict[int | str, dict[str, object]]] = {
     status.HTTP_400_BAD_REQUEST: {
@@ -221,6 +232,24 @@ def get_resubscribe_mailer() -> ResubscribeMailer:
     )
 
 
+def get_test_quota() -> SinkTestQuota:
+    """Return the test alert quota for the process settings.
+
+    Returns:
+        The quota.
+    """
+    return sink_test_quota(get_settings())
+
+
+def get_sink_dependencies() -> SinkDependencies:
+    """Return what a test alert's sink draws on, the seam tests stub the network through.
+
+    Returns:
+        The dependencies, whose email sender mails at most once per call.
+    """
+    return sink_dependencies(get_settings(), get_repository(), get_sealer(), single_attempt=True)
+
+
 OrgId = Annotated[str, Depends(current_org)]
 Repo = Annotated[AlertSinkRepository, Depends(get_repository)]
 Sealer = Annotated[SinkSealer, Depends(get_sealer)]
@@ -230,6 +259,8 @@ Mailer = Annotated[ConfirmationMailer, Depends(get_mailer)]
 Recipients = Annotated[EmailRecipientRepository, Depends(get_recipients)]
 Unsubscribes = Annotated[EmailUnsubscribeRepository, Depends(get_unsubscribes)]
 ResubscribeMail = Annotated[ResubscribeMailer, Depends(get_resubscribe_mailer)]
+TestQuota = Annotated[SinkTestQuota, Depends(get_test_quota)]
+Dependencies = Annotated[SinkDependencies, Depends(get_sink_dependencies)]
 
 
 def _found(repository: AlertSinkRepository, org_id: str, sink_id: str) -> StoredSink:
@@ -750,6 +781,72 @@ def resend_confirmation(  # noqa: PLR0913
     if refusal is not None:
         raise refusal
     return _recipient_state(address, recipients.find(org_id, address), unsubscribed=False)
+
+
+@router.post("/{sink_id}/test")
+async def test_sink(  # noqa: PLR0913
+    sink_id: str,
+    *,
+    org_id: OrgId,
+    repository: Repo,
+    sealer: Sealer,
+    registry: Registry,
+    quota: TestQuota,
+    dependencies: Dependencies,
+) -> SinkTestResult:
+    """Send one clearly labelled test alert through one of the caller's alert sinks.
+
+    The answer waits for the channel. No incident is opened, no other channel is used, and a
+    failure never disables the sink. An email sink mails only its confirmed recipients, within
+    the org's daily email allowance.
+
+    Args:
+        sink_id: The sink.
+        org_id: The caller's org.
+        repository: The sink repository.
+        sealer: Opens the sink's secrets.
+        registry: The sink types.
+        quota: Counts the sink's tests per hour.
+        dependencies: What the sink draws on.
+
+    Returns:
+        Whether the channel accepted the test, and why not.
+
+    Raises:
+        HTTPException: 404 for an unknown sink, 409 for a disabled one, 422 for an unavailable
+            type, 429 past the sink's hourly limit, 503 when its secrets are unavailable.
+    """
+    stored = _found(repository, org_id, sink_id)
+    if not stored.sink.enabled:
+        raise _error(status.HTTP_409_CONFLICT, SINK_DISABLED, "The alert sink is disabled. Enable it to test it.")
+    plugin = _plugin(registry, stored.sink.type)
+    retry_after = quota.take(org_id, sink_id, datetime.now(UTC))
+    if retry_after is not None:
+        refusal = _error(
+            status.HTTP_429_TOO_MANY_REQUESTS, TEST_LIMIT, "This alert sink was tested too often. Try again later."
+        )
+        refusal.headers = {"Retry-After": str(retry_after)}
+        raise refusal
+    try:
+        config = opened_config(plugin, stored, sealer)
+    except MasterKeyUnavailable:
+        raise _error(
+            status.HTTP_503_SERVICE_UNAVAILABLE, SECRETS_UNAVAILABLE, "Secrets cannot be opened right now."
+        ) from None
+    except PermanentDeliveryError as error:
+        return SinkTestResult(status="failed", detail=error.detail)
+    result = await send_test_alert(plugin, dependencies, stored.sink, config)
+    _log.info(
+        "test alert",
+        extra={
+            "org_id": org_id,
+            "sink_id": sink_id,
+            "sink_type": stored.sink.type,
+            "status": result.status,
+            "detail": result.detail,
+        },
+    )
+    return result
 
 
 @deliveries_router.get("/{incident_id}/deliveries")

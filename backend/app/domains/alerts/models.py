@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Final, Literal
 from urllib.parse import urlsplit
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
@@ -10,6 +10,9 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 AlertAction = Literal["trigger", "acknowledge", "resolve"]
 AlertSeverity = Literal["critical", "error", "warning", "info"]
 CustomDetailValue = str | int | float | bool
+
+TEST_DEDUP_PREFIX: Final = "watchlamp-test-"
+"""What a test alert's dedup key starts with; an incident's is its id, which never does."""
 
 ALLOWED_LINK_SCHEMES = frozenset({"http", "https"})
 
@@ -58,3 +61,8 @@ class AlertEvent(BaseModel):
     occurred_at: AwareDatetime
     links: tuple[AlertLink, ...] = ()
     custom_details: dict[str, CustomDetailValue] = Field(default_factory=dict)
+
+    @property
+    def is_test(self) -> bool:
+        """Whether this is a test alert someone asked for, not an incident."""
+        return self.dedup_key.startswith(TEST_DEDUP_PREFIX)

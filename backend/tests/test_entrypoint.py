@@ -29,6 +29,7 @@ def test_entrypoint_builds_every_route() -> None:
         "/v1/alert-sinks",
         "/v1/alert-sinks/{sink_id}",
         "/v1/alert-sinks/{sink_id}/recipients/resend",
+        "/v1/alert-sinks/{sink_id}/test",
         "/v1/incidents/{incident_id}/deliveries",
         "/v1/email-confirmations",
         "/v1/email-unsubscribes",
