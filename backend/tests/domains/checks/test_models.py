@@ -81,3 +81,32 @@ def test_assertion_is_discriminated_by_kind() -> None:
     )
     assert isinstance(config.assertion, JsonPathAssertion)
     assert config.assertion.checks_value
+
+
+@pytest.mark.parametrize(
+    "assertion",
+    [
+        {"kind": "keyword", "keyword": "ok"},
+        {"kind": "keyword", "keyword": "error", "match": "not_contains"},
+        {"kind": "json_path", "path": "$.ok"},
+        {"kind": "json_path", "path": "$.ok", "equals": None},
+        {"kind": "json_path", "path": "$.ok", "equals": {"a": [1, None]}},
+    ],
+)
+def test_assertion_survives_being_stored(assertion: dict[str, object]) -> None:
+    """An assertion serializes to what was given, so a path check never turns into a null check."""
+    config = CheckConfig.model_validate({"url": "https://example.com/", "assertion": assertion})
+    stored = CheckConfig.model_validate_json(config.model_dump_json())
+    assert stored == config
+    assert stored.model_dump(mode="json")["assertion"] == assertion
+    if isinstance(config.assertion, JsonPathAssertion):
+        assert isinstance(stored.assertion, JsonPathAssertion)
+        assert stored.assertion.checks_value is config.assertion.checks_value
+
+
+def test_unknown_keyword_match_is_rejected() -> None:
+    """A keyword is matched as contained or not contained, nothing else."""
+    with pytest.raises(ValidationError):
+        CheckConfig.model_validate(
+            {"url": "https://example.com/", "assertion": {"kind": "keyword", "keyword": "ok", "match": "regex"}}
+        )

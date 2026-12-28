@@ -26,7 +26,7 @@ const STORED: Monitor = {
     headers: { Authorization: '********' },
     body: '{"probe":true}',
     expected_status: [{ low: 200, high: 204 }],
-    assertion: { kind: 'keyword', keyword: 'ok' },
+    assertion: { kind: 'keyword', keyword: 'ok', match: 'contains' },
   },
 };
 
@@ -40,6 +40,8 @@ describe('checkDraft', () => {
           method: 'GET',
           url: 'https://example.com/health',
           timeout_ms: 10000,
+          expected_status: [{ low: 200, high: 399 }],
+          assertion: null,
           follow_redirects: false,
           max_latency_ms: null,
         },

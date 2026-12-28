@@ -306,6 +306,20 @@ async def test_expected_status_can_accept_errors() -> None:
     assert (await probe.check(make_config(expected_status=[404]))).outcome == "up"
 
 
+async def test_keyword_must_be_absent() -> None:
+    """A `not_contains` keyword passes when the body lacks it and says so when it does not."""
+    probe, _, _ = prober(ok)
+    passing = await probe.check(
+        make_config(assertion={"kind": "keyword", "keyword": "Operational", "match": "not_contains"})
+    )
+    failing = await probe.check(
+        make_config(assertion={"kind": "keyword", "keyword": "operational", "match": "not_contains"})
+    )
+    assert passing.outcome == "up"
+    assert failing.error_kind == "assertion_failed"
+    assert failing.error_detail == "body contains 'operational'"
+
+
 async def test_keyword_assertion() -> None:
     """The keyword assertion passes on a match and fails with `assertion_failed` otherwise."""
     probe, _, _ = prober(ok)

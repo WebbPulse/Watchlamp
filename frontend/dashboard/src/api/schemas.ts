@@ -13,10 +13,14 @@ export const statusRangeSchema = z.object({
   high: z.number().int(),
 });
 
-/** Passes when the response body contains the keyword, case-sensitively. */
+/**
+ * Passes when the response body contains the keyword, case-sensitively, or
+ * when it does not if `match` says so.
+ */
 export const keywordAssertionSchema = z.object({
   kind: z.literal('keyword').default('keyword'),
   keyword: z.string(),
+  match: z.enum(['contains', 'not_contains']).default('contains'),
 });
 
 /** Passes when a JSON path exists in the body and, if `equals` is set, matches it. */

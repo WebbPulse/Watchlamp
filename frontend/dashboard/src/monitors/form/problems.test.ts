@@ -37,6 +37,9 @@ describe('describeSaveError', () => {
       ['check.timeout_ms', 'timeoutMs'],
       ['check.follow_redirects', 'followRedirects'],
       ['check.max_latency_ms', 'maxLatencyMs'],
+      ['check.expected_status.0.constrained-int', 'expectedStatus'],
+      ['check.assertion.keyword.keyword', 'keyword'],
+      ['check.assertion.json_path.path', 'jsonPath'],
     ] as const;
 
     expect(

@@ -42,7 +42,25 @@ const INPUT_OF_FIELD: ReadonlyMap<string, keyof MonitorDraft> = new Map([
   ['check.timeout_ms', 'timeoutMs'],
   ['check.follow_redirects', 'followRedirects'],
   ['check.max_latency_ms', 'maxLatencyMs'],
+  ['check.expected_status', 'expectedStatus'],
+  ['check.assertion', 'bodyCheck'],
+  ['check.assertion.keyword.keyword', 'keyword'],
+  ['check.assertion.json_path.path', 'jsonPath'],
+  ['check.assertion.json_path.equals', 'jsonEquals'],
 ] satisfies [string, keyof MonitorDraft][]);
+
+/**
+ * Finds the input an API field is typed into. Every entry of the expected
+ * status list shares one input.
+ *
+ * @param field - The dotted path of the field.
+ * @returns The input, or undefined when none shows the field.
+ */
+function inputOf(field: string): keyof MonitorDraft | undefined {
+  return INPUT_OF_FIELD.get(
+    field.replace(/^check\.expected_status\..*$/, 'check.expected_status')
+  );
+}
 
 /**
  * Turns a validator's message into a sentence.
@@ -73,7 +91,7 @@ function describeRefusedFields(error: unknown): SaveProblem | null {
   const fields: DraftErrors = {};
   const others: string[] = [];
   for (const { field, message } of details.data) {
-    const input = INPUT_OF_FIELD.get(field);
+    const input = inputOf(field);
     if (input === undefined) {
       others.push(`${field}: ${asSentence(message)}`);
     } else {

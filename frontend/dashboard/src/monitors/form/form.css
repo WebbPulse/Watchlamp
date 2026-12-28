@@ -60,3 +60,12 @@
     margin-left: 0;
   }
 }
+
+.wl-monitor-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wl-space-md);
+  min-width: 0;
+  padding-top: var(--wl-space-lg);
+  border-top: 1px solid var(--wl-line);
+}

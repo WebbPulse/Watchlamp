@@ -62,7 +62,11 @@ const SEEDS: readonly FixtureSeed[] = [
     url: 'https://www.example.com/',
     state: 'up',
     interval: 60,
-    assertion: { kind: 'keyword', keyword: 'Start your trial' },
+    assertion: {
+      kind: 'keyword',
+      keyword: 'Start your trial',
+      match: 'contains',
+    },
   },
   {
     id: 'mon_payments_webhook',
@@ -110,7 +114,7 @@ const SEEDS: readonly FixtureSeed[] = [
     url: 'https://auth.example.com/.well-known/openid-configuration',
     state: 'up',
     interval: 30,
-    assertion: { kind: 'keyword', keyword: 'issuer' },
+    assertion: { kind: 'keyword', keyword: 'issuer', match: 'contains' },
   },
 ];
 

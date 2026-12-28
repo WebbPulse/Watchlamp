@@ -96,6 +96,8 @@ describe('creating a monitor', () => {
         method: 'GET',
         url: 'https://search.example.com/health',
         timeout_ms: 10000,
+        expected_status: [{ low: 200, high: 399 }],
+        assertion: null,
         follow_redirects: true,
         max_latency_ms: 800,
       },

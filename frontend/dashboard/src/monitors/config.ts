@@ -54,7 +54,9 @@ export function describeAssertion(assertion: Assertion | null): string {
     return 'None';
   }
   if (assertion.kind === 'keyword') {
-    return `Body contains “${assertion.keyword}”`;
+    const verb =
+      assertion.match === 'contains' ? 'contains' : 'does not contain';
+    return `Body ${verb} “${assertion.keyword}”`;
   }
   if (assertion.equals === undefined) {
     return `JSON path ${assertion.path} exists`;
