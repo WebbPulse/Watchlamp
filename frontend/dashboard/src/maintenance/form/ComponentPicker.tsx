@@ -39,19 +39,23 @@ export interface ComponentPickerProps {
   readonly onChange: (selected: readonly string[]) => void;
   /** What is wrong with the choice, if anything. */
   readonly error?: string | undefined;
+  /** The line shown while nothing is chosen. */
+  readonly prompt?: string | undefined;
 }
 
 /**
- * Picks the monitors a window covers from a filterable list of checkboxes. A
- * chosen monitor the org no longer lists stays in view, so it can be removed.
+ * Picks the monitors a window or an incident affects from a filterable list of
+ * checkboxes. A chosen monitor the org no longer lists stays in view, so it can
+ * be removed.
  *
- * @param props - The choice, its change handler and its error.
+ * @param props - The choice, its change handler, its error and its prompt.
  * @returns The picker.
  */
 export function ComponentPicker({
   selected,
   onChange,
   error,
+  prompt = 'Choose the affected monitors.',
 }: ComponentPickerProps) {
   const { items, error: loadError, refetch } = useAllMonitors();
   const [filter, setFilter] = useState('');
@@ -66,9 +70,7 @@ export function ComponentPicker({
       <legend className="wp-label">Affected components</legend>
       <div className="wl-picker-body">
         <p className="wl-picker-line" aria-live="polite">
-          {selected.length === 0
-            ? 'Choose the monitors this work affects.'
-            : `${selected.length} selected`}
+          {selected.length === 0 ? prompt : `${selected.length} selected`}
         </p>
         {items === null ? (
           loadError === null ? (

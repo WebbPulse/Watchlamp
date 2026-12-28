@@ -94,6 +94,7 @@
 }
 
 .wl-picker-list {
+  position: relative;
   max-height: 20rem;
   margin: 0;
   padding: 0;
