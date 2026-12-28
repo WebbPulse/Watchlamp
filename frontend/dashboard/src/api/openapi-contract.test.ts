@@ -5,6 +5,7 @@ import openapi from '../../../../backend/openapi.json';
 import { MAINTENANCE_ROUTES } from '../maintenance/api';
 import {
   maintenanceCreateSchema,
+  maintenancePageSchema,
   maintenanceUpdateSchema,
   maintenanceWindowSchema,
 } from '../maintenance/schemas';
@@ -98,6 +99,7 @@ describe('the dashboard schemas match backend/openapi.json', () => {
     ['DnsRecord', dnsRecordSchema],
     ['StatusPagePage', statusPageListSchema],
     ['MaintenanceWindow', maintenanceWindowSchema],
+    ['MaintenancePage', maintenancePageSchema],
     ['MaintenanceCreate', maintenanceCreateSchema],
     ['MaintenanceUpdate', maintenanceUpdateSchema],
     ['AlertSink', alertSinkSchema],

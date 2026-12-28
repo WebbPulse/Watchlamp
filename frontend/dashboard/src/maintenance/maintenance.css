@@ -127,3 +127,19 @@
     margin-left: 0;
   }
 }
+
+.wl-maintenance-line {
+  color: var(--wl-muted);
+  font-size: var(--wl-size-small);
+  overflow-wrap: anywhere;
+}
+
+.wl-maintenance-live {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--wl-radius-tile);
+  background: var(--wl-state-maintenance-soft);
+  color: var(--wl-state-maintenance);
+}

@@ -2,16 +2,25 @@
 
 import type { ApiClient } from '@webbpulse/api-client';
 
-import type { ApiRoute, ReadOptions } from '../api/client';
+import type { ApiRoute, ListOptions, ReadOptions } from '../api/client';
 import {
+  maintenancePageSchema,
   maintenanceWindowSchema,
   type MaintenanceCreate,
+  type MaintenancePage,
   type MaintenanceUpdate,
   type MaintenanceWindow,
 } from './schemas';
 
+/**
+ * The most windows one list page asks for: all the API allows, because pages
+ * come newest created first and a window in progress may be on a later one.
+ */
+export const MAINTENANCE_PAGE_SIZE = 100;
+
 /** Every maintenance route the live client calls, checked against the OpenAPI document. */
 export const MAINTENANCE_ROUTES = {
+  listMaintenance: { method: 'get', path: '/v1/maintenance' },
   scheduleMaintenance: { method: 'post', path: '/v1/maintenance' },
   getMaintenance: { method: 'get', path: '/v1/maintenance/{maintenance_id}' },
   updateMaintenance: {
@@ -26,6 +35,8 @@ export const MAINTENANCE_ROUTES = {
 
 /** What the dashboard does with maintenance windows. */
 export interface MaintenanceApi {
+  /** Lists one page of windows, newest created first. */
+  list(options?: ListOptions): Promise<MaintenancePage>;
   /** Schedules a window. */
   schedule(body: MaintenanceCreate): Promise<MaintenanceWindow>;
   /** Reads one window. */
@@ -61,6 +72,14 @@ function pathOf(route: ApiRoute, maintenanceId: string): string {
  */
 export function createLiveMaintenanceApi(http: ApiClient): MaintenanceApi {
   return {
+    async list({ cursor, limit, signal } = {}) {
+      const response = await http.get(MAINTENANCE_ROUTES.listMaintenance.path, {
+        parse: maintenancePageSchema,
+        query: { limit: limit ?? MAINTENANCE_PAGE_SIZE, cursor },
+        ...(signal === undefined ? {} : { signal }),
+      });
+      return response.data;
+    },
     async schedule(body) {
       const response = await http.post(
         MAINTENANCE_ROUTES.scheduleMaintenance.path,

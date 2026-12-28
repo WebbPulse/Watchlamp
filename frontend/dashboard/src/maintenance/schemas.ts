@@ -19,6 +19,14 @@ export const maintenanceWindowSchema = z.object({
   updated_at: z.string(),
 });
 
+/** One page of maintenance windows. */
+export const maintenancePageSchema = z.object({
+  items: z.array(maintenanceWindowSchema),
+  next_cursor: z.string().nullable().optional(),
+  total: z.number().int().nonnegative().nullable().optional(),
+  total_is_lower_bound: z.boolean().optional(),
+});
+
 /** The body that schedules a window. */
 export const maintenanceCreateSchema = z.object({
   title: z.string(),
@@ -40,6 +48,8 @@ export const maintenanceUpdateSchema = z.object({
 
 /** A stored maintenance window. */
 export type MaintenanceWindow = z.infer<typeof maintenanceWindowSchema>;
+/** One page of maintenance windows. */
+export type MaintenancePage = z.infer<typeof maintenancePageSchema>;
 /** The body that schedules a window. */
 export type MaintenanceCreate = z.infer<typeof maintenanceCreateSchema>;
 /** The body that changes a window. */
