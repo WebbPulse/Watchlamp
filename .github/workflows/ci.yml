@@ -55,7 +55,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: WebbPulse/.github/.github/workflows/python-ci.yml@f563ed398d332d8926aa8fb2791581d05cddeea8 # PLAT-1023 canary
+    uses: WebbPulse/.github/.github/workflows/python-ci.yml@7eca09d3e970d7669d9eec205e4636a39cda7751 # v3.187.0
     with:
       python-version: "3.13"
       working-directory: backend
@@ -85,7 +85,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    uses: WebbPulse/.github/.github/workflows/typescript-ci.yml@f563ed398d332d8926aa8fb2791581d05cddeea8 # PLAT-1023 canary
+    uses: WebbPulse/.github/.github/workflows/typescript-ci.yml@7eca09d3e970d7669d9eec205e4636a39cda7751 # v3.187.0
     with:
       node-version: "22"
       working-directory: frontend/dashboard
@@ -113,7 +113,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    uses: WebbPulse/.github/.github/workflows/typescript-ci.yml@f563ed398d332d8926aa8fb2791581d05cddeea8 # PLAT-1023 canary
+    uses: WebbPulse/.github/.github/workflows/typescript-ci.yml@7eca09d3e970d7669d9eec205e4636a39cda7751 # v3.187.0
     with:
       node-version: "22"
       working-directory: frontend/status-page
@@ -171,7 +171,7 @@ jobs:
       contents: read
       id-token: write
       checks: write
-    uses: WebbPulse/.github/.github/workflows/e2e-local.yml@f563ed398d332d8926aa8fb2791581d05cddeea8 # PLAT-1023 canary
+    uses: WebbPulse/.github/.github/workflows/e2e-local.yml@7eca09d3e970d7669d9eec205e4636a39cda7751 # v3.187.0
     with:
       working-directory: backend
       install-command: >-
