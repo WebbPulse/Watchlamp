@@ -13,7 +13,7 @@ export const FIXTURE_WINDOW: MaintenanceWindow = {
   maintenance_id: 'mnt_database_upgrade',
   org_id: 'org_fixture',
   title: 'Database upgrade',
-  description: 'Checkout &amp; search may be slow.',
+  description: 'Checkout & search may be slow.',
   starts_at: '2027-02-02T22:00:00Z',
   ends_at: '2027-02-02T23:30:00Z',
   components: ['mon_checkout_api'],

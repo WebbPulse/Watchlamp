@@ -14,6 +14,7 @@ from typing import Final, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 from app.domains.incidents.records import Incident, IncidentUpdate, UpdateStatus
+from app.domains.incidents.sanitize import sanitize_markdown
 from app.domains.maintenance.models import MaintenancePhase, MaintenanceWindow
 from app.domains.statuspages.models import StatusPage, Theme
 from app.domains.statuspages.uptime import HISTORY_DAYS, DailyRollup, history_days, total_uptime, uptime_percent
@@ -149,7 +150,7 @@ class MaintenanceDocument(_Document):
     Attributes:
         id: The window.
         title: Its public headline.
-        description: Sanitized Markdown.
+        description: Markdown, sanitized as the document is rendered.
         starts_at: When it opens.
         ends_at: When it closes.
         phase: Scheduled or in progress.
@@ -324,6 +325,9 @@ def _maintenance(
 ) -> tuple[MaintenanceDocument, ...]:
     """Render the scheduled and in-progress windows that cover the page.
 
+    Descriptions are stored as the tenant wrote them, so this is where they are sanitized
+    for the public page.
+
     Args:
         windows: The org's maintenance windows.
         page_monitors: The monitors the page shows.
@@ -342,7 +346,7 @@ def _maintenance(
             MaintenanceDocument(
                 id=window.maintenance_id,
                 title=window.title,
-                description=window.description,
+                description=sanitize_markdown(window.description),
                 starts_at=window.starts_at,
                 ends_at=window.ends_at,
                 phase=phase,

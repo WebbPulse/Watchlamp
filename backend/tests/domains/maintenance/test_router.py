@@ -91,11 +91,27 @@ def test_schedule_then_read_round_trips(client: TestClient) -> None:
 
 
 @pytest.mark.usefixtures("repository")
-def test_description_is_stored_sanitized(client: TestClient) -> None:
-    """Raw HTML in a description is escaped before it is stored."""
-    created = _schedule(client, description="<script>alert(1)</script>")
+@pytest.mark.parametrize(
+    "description",
+    [
+        'R&D\'s "checkout" & <search>',
+        "<script>alert(1)</script>",
+        "Already written as &lt;b&gt; &amp;amp;",
+        "[click](javascript:alert(1)) or <https://example.com/?a=1&b=2>",
+    ],
+)
+def test_a_description_read_back_and_saved_is_unchanged(client: TestClient, description: str) -> None:
+    """The API stores what was written, so any number of read-then-save rounds changes nothing."""
+    window = _schedule(client, description=description)
+    url = f"/v1/maintenance/{window['maintenance_id']}"
+    assert window["description"] == description
 
-    assert created["description"] == "&lt;script&gt;alert(1)&lt;/script&gt;"
+    for _ in range(2):
+        read = client.get(url, headers=A).json()
+        saved = client.patch(url, json={"version": read["version"], "description": read["description"]}, headers=A)
+        assert saved.status_code == 200, saved.text
+
+    assert client.get(url, headers=A).json()["description"] == description
 
 
 @pytest.mark.usefixtures("repository")

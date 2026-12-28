@@ -13,7 +13,6 @@ from webbpulse.dynamodb import InvalidStartKey, decode_start_key, encode_start_k
 from webbpulse.listing import PagedResponse, include_total_query
 from webbpulse.pagination import PageResult
 
-from app.domains.incidents.sanitize import sanitize_markdown
 from app.domains.maintenance.models import (
     MaintenanceCreate,
     MaintenanceUpdate,
@@ -127,7 +126,7 @@ def schedule_maintenance(body: MaintenanceCreate, org_id: OrgId, repository: Rep
         maintenance_id=new_ulid(now),
         org_id=org_id,
         title=body.title,
-        description=sanitize_markdown(body.description),
+        description=body.description,
         starts_at=body.starts_at,
         ends_at=body.ends_at,
         components=tuple(body.components),
@@ -212,8 +211,6 @@ def update_maintenance(
     if body.version != current.version:
         raise _version_conflict()
     changes: dict[str, object] = body.model_dump(exclude={"version"}, exclude_none=True)
-    if body.description is not None:
-        changes["description"] = sanitize_markdown(body.description)
     if body.components is not None:
         changes["components"] = tuple(body.components)
     starts_at = body.starts_at or current.starts_at
