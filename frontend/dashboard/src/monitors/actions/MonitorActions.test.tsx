@@ -12,10 +12,11 @@ const MONITOR = fixtureMonitors().find(({ name }) => name === 'Checkout API')!;
  * Opens a monitor's menu in the list and picks an item.
  *
  * @param item - The item's name.
+ * @param name - The monitor's name.
  */
-async function choose(item: string): Promise<void> {
+async function choose(item: string, name = 'Checkout API'): Promise<void> {
   fireEvent.keyDown(
-    await screen.findByRole('button', { name: 'Actions for Checkout API' }),
+    await screen.findByRole('button', { name: `Actions for ${name}` }),
     { key: 'Enter' }
   );
   fireEvent.click(await screen.findByRole('menuitem', { name: item }));
@@ -112,6 +113,26 @@ describe('MonitorActions', () => {
     await choose('Edit');
 
     expect(await screen.findByLabelText(/^Name/)).toHaveValue('Checkout API');
+  });
+
+  it('lists an edit at once, so the next action sends the new version', async () => {
+    const api = renderList();
+    const update = vi.spyOn(api.monitorChanges, 'update');
+    await choose('Edit');
+    fireEvent.change(await screen.findByLabelText(/^Name/), {
+      target: { value: 'Checkout v2' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Changes saved.');
+
+    vi.spyOn(api, 'listMonitors').mockReturnValue(new Promise(() => undefined));
+    fireEvent.click(screen.getAllByRole('link', { name: 'Monitors' })[0]!);
+    await choose('Pause', 'Checkout v2');
+
+    expect(update).toHaveBeenLastCalledWith(MONITOR.monitor_id, {
+      version: MONITOR.version + 1,
+      paused: true,
+    });
   });
 
   it('deletes only once confirmed, and drops the monitor', async () => {
