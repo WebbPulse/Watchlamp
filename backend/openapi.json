@@ -308,6 +308,54 @@
         "title": "ConfirmedRecipient",
         "type": "object"
       },
+      "CustomDomainStatus": {
+        "additionalProperties": false,
+        "description": "How far a page's custom domain is from serving it.\n\nAttributes:\n    state: `pending_dns` while the tenant has a record to publish, `validating` while the\n        remaining step is Watchlamp's, `active` once it serves the page, and `failed` when\n        the certificate authority gave up.\n    reason: Why it is not active: `cname_missing`, `cname_mismatch` or\n        `validation_record_missing` for `pending_dns`; `certificate_not_requested`,\n        `certificate_not_attached` or `route_pending` for `validating`; ACM's own reason\n        for `failed`. None when active.\n    target: The CNAME that points the domain at this page.\n    validation_record: The CNAME that validates its certificate, or None until one has\n        been requested.",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "pending_dns",
+              "validating",
+              "active",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/DnsRecord"
+          },
+          "validation_record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DnsRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "target",
+          "validation_record"
+        ],
+        "title": "CustomDomainStatus",
+        "type": "object"
+      },
       "DailyUptime": {
         "additionalProperties": false,
         "description": "One UTC day of a monitor's scheduled checks, outside maintenance.\n\nAttributes:\n    day: The UTC day.\n    partial: True for today, whose checks are still running.\n    checks: How many checks ran.\n    failures: How many of them failed.\n    uptime: The percentage that passed, floored to two decimals, None when none ran.\n    response_samples: How many checks got a response and so a response time.\n    response_p50_ms: The estimated median response time, None without samples.\n    response_p95_ms: The estimated 95th percentile response time, None without samples.",
@@ -483,6 +531,32 @@
           "items"
         ],
         "title": "DeliveryRecordList",
+        "type": "object"
+      },
+      "DnsRecord": {
+        "additionalProperties": false,
+        "description": "A DNS record a tenant publishes.\n\nAttributes:\n    name: The record's name.\n    type: The record's type.\n    value: What it points at.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "const": "CNAME",
+            "title": "Type",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "value"
+        ],
+        "title": "DnsRecord",
         "type": "object"
       },
       "EmailAlertSink": {
@@ -2183,6 +2257,92 @@
           "title"
         ],
         "title": "StatusPageCreate",
+        "type": "object"
+      },
+      "StatusPageDetail": {
+        "additionalProperties": false,
+        "description": "One status page read on its own, with the state of its custom domain.\n\nAttributes:\n    custom_domain_status: The custom domain's state. None without a custom domain, and\n        also when there is one but DNS or the certificate could not be checked.",
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/PageComponent"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "custom_domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Domain"
+          },
+          "custom_domain_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomDomainStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "page_id": {
+            "title": "Page Id",
+            "type": "string"
+          },
+          "slug": {
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]{1,61}[a-zA-Z0-9])$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/Theme"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page_id",
+          "org_id",
+          "slug",
+          "title",
+          "components",
+          "theme",
+          "custom_domain",
+          "version",
+          "created_at",
+          "updated_at",
+          "custom_domain_status"
+        ],
+        "title": "StatusPageDetail",
         "type": "object"
       },
       "StatusPagePage": {
@@ -5036,7 +5196,7 @@
         ]
       },
       "get": {
-        "description": "Read one of the caller's status pages.\n\nArgs:\n    page_id: The page.\n    org_id: The caller's org.\n    repository: The status page repository.\n\nReturns:\n    The page.",
+        "description": "Read one of the caller's status pages, with the state of its custom domain.\n\n`custom_domain_status` is null without a custom domain, and also when there is one but\nDNS or its certificate could not be checked. The first read that finds the domain's CNAME\npointing at the page starts routing it.\n\nArgs:\n    page_id: The page.\n    org_id: The caller's org.\n    repository: The status page repository.\n    domains: The custom domain reporter.\n    now: The current time.\n\nReturns:\n    The page.\n\nRaises:\n    HTTPException: 404 when the org holds no page by that id.",
         "operationId": "get_status_page_v1_status_pages__page_id__get",
         "parameters": [
           {
@@ -5054,7 +5214,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StatusPage"
+                  "$ref": "#/components/schemas/StatusPageDetail"
                 }
               }
             },

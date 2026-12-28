@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from boto3.dynamodb.conditions import Attr, Key
-from webbpulse.dynamodb import Repository, TransactionCanceled
+from webbpulse.dynamodb import ConditionFailed, Repository, TransactionCanceled
 from webbpulse.listing import count_within_budget
 
 from app.db import TABLE
@@ -26,6 +26,7 @@ from app.domains.statuspages.models import StatusPage
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from datetime import datetime
 
     from webbpulse.listing import ListTotal
 
@@ -38,6 +39,7 @@ CLAIM_SK: Final = "CLAIM"
 DIRECTORY_PK: Final = "STATUSPAGES"
 COMPONENTS_ATTRIBUTE: Final = "components_json"
 THEME_ATTRIBUTE: Final = "theme_json"
+VERIFIED_ATTRIBUTE: Final = "custom_domain_verified_at"
 INTEGER_ATTRIBUTES: Final = ("version",)
 """Numeric attributes DynamoDB hands back as `Decimal`, read back as integers."""
 
@@ -148,6 +150,8 @@ def _to_item(page: StatusPage) -> dict[str, Any]:
     item[THEME_ATTRIBUTE] = page.theme.model_dump_json()
     if page.custom_domain is not None:
         item["custom_domain"] = page.custom_domain
+    if page.custom_domain_verified_at is not None:
+        item[VERIFIED_ATTRIBUTE] = page.custom_domain_verified_at.isoformat()
     return item
 
 
@@ -346,6 +350,29 @@ class StatusPageRepository(Repository):
                 actions.append(self.put_action(_claim_item(host_key(page.custom_domain), page), condition=absent))
                 kinds.append("domain")
         self._transact(actions, kinds)
+
+    def mark_domain_verified(self, page: StatusPage, hostname: str, verified_at: datetime) -> StatusPage | None:
+        """Record that DNS proved a page's custom domain, provided the page still holds it.
+
+        The version is left alone: nothing the tenant wrote has changed.
+
+        Args:
+            page: The page.
+            hostname: The domain that was proven.
+            verified_at: When.
+
+        Returns:
+            The page as stored, or None when it is gone or no longer holds the domain.
+        """
+        try:
+            item = self.set_attributes(
+                page_key(page.org_id, page.page_id),
+                {VERIFIED_ATTRIBUTE: verified_at.isoformat()},
+                condition=Attr("custom_domain").eq(hostname),
+            )
+        except ConditionFailed:
+            return None
+        return _from_item(item) if item is not None else None
 
     def remove(self, page: StatusPage) -> None:
         """Delete a page and release its claims.
