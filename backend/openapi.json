@@ -1080,7 +1080,7 @@
       "JsonValue": {},
       "KeywordAssertion": {
         "additionalProperties": false,
-        "description": "Passes when the response body contains the keyword, case-sensitively.",
+        "description": "Passes when the response body contains the keyword, case-sensitively.\n\nWith `match` set to `not_contains` it passes when the body does not contain\nthe keyword. The default match is left out when serialized, so a reader\nthat predates `match` still accepts it.",
         "properties": {
           "keyword": {
             "minLength": 1,
@@ -1091,6 +1091,15 @@
             "const": "keyword",
             "default": "keyword",
             "title": "Kind",
+            "type": "string"
+          },
+          "match": {
+            "default": "contains",
+            "enum": [
+              "contains",
+              "not_contains"
+            ],
+            "title": "Match",
             "type": "string"
           }
         },

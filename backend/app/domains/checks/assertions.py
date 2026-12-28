@@ -69,9 +69,10 @@ def evaluate_assertion(assertion: Assertion, body: bytes) -> str | None:
         `None` when the assertion passes, otherwise why it failed.
     """
     if assertion.kind == "keyword":
-        if assertion.keyword.encode() in body:
+        found = assertion.keyword.encode() in body
+        if found is (assertion.match == "contains"):
             return None
-        return f"body does not contain {assertion.keyword!r}"
+        return f"body {'contains' if found else 'does not contain'} {assertion.keyword!r}"
     try:
         document = JSON_VALUE.validate_json(body)
     except ValidationError:

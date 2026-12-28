@@ -2,6 +2,12 @@
 
 import type { HttpMethod, Monitor } from '../../api/schemas';
 import type { MonitorCreate, MonitorUpdate } from '../schemas';
+import {
+  checkExpectations,
+  EMPTY_EXPECTATIONS,
+  expectationsFrom,
+  type ExpectationDraft,
+} from './expectations';
 import { checkTarget } from './target';
 
 /** The longest name the API takes. */
@@ -14,7 +20,7 @@ export const MAX_THRESHOLD = 10;
 export const MAX_TIMEOUT_MS = 30_000;
 
 /** The form's values as the inputs hold them. */
-export interface MonitorDraft {
+export interface MonitorDraft extends ExpectationDraft {
   /** The monitor's name. */
   readonly name: string;
   /** The HTTP method. */
@@ -51,6 +57,7 @@ export const EMPTY_DRAFT: MonitorDraft = {
   timeoutMs: '10000',
   followRedirects: false,
   maxLatencyMs: '',
+  ...EMPTY_EXPECTATIONS,
 };
 
 /**
@@ -71,6 +78,7 @@ export function draftFrom(monitor: Monitor): MonitorDraft {
     followRedirects: check.follow_redirects,
     maxLatencyMs:
       check.max_latency_ms === null ? '' : String(check.max_latency_ms),
+    ...expectationsFrom(check),
   };
 }
 
@@ -103,7 +111,8 @@ export function checkDraft(
   draft: MonitorDraft,
   stored: Monitor | null
 ): CheckedDraft {
-  const errors: DraftErrors = {};
+  const expectations = checkExpectations(draft);
+  const errors: DraftErrors = { ...expectations.errors };
   const name = draft.name.trim();
   const url = draft.url.trim();
   if (name === '') {
@@ -134,6 +143,7 @@ export function checkDraft(
   if (
     threshold === null ||
     timeoutMs === null ||
+    expectations.check === null ||
     Object.keys(errors).length > 0
   ) {
     return { body: null, errors };
@@ -146,6 +156,7 @@ export function checkDraft(
         method: draft.method,
         url,
         timeout_ms: timeoutMs,
+        ...expectations.check,
         follow_redirects: draft.followRedirects,
         max_latency_ms: maxLatencyMs,
       },

@@ -4,7 +4,17 @@ import re
 from datetime import datetime
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, JsonValue, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    JsonValue,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 DEFAULT_TIMEOUT_MS = 10_000
 MAX_TIMEOUT_MS = 30_000
@@ -14,6 +24,7 @@ MAX_SHARD_SIZE = 50
 
 HttpMethod = Literal["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 Outcome = Literal["up", "down", "degraded"]
+KeywordMatch = Literal["contains", "not_contains"]
 ErrorKind = Literal[
     "timeout",
     "dns",
@@ -53,13 +64,31 @@ class StatusRange(BaseModel):
         return self
 
 
+def _is_contains(match: KeywordMatch) -> bool:
+    """Report whether a keyword match is the default one.
+
+    Args:
+        match: The match.
+
+    Returns:
+        True for `contains`.
+    """
+    return match == "contains"
+
+
 class KeywordAssertion(BaseModel):
-    """Passes when the response body contains the keyword, case-sensitively."""
+    """Passes when the response body contains the keyword, case-sensitively.
+
+    With `match` set to `not_contains` it passes when the body does not contain
+    the keyword. The default match is left out when serialized, so a reader
+    that predates `match` still accepts it.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     kind: Literal["keyword"] = "keyword"
     keyword: str = Field(min_length=1)
+    match: KeywordMatch = Field(default="contains", exclude_if=_is_contains)
 
 
 class JsonPathAssertion(BaseModel):
@@ -94,6 +123,21 @@ class JsonPathAssertion(BaseModel):
             msg = "path must be $ followed by .name or [index] steps"
             raise ValueError(msg)
         return value
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_equals(self, handler: SerializerFunctionWrapHandler):  # noqa: ANN202
+        """Leave `equals` out when it was not given, so reading it back keeps the meaning.
+
+        Args:
+            handler: The default serializer.
+
+        Returns:
+            The assertion's fields.
+        """
+        fields: dict[str, JsonValue] = handler(self)
+        if not self.checks_value:
+            fields.pop("equals", None)
+        return fields
 
     @property
     def checks_value(self) -> bool:

@@ -74,13 +74,41 @@ test('creates, edits, pauses and deletes a monitor', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('adds a body check and keeps it', async ({ page }) => {
+  await createMonitor(page);
+  await page
+    .getByRole('navigation')
+    .getByRole('link', { name: 'Monitors' })
+    .first()
+    .click();
+  await choose(page, 'Aardvark API', 'Edit');
+  await page.getByLabel(/^Status codes/).fill('200-299, 404');
+  await page.getByRole('combobox', { name: 'Response body' }).click();
+  await page.getByRole('option', { name: 'Does not contain text' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Enter the text to look for.')).toBeVisible();
+  await page.getByLabel(/^Text/).fill('maintenance');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Changes saved.')).toBeVisible();
+  await expect(page.getByLabel(/^Text/)).toHaveValue('maintenance');
+
+  await page.getByRole('link', { name: 'Aardvark API' }).click();
+  await expect(
+    page.getByText('Body does not contain “maintenance”')
+  ).toBeVisible();
+  await expect(page.getByText('200–299, 404')).toBeVisible();
+});
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`fits a phone in ${colorScheme}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme });
     await page.goto('/monitors/new');
+    await page.getByRole('combobox', { name: 'Response body' }).click();
+    await page.getByRole('option', { name: 'JSON path equals' }).click();
     await page.getByRole('button', { name: 'Create monitor' }).click();
     await expect(page.getByText('Enter a name.')).toBeVisible();
+    await expect(page.getByText('Enter the expected value.')).toBeVisible();
 
     await expect(page.locator('html')).toHaveAttribute(
       'data-theme',

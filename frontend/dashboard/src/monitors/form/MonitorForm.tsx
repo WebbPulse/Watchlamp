@@ -22,6 +22,7 @@ import {
 } from '../../api/schemas';
 import { describeInterval } from '../display';
 import type { MonitorCreate } from '../schemas';
+import { Assertions } from './Assertions';
 import {
   checkDraft,
   MAX_NAME_LENGTH,
@@ -276,6 +277,7 @@ export function MonitorForm({
             )}
           </Field>
         </div>
+        <Assertions draft={draft} errors={errors} onEdit={edit} />
         <div className="wl-monitor-form-actions">
           <Button type="submit" loading={isSaving}>
             {isSaving ? savingLabel : submitLabel}
