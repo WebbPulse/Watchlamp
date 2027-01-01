@@ -27,7 +27,7 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 14
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0
     ignore:
       - dependency-name: "webbpulse"
         versions: [">=0.251.0"]
@@ -49,7 +49,7 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 14
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0
     ignore:
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
