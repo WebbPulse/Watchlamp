@@ -53,7 +53,7 @@ npm ci
 npm run dev:fixtures
 ```
 
-`npm run dev` uses the local API instead. In `frontend/status-page/`, `npm run dev` starts the status page on port 5174; it has no sample data and shows "Status page not found" until something serves a `status.json`.
+`npm run dev` uses the local API instead. In `frontend/status-page/`, `npm run dev` starts the status page on port 5174; it has no sample data, so it shows an error until something serves a `status.json`.
 
 After changing a route, run `uv run python scripts/export_openapi.py` from `backend/` to update `openapi.json`.
 
