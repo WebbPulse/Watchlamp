@@ -1,17 +1,74 @@
 # Watchlamp
 
-Multi-tenant uptime monitoring, synthetic checks and public status pages, built
-serverless on AWS: Lambda, DynamoDB, EventBridge, S3 and CloudFront.
+Watchlamp is a hosted uptime monitor for teams that run websites and APIs. It checks HTTP endpoints on a schedule, opens an incident when one fails, sends alerts, and publishes a public status page.
+
+- HTTP monitors with assertions, checked as often as every 30 seconds depending on the plan
+- A failing check is run again from a second AWS region before an incident opens
+- Alerts by email, signed webhook or Standupless, with Linear available through the API only
+- Maintenance windows, and public status pages with incident updates
+
+It runs serverless on AWS: Lambda, DynamoDB, EventBridge, S3 and CloudFront.
+
+## Status
+
+Watchlamp is in early development and **not open to the public**.
+
+- The dashboard is deployed at [watchlamp.dev](https://watchlamp.dev) and the API at `https://api.watchlamp.dev`, but registration is closed, so only existing accounts can sign in.
+- HTTP is the only monitor type. Browser and multi-step synthetic checks are not built.
+- The dashboard's Incidents and Settings sections are placeholders. Incidents are available through the API.
+- Billing is turned off in both environments.
+- The staging environment is behind an access gate and is not public.
+
+## Layout
 
 | Path | What it is |
 |---|---|
-| `backend/` | FastAPI on Lambda through the Lambda Web Adapter |
+| `backend/` | FastAPI on Lambda through the Lambda Web Adapter, plus the check, alert and status workers. `e2e/` holds the end-to-end suite. |
 | `frontend/dashboard/` | The signed-in dashboard, React and Vite |
 | `frontend/status-page/` | The public status page, React and Vite |
 | `frontend/brand/` | The Night Shift theme, fonts, icons and status shapes both frontends import |
-| `infra/` | Terraform for both environments |
+| `infra/` | Terraform for the staging and production environments |
 
-See `CLAUDE.md` for commands, architecture and the delivery pipeline.
+## Run locally
+
+You need Python 3.13, uv, Node 22 or newer, npm and Docker. You also need read access to WebbPulse's private CodeArtifact packages (`webbpulse` and `@webbpulse/*`); `CLAUDE.md` has the sign-in steps.
+
+Start the API on port 8000:
+
+```sh
+cd backend
+docker compose up -d
+uv sync --locked
+export DYNAMODB_ENDPOINT_URL=http://localhost:8001 DYNAMODB_TABLE_PREFIX=watchlamp-local
+export AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local AWS_DEFAULT_REGION=us-west-2
+uv run webbpulse-tables create-local --specs app.db:ALL_TABLES --no-identity --prefix watchlamp-local
+uv run uvicorn app.main:app --reload
+```
+
+To work on the dashboard without a backend, run it on sample data on port 5173:
+
+```sh
+cd frontend/dashboard
+npm ci
+npm run dev:fixtures
+```
+
+`npm run dev` uses the local API instead. In `frontend/status-page/`, `npm run dev` starts the status page on port 5174; it has no sample data and shows "Status page not found" until something serves a `status.json`.
+
+After changing a route, run `uv run python scripts/export_openapi.py` from `backend/` to update `openapi.json`.
+
+## Test
+
+```sh
+cd backend && uv run pytest
+cd frontend/dashboard && npm run test:run && npm run lint && npm run typecheck && npm run format:check
+```
+
+The status page has the same npm scripts. CI also runs Playwright tests for both frontends, tests the CloudFront Functions, lints the Terraform and runs an end-to-end suite against a local stack.
+
+## Delivery
+
+Pull requests target `staging` and must pass `all-checks-passed`. Merges to `staging` deploy to the staging account and run `e2e (staging)`; a `staging` to `main` release PR deploys production. The Terraform workspaces apply on merge.
 
 ## Verifying webhook signatures
 
