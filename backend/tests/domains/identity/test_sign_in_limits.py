@@ -172,9 +172,10 @@ def test_the_api_role_may_make_exactly_the_limiter_and_startup_check_calls(
     assert _granted_actions() == counting | STARTUP_CHECK_ACTIONS
 
 
-def test_the_api_role_may_make_exactly_the_calls_the_email_cap_makes(
+def test_the_api_role_may_make_exactly_the_email_cap_and_startup_check_calls(
     rate_limits: str, calls: list[tuple[str, str]]
 ) -> None:
+    """The email cap counts with the sign-in limiter's grant, startup table check included."""
     sender = capped_email_sender(RecordingEmailSender(), get_settings())
 
     for _ in range(REQUESTED_MAIL_PER_ADDRESS + 1):
@@ -182,7 +183,9 @@ def test_the_api_role_may_make_exactly_the_calls_the_email_cap_makes(
             EmailMessage(to=OWNER, subject="Reset", text="Reset", html="Reset", tags={"purpose": "reset_password"})
         )
 
-    assert {operation for table, operation in calls if table == rate_limits} == _granted_actions()
+    counting = {operation for table, operation in calls if table == rate_limits}
+    assert counting == {"UpdateItem"}
+    assert _granted_actions() == counting | STARTUP_CHECK_ACTIONS
 
 
 def test_terraform_names_the_table_the_function_counts_in(rate_limits: str) -> None:
