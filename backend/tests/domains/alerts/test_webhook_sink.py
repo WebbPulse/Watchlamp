@@ -340,6 +340,15 @@ async def test_a_redirect_loop_is_dropped() -> None:
         "https://hooks.example.com:22/x",
         "not a url",
     ],
+    ids=[
+        "plain-http",
+        "localhost",
+        "private-address",
+        "link-local-metadata",
+        "credentials-in-url",
+        "privileged-port",
+        "not-a-url",
+    ],
 )
 def test_unsafe_urls_are_refused_at_validation(url: str) -> None:
     """The URL must be HTTPS to a public host on an allowed port, without credentials."""

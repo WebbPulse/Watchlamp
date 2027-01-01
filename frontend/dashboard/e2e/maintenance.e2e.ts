@@ -66,3 +66,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 }
+
+test('ends the page just after the form on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/maintenance/new');
+  await expect(
+    page.getByRole('checkbox', { name: /Checkout API/ })
+  ).toBeVisible();
+
+  const blank = await page.locator('.wl-maintenance-form').evaluate((form) => {
+    const formEnd = form.getBoundingClientRect().bottom + window.scrollY;
+    return document.documentElement.scrollHeight - formEnd;
+  });
+  expect(blank).toBeLessThan(200);
+});

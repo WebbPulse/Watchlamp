@@ -21,9 +21,9 @@ export function TermsPage() {
     >
       <LegalSection heading="1. Who we are">
         <p>
-          These terms are an agreement between you and {LEGAL_PARTY} (“we”), who
-          runs Watchlamp. By using Watchlamp you agree to them. If you use it
-          for an organization, you agree on its behalf. Questions go to{' '}
+          These terms are an agreement between you and {LEGAL_PARTY} (“we”),
+          which runs Watchlamp. By using Watchlamp you agree to them. If you use
+          it for an organization, you agree on its behalf. Questions go to{' '}
           <ContactLink />.
         </p>
       </LegalSection>

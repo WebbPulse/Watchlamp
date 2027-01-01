@@ -1,0 +1,124 @@
+.wl-monitor-form {
+  max-width: 46rem;
+  padding: var(--wl-space-xl);
+}
+
+.wl-monitor-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wl-space-lg);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wl-monitor-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--wl-space-lg) var(--wl-space-md);
+}
+
+.wl-monitor-pair[data-shape='request'] {
+  grid-template-columns: 9rem minmax(0, 1fr);
+}
+
+.wl-monitor-form .wp-input:not(.wp-input--multiline),
+.wl-monitor-form .wp-select-trigger {
+  width: 100%;
+  min-width: 0;
+  height: var(--wl-control-height);
+}
+
+.wl-monitor-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wl-space-sm);
+}
+
+.wl-monitor-form-actions .wp-button {
+  min-height: var(--wl-control-height);
+}
+
+.wl-monitor-form-delete {
+  margin-left: auto;
+}
+
+@media (max-width: 640px) {
+  .wl-monitor-form {
+    padding: var(--wl-space-md);
+  }
+
+  .wl-monitor-pair,
+  .wl-monitor-pair[data-shape='request'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wl-monitor-form-delete {
+    margin-left: 0;
+  }
+}
+
+.wl-monitor-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wl-space-md);
+  min-width: 0;
+  padding-top: var(--wl-space-lg);
+  border-top: 1px solid var(--wl-line);
+}
+
+.wl-monitor-headers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wl-space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-monitor-header {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--wl-space-sm) var(--wl-space-md);
+}
+
+.wl-monitor-header[data-stored] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+
+.wl-monitor-header-name {
+  font-weight: 700;
+}
+
+.wl-monitor-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--wl-space-sm);
+}
+
+.wl-monitor-header:not([data-stored]) > .wl-monitor-header-actions {
+  grid-column: 1 / -1;
+}
+
+.wl-monitor-header-add {
+  align-self: flex-start;
+}
+
+@media (max-width: 640px) {
+  .wl-monitor-header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wl-monitor-header[data-stored] {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .wl-monitor-header[data-stored] > .wl-monitor-header-actions {
+    grid-column: 1 / -1;
+  }
+}

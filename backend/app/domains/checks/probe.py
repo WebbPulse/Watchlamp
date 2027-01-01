@@ -145,13 +145,69 @@ def _classify_http_error(exc: httpx.HTTPError) -> _ProbeError:
         exc: The error from httpx.
 
     Returns:
-        The classified probe error.
+        The classified probe error. A request that breaks HTTP's own rules is described
+        without the library's message, which quotes the offending header value.
     """
     if isinstance(exc, httpx.TimeoutException):
         return _ProbeError(kind="timeout", detail=str(exc) or "request timed out")
+    if isinstance(exc, httpx.LocalProtocolError):
+        return _ProbeError(kind="connect", detail="the request could not be sent; check its headers")
     if _is_tls_error(exc):
         return _ProbeError(kind="tls", detail=str(exc) or "TLS handshake failed")
     return _ProbeError(kind="connect", detail=str(exc) or type(exc).__name__)
+
+
+def _refuse_unencodable_headers(headers: Mapping[str, str]) -> None:
+    """Refuse headers outside ASCII, which httpx raises on instead of sending.
+
+    Args:
+        headers: The check's headers, by name.
+
+    Raises:
+        _ProbeError: When a header is not ASCII. It names the header, never its value.
+    """
+    for name, value in headers.items():
+        if not (name.isascii() and value.isascii()):
+            msg = f"header {name!r} cannot be sent because it is not plain ASCII"
+            raise _ProbeError(kind="connect", detail=msg)
+
+
+def _origin(url: httpx.URL) -> tuple[str, str, int | None]:
+    """Name the origin a URL belongs to.
+
+    Args:
+        url: The URL.
+
+    Returns:
+        Its scheme, host and port, the port `None` when it is the scheme's default.
+    """
+    return url.scheme, url.host, url.port
+
+
+async def _redirected(request: httpx.Request, next_request: httpx.Request) -> httpx.Request:
+    """Prepare a redirect's request, leaving the monitor's headers behind on a new origin.
+
+    A change of scheme, host or port is a new origin, http to https included. The request is
+    then rebuilt with only its method, URL, body and any cookie the redirect response itself
+    set, so no header of the previous hop can reach the new origin. Later hops build on the
+    rebuilt request, so a redirect back to the first origin does not restore them.
+
+    Args:
+        request: The request that was redirected.
+        next_request: The request httpx built to follow the redirect.
+
+    Returns:
+        The request to send next.
+    """
+    if _origin(next_request.url) == _origin(request.url):
+        return next_request
+    cookie = next_request.headers.get("Cookie")
+    return httpx.Request(
+        next_request.method,
+        next_request.url,
+        headers={"Cookie": cookie} if cookie is not None else None,
+        content=await next_request.aread(),
+    )
 
 
 async def _read_capped(response: httpx.Response) -> bytes:
@@ -234,6 +290,8 @@ class Prober:
     async def _fetch(self, config: CheckConfig) -> _Fetched:
         """Send the check's request, following and re-vetting redirects if enabled.
 
+        The check's headers are sent only to its own origin; see `_redirected`.
+
         Args:
             config: The check to run.
 
@@ -241,8 +299,10 @@ class Prober:
             The final response's status, capped body, URL and timings.
 
         Raises:
-            _ProbeError: For blocked targets, DNS failures, transport errors and oversized bodies.
+            _ProbeError: For blocked targets, DNS failures, unsendable headers, transport
+                errors and oversized bodies.
         """
+        _refuse_unencodable_headers(config.headers)
         timeout_s = config.timeout_ms / 1000
         try:
             request = httpx.Request(
@@ -263,7 +323,7 @@ class Prober:
                 next_request = hop.response.next_request
                 if config.follow_redirects and next_request is not None and hops < MAX_REDIRECTS:
                     hops += 1
-                    request = next_request
+                    request = await _redirected(request, next_request)
                     continue
                 body = b"" if request.method == "HEAD" else await _read_capped(hop.response)
                 return _Fetched(

@@ -28,9 +28,16 @@ describe('formatExpectedStatus', () => {
 describe('describeAssertion', () => {
   it('names what the body must hold', () => {
     expect(describeAssertion(null)).toBe('None');
-    expect(describeAssertion({ kind: 'keyword', keyword: 'ok' })).toBe(
-      'Body contains “ok”'
-    );
+    expect(
+      describeAssertion({ kind: 'keyword', keyword: 'ok', match: 'contains' })
+    ).toBe('Body contains “ok”');
+    expect(
+      describeAssertion({
+        kind: 'keyword',
+        keyword: 'error',
+        match: 'not_contains',
+      })
+    ).toBe('Body does not contain “error”');
     expect(describeAssertion({ kind: 'json_path', path: '$.up' })).toBe(
       'JSON path $.up exists'
     );

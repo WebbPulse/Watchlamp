@@ -16,7 +16,7 @@ from app.domains.monitors.models import REDACTED
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from pydantic import SecretStr
+    from pydantic import HttpUrl, SecretStr
     from webbpulse.identity.crypto import MasterKeySource, SealedSecret, SecretEnvelope
 
     from app.domains.checks.models import CheckConfig
@@ -28,6 +28,10 @@ MONITOR_HEADER_PURPOSE: Final = "watchlamp-monitor-header"
 
 class MissingHeaderValueError(ValueError):
     """A header has no stored value: it was echoed redacted, or never sealed."""
+
+
+class MovedHeaderValueError(ValueError):
+    """Stored header values were kept on a check whose URL moved to another origin."""
 
 
 def monitor_header_envelope(master: SecretStr | MasterKeySource) -> SecretEnvelope:
@@ -54,6 +58,45 @@ def header_context(org_id: str, monitor_id: str, header_name: str) -> str:
         `<org_id>#<monitor_id>#<header_name>`.
     """
     return context(org_id, monitor_id, header_name)
+
+
+def _origin(url: HttpUrl) -> tuple[str, str | None, int | None]:
+    """Return what decides who receives a request.
+
+    Args:
+        url: The parsed URL, its host already lowercased and its default port filled in.
+
+    Returns:
+        The scheme, host and port.
+    """
+    return url.scheme, url.host, url.port
+
+
+def refuse_moved_values(headers: Mapping[str, str], *, current: HttpUrl, target: HttpUrl) -> None:
+    """Refuse to carry stored header values over to another scheme, host or port.
+
+    Values are write-only, so whoever can edit a monitor must not be able to have them sent
+    to a host of their choosing. A new path or query on the same origin keeps them.
+
+    Args:
+        headers: The headers from the request, by name.
+        current: The URL the stored values are sent to.
+        target: The URL from the request.
+
+    Raises:
+        MovedHeaderValueError: When the origin changes and a header is still redacted. It
+            names each one.
+    """
+    if _origin(current) == _origin(target):
+        return
+    kept = [name for name, value in headers.items() if value == REDACTED]
+    if kept:
+        names = ", ".join(repr(name) for name in kept)
+        msg = (
+            "the URL's scheme, host or port changed, so stored header values are not kept; "
+            f"enter a new value for or remove: {names}"
+        )
+        raise MovedHeaderValueError(msg)
 
 
 def seal_headers(

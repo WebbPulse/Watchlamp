@@ -5,9 +5,12 @@ import openapi from '../../../../backend/openapi.json';
 import { MAINTENANCE_ROUTES } from '../maintenance/api';
 import {
   maintenanceCreateSchema,
+  maintenancePageSchema,
   maintenanceUpdateSchema,
   maintenanceWindowSchema,
 } from '../maintenance/schemas';
+import { MONITOR_CHANGE_ROUTES } from '../monitors/api';
+import { monitorCreateSchema, monitorUpdateSchema } from '../monitors/schemas';
 import { ALERT_ROUTES } from '../alerts/api';
 import {
   alertSinkListSchema,
@@ -15,6 +18,14 @@ import {
   emailAlertSinkSchema,
   recipientStateSchema,
 } from '../alerts/schemas';
+import { CHECK_ROUTES } from '../monitors/checks/api';
+import {
+  checkResultPageSchema,
+  checkResultSchema,
+  checkTimingsSchema,
+  dailyUptimeSchema,
+  monitorUptimeSchema,
+} from '../monitors/checks/schemas';
 import { API_ROUTES } from './client';
 import {
   checkConfigSchema,
@@ -86,6 +97,8 @@ describe('the dashboard schemas match backend/openapi.json', () => {
   it.each([
     ['Monitor', monitorSchema],
     ['MonitorPage', monitorPageSchema],
+    ['MonitorCreate', monitorCreateSchema],
+    ['MonitorUpdate', monitorUpdateSchema],
     ['CheckConfig', checkConfigSchema],
     ['StatusRange', statusRangeSchema],
     ['KeywordAssertion', keywordAssertionSchema],
@@ -98,12 +111,18 @@ describe('the dashboard schemas match backend/openapi.json', () => {
     ['DnsRecord', dnsRecordSchema],
     ['StatusPagePage', statusPageListSchema],
     ['MaintenanceWindow', maintenanceWindowSchema],
+    ['MaintenancePage', maintenancePageSchema],
     ['MaintenanceCreate', maintenanceCreateSchema],
     ['MaintenanceUpdate', maintenanceUpdateSchema],
     ['AlertSink', alertSinkSchema],
     ['EmailAlertSink', emailAlertSinkSchema],
     ['AlertSinkList', alertSinkListSchema],
     ['RecipientState', recipientStateSchema],
+    ['CheckResultPage', checkResultPageSchema],
+    ['ResultEntry', checkResultSchema],
+    ['Timings', checkTimingsSchema],
+    ['MonitorUptime', monitorUptimeSchema],
+    ['DailyUptime', dailyUptimeSchema],
   ] as const)('%s', (name, schema) => {
     expect(dashboardShape(schema, AHEAD_OF_API[name] ?? [])).toEqual(
       backendShape(name)
@@ -113,6 +132,8 @@ describe('the dashboard schemas match backend/openapi.json', () => {
   it.each(
     Object.entries({
       ...API_ROUTES,
+      ...MONITOR_CHANGE_ROUTES,
+      ...CHECK_ROUTES,
       ...ALERT_ROUTES,
       ...STATUS_PAGE_ROUTES,
       ...MAINTENANCE_ROUTES,

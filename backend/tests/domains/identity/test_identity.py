@@ -8,6 +8,7 @@ import pytest
 from webbpulse.identity import E2E_USER_ATTRIBUTE, ConfirmationFailed, LoginRejected
 from webbpulse.identity.api_keys import TENANT_CLAIM
 from webbpulse.identity.users import USERS_TABLE_SPEC
+from webbpulse.tenancy.core import parse_org_id
 from webbpulse.testing import create_table
 
 from app.domains.identity.addresses import is_reserved_address
@@ -94,6 +95,29 @@ def test_new_account_gets_an_org_of_its_own(hooks: WatchlampIdentityHooks) -> No
     assert first["org_id"]
     assert second["org_id"]
     assert first["org_id"] != second["org_id"]
+
+
+def test_new_account_org_id_is_one_the_tenancy_layer_accepts(hooks: WatchlampIdentityHooks) -> None:
+    org_id = hooks.create_user(email="a@example.com", attributes={})["org_id"]
+
+    assert parse_org_id(org_id) == org_id
+
+
+def test_account_with_a_uuid_org_keeps_it(
+    hooks: WatchlampIdentityHooks, dynamodb_resource: DynamoDBServiceResource
+) -> None:
+    user_id = str(hooks.create_user(email="a@example.com", attributes={})["id"])
+    uuid_org = "3f0c1f5e-8a55-4c39-9d5b-0f5a2f3f7c11"
+    dynamodb_resource.Table(USERS_TABLE_SPEC.table_name(PREFIX)).update_item(
+        Key={"id": user_id},
+        UpdateExpression="SET org_id = :org",
+        ExpressionAttributeValues={":org": uuid_org},
+    )
+
+    loaded = hooks.load_user_by_id(user_id) or {}
+
+    assert loaded["org_id"] == uuid_org
+    assert hooks.claims_for(loaded) == {TENANT_CLAIM: uuid_org}
 
 
 def test_registration_cannot_choose_an_org(hooks: WatchlampIdentityHooks) -> None:

@@ -7,7 +7,9 @@ import {
   renderDashboard,
   TEST_API_BASE_URL,
   unreadStatusPages,
+  unusedChecksApi,
   unusedMaintenanceApi,
+  unusedMonitorChangesApi,
   unreadAlertsApi,
 } from './test-utils';
 import type { WatchlampApi } from './api/client';
@@ -22,7 +24,9 @@ function unreadApi(): WatchlampApi {
     source: 'live',
     statusPages: unreadStatusPages(),
     maintenance: unusedMaintenanceApi,
+    monitorChanges: unusedMonitorChangesApi,
     alerts: unreadAlertsApi(),
+    checks: unusedChecksApi,
     listMonitors: () => Promise.reject(new Error('not used')),
     getMonitor: () => Promise.reject(new Error('not used')),
   };

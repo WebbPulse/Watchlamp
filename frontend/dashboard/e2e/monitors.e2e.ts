@@ -15,6 +15,8 @@ test('lists monitors with their state, target and interval', async ({
   await expect(checkout).toContainText('Up');
   await expect(checkout).toContainText('api.example.com/v2/checkout/health');
   await expect(checkout).toContainText('30s');
+  await expect(checkout).toContainText('1 minute ago');
+  await expect(checkout).toContainText('120 ms');
 
   await expect(page.getByTestId('monitor-count')).toHaveText(
     '25 shown, more to load'
@@ -25,8 +27,21 @@ test('lists monitors with their state, target and interval', async ({
     .getByRole('region', { name: 'Waiting' })
     .getByRole('listitem')
     .filter({ hasText: 'EU edge (new)' });
-  await expect(fresh).toContainText('No checks yet');
+  await expect(fresh).toContainText('Not checked yet');
   expect(errors).toEqual([]);
+});
+
+test('gives the exact time of the last check on focus', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 2400 });
+  await page.goto('/monitors');
+
+  const time = page
+    .getByRole('listitem')
+    .filter({ hasText: 'Checkout API' })
+    .getByText('1 minute ago');
+  await time.focus();
+
+  await expect(page.getByRole('tooltip')).toContainText(/\d{1,2}:\d{2}/);
 });
 
 test('pages through every monitor', async ({ page }) => {

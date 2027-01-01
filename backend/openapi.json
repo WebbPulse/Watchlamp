@@ -1080,7 +1080,7 @@
       "JsonValue": {},
       "KeywordAssertion": {
         "additionalProperties": false,
-        "description": "Passes when the response body contains the keyword, case-sensitively.",
+        "description": "Passes when the response body contains the keyword, case-sensitively.\n\nWith `match` set to `not_contains` it passes when the body does not contain\nthe keyword. The default match is left out when serialized, so a reader\nthat predates `match` still accepts it.",
         "properties": {
           "keyword": {
             "minLength": 1,
@@ -1091,6 +1091,15 @@
             "const": "keyword",
             "default": "keyword",
             "title": "Kind",
+            "type": "string"
+          },
+          "match": {
+            "default": "contains",
+            "enum": [
+              "contains",
+              "not_contains"
+            ],
+            "title": "Match",
             "type": "string"
           }
         },
@@ -1208,7 +1217,7 @@
       },
       "MaintenanceCreate": {
         "additionalProperties": false,
-        "description": "A maintenance window a tenant schedules.\n\nAttributes:\n    title: A short public headline.\n    description: Markdown shown on the status page, sanitized before it is stored.\n    starts_at: When the window opens, timezone-aware.\n    ends_at: When it closes, timezone-aware.\n    components: The monitors it covers.",
+        "description": "A maintenance window a tenant schedules.\n\nAttributes:\n    title: A short public headline.\n    description: Markdown shown on the status page, stored as written and sanitized when the page is rendered.\n    starts_at: When the window opens, timezone-aware.\n    ends_at: When it closes, timezone-aware.\n    components: The monitors it covers.",
         "properties": {
           "components": {
             "items": {
@@ -1383,7 +1392,7 @@
       },
       "MaintenanceWindow": {
         "additionalProperties": false,
-        "description": "A stored maintenance window, as every read returns it.\n\nAttributes:\n    maintenance_id: The window's id.\n    org_id: The owning org.\n    title: The public headline.\n    description: Sanitized Markdown, safe for a public page to render.\n    starts_at: When it opens.\n    ends_at: When it closes.\n    components: The monitors it covers.\n    version: Bumped on every change, for optimistic concurrency.\n    created_at: When it was scheduled.\n    updated_at: When it last changed.",
+        "description": "A stored maintenance window, as every read returns it.\n\nAttributes:\n    maintenance_id: The window's id.\n    org_id: The owning org.\n    title: The public headline.\n    description: Markdown exactly as the tenant wrote it, untrusted: anything that renders it must sanitize it.\n    starts_at: When it opens.\n    ends_at: When it closes.\n    components: The monitors it covers.\n    version: Bumped on every change, for optimistic concurrency.\n    created_at: When it was scheduled.\n    updated_at: When it last changed.",
         "properties": {
           "components": {
             "items": {
@@ -1693,7 +1702,7 @@
       },
       "MonitorUpdate": {
         "additionalProperties": false,
-        "description": "A partial update to a monitor, guarded by the version the caller last read.\n\nA field left out, or sent as null, is kept as it is. A custom header sent back as the\nredaction marker keeps its stored value, so a read-modify-write never erases a secret.",
+        "description": "A partial update to a monitor, guarded by the version the caller last read.\n\nA field left out, or sent as null, is kept as it is. A custom header sent back as the\nredaction marker keeps its stored value, so a read-modify-write never erases a secret,\nunless the URL's scheme, host or port changes: then the marker is refused.",
         "properties": {
           "check": {
             "anyOf": [
@@ -2997,6 +3006,96 @@
         ]
       }
     },
+    "/api/auth/reset": {
+      "post": {
+        "description": "Send a password reset link, answering the same 200 whatever the address is.",
+        "operationId": "request_password_reset_api_auth_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "429": {
+            "description": "Too many reset requests"
+          }
+        },
+        "summary": "Request Password Reset",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/reset/confirm": {
+      "post": {
+        "description": "Spend a reset token, set the new password and clear the refresh cookie.",
+        "operationId": "confirm_password_reset_api_auth_reset_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The link is unknown, expired or already used"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Confirm Password Reset",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/auth/sessions": {
       "get": {
         "description": "List the caller's live sign-in sessions, marking the one this request came from.",
@@ -3165,6 +3264,96 @@
           }
         },
         "summary": "Step Up",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/verify-email": {
+      "post": {
+        "description": "Send a verification link, answering the same 200 whatever the address is.",
+        "operationId": "request_verification_api_auth_verify_email_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          },
+          "429": {
+            "description": "Too many verification requests"
+          }
+        },
+        "summary": "Request Verification",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/auth/verify-email/confirm": {
+      "post": {
+        "description": "Spend a verification token and mark the address verified.",
+        "operationId": "confirm_verification_api_auth_verify_email_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The link is unknown, expired or already used"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation failed."
+          }
+        },
+        "summary": "Confirm Verification",
         "tags": [
           "identity"
         ]
@@ -4757,7 +4946,7 @@
         ]
       },
       "patch": {
-        "description": "Change a monitor, provided it is still at the version the caller read.\n\nPausing takes the monitor out of its shard and resuming puts it back. Changing an\nactive monitor's interval moves it to a shard for the new interval.\n\nArgs:\n    monitor_id: The monitor.\n    body: The fields to change and the version they were based on.\n    org_id: The caller's org.\n    repository: The monitor repository.\n    listing: Reads the updated monitor's current state.\n    shards: The shard membership to notify on pause, resume and interval changes.\n    envelope: The envelope sealing replacement header values.\n\nReturns:\n    The updated monitor, with its header values redacted.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version, 403 for an interval the\n        plan refuses, 422 for a redacted header with no stored value, and 503 when\n        header values cannot be sealed.",
+        "description": "Change a monitor, provided it is still at the version the caller read.\n\nPausing takes the monitor out of its shard and resuming puts it back. Changing an\nactive monitor's interval moves it to a shard for the new interval. Stored header values\nare not kept when the URL's scheme, host or port changes: send every header's value\nagain, or leave the header out.\n\nArgs:\n    monitor_id: The monitor.\n    body: The fields to change and the version they were based on.\n    org_id: The caller's org.\n    repository: The monitor repository.\n    listing: Reads the updated monitor's current state.\n    shards: The shard membership to notify on pause, resume and interval changes.\n    envelope: The envelope sealing replacement header values.\n\nReturns:\n    The updated monitor, with its header values redacted.\n\nRaises:\n    HTTPException: 404 when absent, 409 on a stale version, 403 for an interval the\n        plan refuses, 422 for a redacted header with no stored value or on a URL with\n        a new origin, and 503 when header values cannot be sealed.",
         "operationId": "update_monitor_v1_monitors__monitor_id__patch",
         "parameters": [
           {

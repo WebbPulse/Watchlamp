@@ -12,6 +12,11 @@ import {
   createLiveMaintenanceApi,
   type MaintenanceApi,
 } from '../maintenance/api';
+import { createLiveChecksApi, type ChecksApi } from '../monitors/checks/api';
+import {
+  createLiveMonitorChangesApi,
+  type MonitorChangesApi,
+} from '../monitors/api';
 import {
   monitorPageSchema,
   monitorSchema,
@@ -63,10 +68,14 @@ export interface WatchlampApi {
   listMonitors(options?: ListOptions): Promise<MonitorPage>;
   /** Reads one monitor. */
   getMonitor(monitorId: string, options?: ReadOptions): Promise<Monitor>;
+  /** A monitor's stored checks and daily uptime. */
+  readonly checks: ChecksApi;
   /** The org's status pages. */
   readonly statusPages: StatusPagesApi;
   /** Schedules, reads, changes and cancels maintenance windows. */
   readonly maintenance: MaintenanceApi;
+  /** Creates, changes and deletes monitors. */
+  readonly monitorChanges: MonitorChangesApi;
 }
 
 /** What {@link createLiveApi} builds the client from. */
@@ -87,6 +96,8 @@ export function createLiveApi({ http }: LiveApiOptions): WatchlampApi {
     statusPages: createStatusPagesApi(http),
     maintenance: createLiveMaintenanceApi(http),
     alerts: createLiveAlertsApi(http),
+    monitorChanges: createLiveMonitorChangesApi(http),
+    checks: createLiveChecksApi(http),
     async listMonitors(options: ListOptions = {}): Promise<MonitorPage> {
       const response = await http.get(API_ROUTES.listMonitors.path, {
         parse: monitorPageSchema,

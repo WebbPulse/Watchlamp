@@ -1,13 +1,9 @@
-import { useAllPages } from '@webbpulse/api-client/react';
 import { Checkbox, InlineField, Input } from '@webbpulse/ui';
 import { useId, useState } from 'react';
 
-import { useWatchlampApi } from '../../api/context';
 import type { Monitor } from '../../api/schemas';
 import { ErrorState, LoadingState } from '../../components/states';
-
-/** The most monitors the API lists on one page. */
-const PAGE_LIMIT = 100;
+import { useAllMonitors } from '../useAllMonitors';
 
 /** One component the picker offers. */
 interface ComponentOption {
@@ -17,29 +13,6 @@ interface ComponentOption {
   readonly name: string;
   /** What tells it from others of the same name. */
   readonly detail: string;
-}
-
-/**
- * Reads every monitor of the org, since a filter over a partial list would
- * hide monitors that exist.
- *
- * @returns The monitors, or null until the last page is in, and the failure.
- */
-function useAllMonitors() {
-  const api = useWatchlampApi();
-  return useAllPages<Monitor>({
-    reason: 'completeness-critical',
-    queryKey: ['maintenance', 'components', api.source],
-    getKey: (monitor) => monitor.monitor_id,
-    fetchPage: async (cursor, { signal }) => {
-      const page = await api.listMonitors({
-        cursor,
-        limit: PAGE_LIMIT,
-        signal,
-      });
-      return { items: page.items, nextCursor: page.next_cursor ?? null };
-    },
-  });
 }
 
 /**
@@ -66,19 +39,23 @@ export interface ComponentPickerProps {
   readonly onChange: (selected: readonly string[]) => void;
   /** What is wrong with the choice, if anything. */
   readonly error?: string | undefined;
+  /** The line shown while nothing is chosen. */
+  readonly prompt?: string | undefined;
 }
 
 /**
- * Picks the monitors a window covers from a filterable list of checkboxes. A
- * chosen monitor the org no longer lists stays in view, so it can be removed.
+ * Picks the monitors a window or an incident affects from a filterable list of
+ * checkboxes. A chosen monitor the org no longer lists stays in view, so it can
+ * be removed.
  *
- * @param props - The choice, its change handler and its error.
+ * @param props - The choice, its change handler, its error and its prompt.
  * @returns The picker.
  */
 export function ComponentPicker({
   selected,
   onChange,
   error,
+  prompt = 'Choose the affected monitors.',
 }: ComponentPickerProps) {
   const { items, error: loadError, refetch } = useAllMonitors();
   const [filter, setFilter] = useState('');
@@ -93,9 +70,7 @@ export function ComponentPicker({
       <legend className="wp-label">Affected components</legend>
       <div className="wl-picker-body">
         <p className="wl-picker-line" aria-live="polite">
-          {selected.length === 0
-            ? 'Choose the monitors this work affects.'
-            : `${selected.length} selected`}
+          {selected.length === 0 ? prompt : `${selected.length} selected`}
         </p>
         {items === null ? (
           loadError === null ? (

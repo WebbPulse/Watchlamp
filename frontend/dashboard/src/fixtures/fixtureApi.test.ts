@@ -66,6 +66,24 @@ describe('createFixtureApi', () => {
     });
   });
 
+  it('answers check history for a monitor created since it started', async () => {
+    const api = createFixtureApi({ delayMs: 0 });
+    const [listed] = fixtureMonitors();
+    const created = await api.monitorChanges.create({
+      name: 'Checkout',
+      check: { ...listed!.check, headers: {} },
+    });
+
+    await expect(api.checks.list(created.monitor_id)).resolves.toMatchObject({
+      items: [],
+      next_cursor: null,
+    });
+    await api.monitorChanges.remove(created.monitor_id);
+    await expect(api.checks.list(created.monitor_id)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
   it('stops waiting when the caller aborts', async () => {
     const api = createFixtureApi({ delayMs: 10_000 });
     const controller = new AbortController();

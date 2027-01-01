@@ -264,6 +264,33 @@ async def test_request_carries_method_headers_and_body() -> None:
     assert sent.content == b'{"ping":1}'
 
 
+@pytest.mark.parametrize("headers", [{"X-Key": "s3cret-caf\u00e9"}, {"X-K\u00e9y": "s3cret"}])
+async def test_a_header_outside_ascii_is_a_failed_result(headers: dict[str, str]) -> None:
+    """A stored header that cannot be encoded fails its own check and leaves the shard running."""
+    probe, factory, _ = prober(ok)
+    failed, healthy = await probe.run_shard([make_config(headers=headers), make_config()])
+    assert (failed.outcome, failed.error_kind) == ("down", "connect")
+    assert failed.error_detail is not None
+    assert repr(next(iter(headers))) in failed.error_detail
+    assert "s3cret" not in failed.error_detail
+    assert healthy.outcome == "up"
+    assert len(factory.requests) == 1
+
+
+async def test_a_header_the_client_refuses_fails_without_its_value() -> None:
+    """The HTTP client quotes a value it refuses to send, and the result must not repeat it."""
+    backend = RecordingBackend(CANNED_OK)
+    probe = Prober(
+        region=REGION,
+        resolver=FakeResolver({"example.com": [[PUBLIC]]}),
+        transport_factory=lambda target: PinnedTransport(target, network_backend=backend),
+    )
+    result = await probe.check(make_config(headers={"X-Key": "s3cret\nX-Injected: yes"}))
+    assert (result.outcome, result.error_kind) == ("down", "connect")
+    assert result.error_detail == "the request could not be sent; check its headers"
+    assert backend.log.written == []
+
+
 async def test_status_mismatch_is_down() -> None:
     """A status outside the expected set is down with `status_mismatch`."""
     probe, _, _ = prober(lambda _r: httpx.Response(503))
@@ -277,6 +304,20 @@ async def test_expected_status_can_accept_errors() -> None:
     """A check can expect a non-2xx code."""
     probe, _, _ = prober(lambda _r: httpx.Response(404))
     assert (await probe.check(make_config(expected_status=[404]))).outcome == "up"
+
+
+async def test_keyword_must_be_absent() -> None:
+    """A `not_contains` keyword passes when the body lacks it and says so when it does not."""
+    probe, _, _ = prober(ok)
+    passing = await probe.check(
+        make_config(assertion={"kind": "keyword", "keyword": "Operational", "match": "not_contains"})
+    )
+    failing = await probe.check(
+        make_config(assertion={"kind": "keyword", "keyword": "operational", "match": "not_contains"})
+    )
+    assert passing.outcome == "up"
+    assert failing.error_kind == "assertion_failed"
+    assert failing.error_detail == "body contains 'operational'"
 
 
 async def test_keyword_assertion() -> None:
@@ -526,6 +567,110 @@ async def test_public_redirect_is_followed_and_repinned() -> None:
         ("example.com", PUBLIC),
         ("www.example.org", OTHER_PUBLIC),
     ]
+
+
+SECRET_HEADERS = {
+    "X-Api-Key": "k-secret",
+    "Authorization": "a-secret",
+    "Cookie": "session=c-secret",
+    "Content-Type": "application/x-secret",
+}
+
+
+def redirect_by_url(hops: dict[str, httpx.Response]) -> Handler:
+    """Build a handler that answers listed URLs with a scripted response and 200 elsewhere.
+
+    Args:
+        hops: The response for each redirecting URL.
+
+    Returns:
+        The handler.
+    """
+    return lambda request: hops.get(str(request.url)) or httpx.Response(200, text="landed")
+
+
+def public_resolver() -> FakeResolver:
+    """Build a resolver under which every host the redirect tests use is public.
+
+    Returns:
+        The resolver.
+    """
+    return FakeResolver({"example.com": [[PUBLIC]], "www.example.com": [[PUBLIC]], "other.example": [[OTHER_PUBLIC]]})
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize(
+    ("url", "location"),
+    [
+        ("https://example.com/", "https://other.example/"),
+        ("https://example.com/", "https://www.example.com/"),
+        ("https://example.com/", "https://example.com:8443/"),
+        ("https://example.com/", "http://example.com/"),
+        ("http://example.com/", "https://example.com/"),
+    ],
+    ids=["host", "subdomain", "port", "downgrade", "upgrade"],
+)
+async def test_cross_origin_redirect_drops_every_configured_header(url: str, location: str, status: int) -> None:
+    """No configured header reaches another scheme, host or port."""
+    handler = redirect_by_url({url: httpx.Response(status, headers={"Location": location})})
+    probe, factory, _ = prober(handler, public_resolver())
+    result = await probe.check(make_config(url=url, headers=SECRET_HEADERS, follow_redirects=True))
+    first, second = factory.requests
+    assert result.outcome == "up"
+    assert result.final_url == location
+    assert {name: first.headers[name] for name in SECRET_HEADERS} == SECRET_HEADERS
+    assert dict(second.headers) == {"host": httpx.URL(location).netloc.decode()}
+
+
+@pytest.mark.parametrize("location", ["/next", "https://example.com/next", "https://EXAMPLE.com:443/next"])
+async def test_same_origin_redirect_keeps_configured_headers(location: str) -> None:
+    """A redirect within the origin, however it is spelled, still carries the headers."""
+    handler = redirect_by_url({"https://example.com/": httpx.Response(302, headers={"Location": location})})
+    probe, factory, _ = prober(handler)
+    await probe.check(make_config(headers={"X-Api-Key": "k", "Authorization": "a"}, follow_redirects=True))
+    assert [request.url.path for request in factory.requests] == ["/", "/next"]
+    assert factory.requests[1].headers["X-Api-Key"] == "k"
+    assert factory.requests[1].headers["Authorization"] == "a"
+
+
+async def test_headers_stay_dropped_after_returning_to_the_first_origin() -> None:
+    """Once a redirect leaves the origin, no later hop gets the headers back."""
+    handler = redirect_by_url(
+        {
+            "https://example.com/": httpx.Response(302, headers={"Location": "https://other.example/"}),
+            "https://other.example/": httpx.Response(302, headers={"Location": "/again"}),
+            "https://other.example/again": httpx.Response(302, headers={"Location": "https://example.com/back"}),
+        }
+    )
+    probe, factory, _ = prober(handler, public_resolver())
+    result = await probe.check(make_config(headers=SECRET_HEADERS, follow_redirects=True))
+    assert result.final_url == "https://example.com/back"
+    assert len(factory.requests) == 4
+    for request in factory.requests[1:]:
+        assert set(request.headers) == {"host"}
+
+
+@pytest.mark.parametrize("framing", [{}, {"Content-Length": "4"}, {"Transfer-Encoding": "chunked"}])
+async def test_cross_origin_redirect_resends_the_body_with_its_own_framing(framing: dict[str, str]) -> None:
+    """A 307 keeps the method and body, framed afresh rather than by a configured header."""
+    handler = redirect_by_url(
+        {"https://example.com/": httpx.Response(307, headers={"Location": "https://other.example/"})}
+    )
+    probe, factory, _ = prober(handler, public_resolver())
+    await probe.check(make_config(method="POST", body="ping", headers=framing, follow_redirects=True))
+    second = factory.requests[1]
+    assert second.method == "POST"
+    assert await second.aread() == b"ping"
+    assert dict(second.headers) == {"host": "other.example", "content-length": "4"}
+
+
+async def test_cross_origin_redirect_keeps_only_the_cookie_the_response_set() -> None:
+    """A cookie the redirect response set for the parent domain is sent, the configured one is not."""
+    headers = {"Location": "https://www.example.com/", "Set-Cookie": "seen=1; Domain=example.com; Path=/"}
+    handler = redirect_by_url({"https://example.com/": httpx.Response(302, headers=headers)})
+    probe, factory, _ = prober(handler, public_resolver())
+    await probe.check(make_config(headers=SECRET_HEADERS, follow_redirects=True))
+    assert dict(factory.requests[1].headers) == {"host": "www.example.com", "cookie": "seen=1"}
 
 
 async def test_redirects_not_followed_by_default() -> None:

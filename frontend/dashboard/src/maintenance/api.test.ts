@@ -7,6 +7,7 @@ import { createLiveMaintenanceApi } from './api';
 /** One request the fake fetch saw. */
 interface SeenRequest {
   readonly path: string;
+  readonly query?: Readonly<Record<string, string>>;
   readonly method: string | undefined;
   readonly body: unknown;
 }
@@ -28,8 +29,12 @@ function apiAnswering(status: number, body: unknown) {
     fetch: async (input, init) => {
       const request = new Request(input, init);
       const text = await request.text();
+      const { pathname, searchParams } = new URL(request.url);
       seen.push({
-        path: new URL(request.url).pathname,
+        path: pathname,
+        ...(searchParams.size === 0
+          ? {}
+          : { query: Object.fromEntries(searchParams) }),
         method: request.method,
         body: text === '' ? null : (JSON.parse(text) as unknown),
       });
@@ -43,6 +48,21 @@ function apiAnswering(status: number, body: unknown) {
 }
 
 describe('createLiveMaintenanceApi', () => {
+  it('lists the largest page the API allows, from a cursor', async () => {
+    const page = { items: [FIXTURE_WINDOW], next_cursor: null, total: null };
+    const { api, seen } = apiAnswering(200, page);
+
+    await expect(api.list({ cursor: 'next' })).resolves.toEqual(page);
+    expect(seen).toEqual([
+      {
+        path: '/v1/maintenance',
+        query: { limit: '100', cursor: 'next' },
+        method: 'GET',
+        body: null,
+      },
+    ]);
+  });
+
   it('schedules a window', async () => {
     const { api, seen } = apiAnswering(201, FIXTURE_WINDOW);
     const body = {
