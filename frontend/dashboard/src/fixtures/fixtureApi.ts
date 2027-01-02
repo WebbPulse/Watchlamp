@@ -7,7 +7,8 @@
 
 import {
   MONITOR_PAGE_SIZE,
-  type ListOptions,
+  type MonitorListFilter,
+  type MonitorListOptions,
   type ReadOptions,
   type WatchlampApi,
 } from '../api/client';
@@ -298,6 +299,23 @@ function monitorsFor(scenario: FixtureScenario): readonly Monitor[] {
 }
 
 /**
+ * Reports whether a filter keeps a monitor, matching as the API does.
+ *
+ * @param monitor - The monitor.
+ * @param filter - The filter.
+ * @returns True when the list holds it.
+ */
+function isListed(monitor: Monitor, filter: MonitorListFilter): boolean {
+  const states = filter.states ?? [];
+  const wanted = (filter.search ?? '').toLowerCase();
+  return (
+    (states.length === 0 || states.includes(monitor.state)) &&
+    (monitor.name.toLowerCase().includes(wanted) ||
+      monitor.check.url.toLowerCase().includes(wanted))
+  );
+}
+
+/**
  * Builds the fixture data source.
  *
  * @param options - The scenario and the answer delay.
@@ -352,7 +370,7 @@ export function createFixtureApi(
         }
       },
     }),
-    async listMonitors(list: ListOptions = {}): Promise<MonitorPage> {
+    async listMonitors(list: MonitorListOptions = {}): Promise<MonitorPage> {
       await settle(delayMs, list.signal);
       if (scenario === 'error') {
         throw fixtureError({
@@ -365,9 +383,14 @@ export function createFixtureApi(
       const start = list.cursor === undefined ? 0 : Number(list.cursor);
       const limit = list.limit ?? MONITOR_PAGE_SIZE;
       const end = start + limit;
+      const isFiltered = Boolean(list.states?.length) || Boolean(list.search);
+      const listed = monitors.filter((monitor) => isListed(monitor, list));
       return {
-        items: monitors.slice(start, end),
-        next_cursor: end < monitors.length ? String(end) : null,
+        items: listed.slice(start, end),
+        next_cursor: end < listed.length ? String(end) : null,
+        ...(isFiltered && start === 0
+          ? { total: listed.length, total_is_lower_bound: false }
+          : {}),
       };
     },
     async getMonitor(

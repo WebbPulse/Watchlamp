@@ -52,6 +52,17 @@ export interface ListOptions {
   readonly signal?: AbortSignal | undefined;
 }
 
+/** What narrows the monitor list. A part left empty narrows nothing. */
+export interface MonitorListFilter {
+  /** The states to list, or none for every state. */
+  readonly states?: readonly Monitor['state'][] | undefined;
+  /** Text the name or address holds, in any case. */
+  readonly search?: string | undefined;
+}
+
+/** The paging and filter options of the monitor list. */
+export interface MonitorListOptions extends ListOptions, MonitorListFilter {}
+
 /** The options of a single read. */
 export interface ReadOptions {
   /** Aborts the request. */
@@ -64,8 +75,8 @@ export interface WatchlampApi {
   readonly source: DataSource;
   /** The channels alerts go to. */
   readonly alerts: AlertsApi;
-  /** Lists one page of the org's monitors. */
-  listMonitors(options?: ListOptions): Promise<MonitorPage>;
+  /** Lists one page of the org's monitors, narrowed by any filter given. */
+  listMonitors(options?: MonitorListOptions): Promise<MonitorPage>;
   /** Reads one monitor. */
   getMonitor(monitorId: string, options?: ReadOptions): Promise<Monitor>;
   /** A monitor's stored checks and daily uptime. */
@@ -98,12 +109,14 @@ export function createLiveApi({ http }: LiveApiOptions): WatchlampApi {
     alerts: createLiveAlertsApi(http),
     monitorChanges: createLiveMonitorChangesApi(http),
     checks: createLiveChecksApi(http),
-    async listMonitors(options: ListOptions = {}): Promise<MonitorPage> {
+    async listMonitors(options: MonitorListOptions = {}): Promise<MonitorPage> {
       const response = await http.get(API_ROUTES.listMonitors.path, {
         parse: monitorPageSchema,
         query: {
           limit: options.limit ?? MONITOR_PAGE_SIZE,
           cursor: options.cursor,
+          state: options.states?.join(',') || undefined,
+          q: options.search || undefined,
         },
         ...signalOf(options),
       });

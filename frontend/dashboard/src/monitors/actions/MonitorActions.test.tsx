@@ -51,11 +51,12 @@ function refusal(status: number, code: string): ApiError {
 /**
  * Renders the list over the fixtures.
  *
+ * @param path - The list's address, with any filter.
  * @returns The client it reads.
  */
-function renderList(): WatchlampApi {
+function renderList(path = '/monitors'): WatchlampApi {
   const api = createFixtureApi({ delayMs: 0, scenario: 'quiet' });
-  renderDashboard(api, '/monitors');
+  renderDashboard(api, path);
   return api;
 }
 
@@ -151,6 +152,32 @@ describe('MonitorActions', () => {
     await waitFor(() => {
       expect(screen.queryByText('Checkout API')).toBeNull();
     });
+  });
+
+  it('drops a monitor from a filtered list once it no longer matches', async () => {
+    renderList('/monitors?state=up');
+
+    await choose('Pause');
+
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'Checkout API' })).toBeNull();
+    });
+    expect(screen.getByTestId('monitor-count')).toHaveTextContent(
+      '11 monitors'
+    );
+  });
+
+  it('drops a deleted monitor from a filtered list', async () => {
+    renderList('/monitors?q=checkout+api');
+
+    await choose('Delete');
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Delete monitor',
+      })
+    );
+
+    expect(await screen.findByText('No monitors match')).toBeInTheDocument();
   });
 
   it('keeps the dialog open with the reason a delete failed', async () => {
