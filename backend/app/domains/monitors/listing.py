@@ -6,6 +6,9 @@ rather than a copy of it, so the order can never disagree with the incidents: ev
 reads the org's monitors and their health, both strongly consistent, sorts them and cuts the
 page out. A plan caps an org at a few hundred monitors, which keeps that to a few reads.
 
+A filter drops monitors before the page is cut, so a filtered list keeps the same order and its
+total is the exact number of monitors that match.
+
 A cursor holds the position of the last monitor returned, not an offset, so a monitor that is
 added, deleted or changes state between two pages never shifts the others: each one that kept
 its position is returned exactly once. A monitor that goes down after the first page was read
@@ -14,6 +17,9 @@ moves ahead of the cursor, so it shows when the first page is read again.
 
 from __future__ import annotations
 
+import json
+from dataclasses import dataclass
+from hashlib import sha256
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from webbpulse.dynamodb import InvalidStartKey
@@ -94,6 +100,70 @@ class MonitorPosition(NamedTuple):
         return self.rank, self.name.casefold(), self.monitor_id
 
 
+@dataclass(frozen=True, slots=True)
+class MonitorFilter:
+    """Which of an org's monitors to list.
+
+    Attributes:
+        states: Only monitors in one of these states, or empty for every state.
+        text: Only monitors whose name or URL contains this, without case, or None for every one.
+    """
+
+    states: frozenset[MonitorStatus] = frozenset()
+    text: str | None = None
+
+    def scope(self) -> str:
+        """Return what a cursor is bound to, so it only resumes the same filter.
+
+        Returns:
+            A digest of the states and the text, so the longest search still fits a cursor,
+            or an empty string when nothing is filtered.
+        """
+        if not self.states and self.text is None:
+            return ""
+        canonical = json.dumps([sorted(self.states), (self.text or "").casefold()])
+        return sha256(canonical.encode()).hexdigest()
+
+    def matches_text(self, monitor: Monitor) -> bool:
+        """Report whether a monitor's name or URL contains the text.
+
+        Args:
+            monitor: The monitor.
+
+        Returns:
+            True when it does, or when no text is asked for.
+        """
+        if self.text is None:
+            return True
+        wanted = self.text.casefold()
+        return wanted in monitor.name.casefold() or wanted in str(monitor.check.url).casefold()
+
+    def matches_state(self, monitor: Monitor) -> bool:
+        """Report whether a monitor is in one of the states.
+
+        Args:
+            monitor: The monitor, carrying its current state.
+
+        Returns:
+            True when it is, or when no state is asked for.
+        """
+        return not self.states or monitor.state in self.states
+
+
+class ListedMonitors(NamedTuple):
+    """One page of the list.
+
+    Attributes:
+        monitors: The page's monitors, each carrying its current state.
+        resume_after: The position to resume after, or None when there are no more.
+        matching: How many monitors match the filter across every page.
+    """
+
+    monitors: list[Monitor]
+    resume_after: MonitorPosition | None
+    matching: int
+
+
 def current_status(monitor: Monitor, health: MonitorState | None) -> MonitorStatus:
     """Work out a monitor's state from what the check engine recorded about it.
 
@@ -157,29 +227,35 @@ class MonitorListing:
         """
         return self._monitors.total(org_id)
 
-    def page(
-        self, org_id: str, *, limit: int, after: MonitorPosition | None
-    ) -> tuple[list[Monitor], MonitorPosition | None]:
+    def page(self, org_id: str, *, limit: int, after: MonitorPosition | None, only: MonitorFilter) -> ListedMonitors:
         """Read one page of the org's monitors: down, degraded, up, then the rest, each by name.
+
+        The text is matched before any health is read, so a search reads health only for the
+        monitors it found.
 
         Args:
             org_id: The org.
             limit: The most monitors to return.
             after: The position the previous page ended at, or None for the first page.
+            only: Which monitors to list.
 
         Returns:
-            The monitors, each carrying its current state, and the position to resume after,
-            None when there are no more.
+            The page, the position to resume after and how many monitors match.
         """
-        monitors = self._monitors.all_for(org_id)
+        monitors = [monitor for monitor in self._monitors.all_for(org_id) if only.matches_text(monitor)]
         health = self._incidents.monitor_states(org_id, [monitor.monitor_id for monitor in monitors])
         current = [
             monitor.model_copy(update={"state": current_status(monitor, health.get(monitor.monitor_id))})
             for monitor in monitors
         ]
-        ordered = sorted(current, key=lambda monitor: MonitorPosition.of(monitor).sort_key())
+        matching = [monitor for monitor in current if only.matches_state(monitor)]
+        ordered = sorted(matching, key=lambda monitor: MonitorPosition.of(monitor).sort_key())
         if after is not None:
             resume = after.sort_key()
             ordered = [monitor for monitor in ordered if MonitorPosition.of(monitor).sort_key() > resume]
         page = ordered[:limit]
-        return page, MonitorPosition.of(page[-1]) if len(ordered) > limit else None
+        return ListedMonitors(
+            monitors=page,
+            resume_after=MonitorPosition.of(page[-1]) if len(ordered) > limit else None,
+            matching=len(matching),
+        )

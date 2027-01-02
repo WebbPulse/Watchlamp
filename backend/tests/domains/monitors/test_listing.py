@@ -407,3 +407,144 @@ def test_a_cursor_holding_no_position_is_refused(
 
     assert response.status_code == 400
     assert response.json()["error_code"] == "INVALID_CURSOR"
+
+
+@pytest.fixture
+def one_of_each(create: Create, repository: MonitorRepository, incidents: IncidentRepository) -> None:
+    """Give org A one monitor in every state.
+
+    Args:
+        create: Creates a monitor through the API.
+        repository: The monitor repository.
+        incidents: The incident repository.
+    """
+    create(name="Paused", paused=True)
+    create(name="Pending")
+    repository.record_last_check(ORG_A, create(name="Up")["monitor_id"], check("up"))
+    record_health(incidents, create(name="Degraded")["monitor_id"], "up", degraded=True)
+    record_health(incidents, create(name="Down")["monitor_id"], "down")
+
+
+@pytest.mark.usefixtures("one_of_each")
+@pytest.mark.parametrize(
+    ("state", "names"),
+    [
+        ("down", ["Down"]),
+        ("degraded", ["Degraded"]),
+        ("up", ["Up"]),
+        ("pending", ["Pending"]),
+        ("paused", ["Paused"]),
+        ("degraded,down", ["Down", "Degraded"]),
+        ("paused,up,up", ["Up", "Paused"]),
+    ],
+)
+def test_the_state_filter_lists_and_counts_only_those_states(client: TestClient, state: str, names: list[str]) -> None:
+    """One state or several list only their monitors, in the usual order, with their exact total."""
+    page = read(client, state=state)
+
+    assert [item["name"] for item in page["items"]] == names
+    assert (page["total"], page["total_is_lower_bound"]) == (len(names), False)
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("CHECKOUT", ["Checkout", "Payments"]),
+        ("api.shop", ["Checkout"]),
+        ("  payments  ", ["Payments"]),
+        ("nothing like it", []),
+    ],
+)
+def test_the_search_matches_a_name_or_a_url_without_case(
+    client: TestClient, create: Create, text: str, names: list[str]
+) -> None:
+    """The text is found in the name, the URL's host or its path, and the total counts the matches."""
+    create(name="Checkout", check={"url": "https://API.shop.example.com/health"})
+    create(name="Payments", check={"url": "https://pay.example.com/checkout"})
+    create(name="Docs", check={"url": "https://docs.example.com/"})
+
+    page = read(client, q=text)
+
+    assert [item["name"] for item in page["items"]] == names
+    assert (page["total"], page["total_is_lower_bound"]) == (len(names), False)
+
+
+@pytest.mark.usefixtures("one_of_each")
+def test_the_state_and_the_search_apply_together(client: TestClient) -> None:
+    """A monitor has to match both filters."""
+    assert labels(read(client, state="up,down", q="down")["items"]) == [("Down", "down")]
+
+
+def test_a_filtered_list_pages_through_every_match_once(
+    client: TestClient, create: Create, incidents: IncidentRepository
+) -> None:
+    """The cursor walks only the matches, and the first page counts all of them."""
+    for name in ("a", "b", "c"):
+        record_health(incidents, create(name=name)["monitor_id"], "down")
+        create(name=f"{name} waiting")
+
+    first = read(client, state="down", limit=2)
+    second = read(client, state="down", limit=2, cursor=first["next_cursor"])
+
+    assert [item["name"] for item in first["items"] + second["items"]] == ["a", "b", "c"]
+    assert first["total"] == 3
+    assert second["total"] is None
+    assert second["next_cursor"] is None
+
+
+@pytest.mark.parametrize("params", [{}, {"state": "up"}, {"q": "a"}, {"state": "pending", "q": "b"}])
+def test_a_cursor_resumes_only_the_filter_it_was_issued_for(
+    client: TestClient, create: Create, params: dict[str, str]
+) -> None:
+    """A cursor sent with other filters answers 400 rather than a page of a different list."""
+    for name in ("a", "ab"):
+        create(name=name)
+    issued = read(client, state="pending", q="a", limit=1)["next_cursor"]
+    assert issued is not None
+
+    response = client.get("/v1/monitors", params={**params, "cursor": issued}, headers=A)
+
+    assert response.status_code == 400
+    assert response.json()["error_code"] == "INVALID_CURSOR"
+
+
+def test_a_cursor_survives_the_same_filter_written_differently(client: TestClient, create: Create) -> None:
+    """The order of the states and the case of the text do not change which list a cursor resumes."""
+    for name in ("a", "ab"):
+        create(name=name)
+    issued = read(client, state="up,pending", q="A", limit=1)["next_cursor"]
+
+    assert labels(read(client, state="pending,up", q="a", cursor=issued)["items"]) == [("ab", "pending")]
+
+
+def test_the_longest_search_still_fits_a_cursor(client: TestClient, create: Create) -> None:
+    """A page of the longest, widest names found by the longest search hands out a usable cursor."""
+    name = "\N{POLICE CARS REVOLVING LIGHT}" * LONGEST_NAME
+    for _ in range(2):
+        create(name=name)
+
+    first = read(client, q=name, limit=1)
+
+    assert len(read(client, q=name, limit=1, cursor=first["next_cursor"])["items"]) == 1
+
+
+def test_another_orgs_matches_are_never_listed_or_counted(client: TestClient, create: Create) -> None:
+    """A filter only ever narrows the caller's own list."""
+    create(ORG_B, name="shared name")
+    create(name="shared name")
+
+    page = read(client, state="pending", q="shared")
+
+    assert [item["org_id"] for item in page["items"]] == [ORG_A]
+    assert page["total"] == 1
+
+
+@pytest.mark.parametrize(
+    "params", [{"state": "broken"}, {"state": ""}, {"state": "up,"}, {"q": ""}, {"q": "   "}, {"q": "x" * 201}]
+)
+def test_a_filter_the_list_does_not_offer_is_refused(
+    client: TestClient, repository: MonitorRepository, params: dict[str, str]
+) -> None:
+    """An unknown state, an empty search and one too long answer 422 rather than the whole list."""
+    _ = repository
+    assert client.get("/v1/monitors", params=params, headers=A).status_code == 422
