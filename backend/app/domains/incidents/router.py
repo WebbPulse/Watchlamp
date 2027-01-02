@@ -25,6 +25,7 @@ from app.domains.incidents.dispatch import IncidentDispatch, IncidentDispatcher
 from app.domains.incidents.engine import release_open_incident
 from app.domains.incidents.events import IncidentEvents, incident_events
 from app.domains.incidents.lifecycle import IncidentResolvedError, declare, post_update
+from app.domains.incidents.listing import IncidentFilter, IncidentPosition, IncidentState, newest_first
 from app.domains.incidents.records import Incident, IncidentCreate, IncidentUpdate, IncidentUpdateCreate
 from app.domains.incidents.repository import (
     IncidentConflictError,
@@ -44,7 +45,7 @@ INVALID_CURSOR: Final = "INVALID_CURSOR"
 
 
 class IncidentPage(PagedResponse[Incident]):
-    """One page of incidents, the cursor for the next and, on the first page, the total."""
+    """One page of incidents, newest first, the cursor for the next and, on the first page, the total."""
 
 
 class IncidentUpdatePage(PagedResponse[IncidentUpdate]):
@@ -210,29 +211,48 @@ def declare_incident(  # noqa: PLR0913
 
 
 @router.get("")
-def list_incidents(
+def list_incidents(  # noqa: PLR0913
+    *,
     org_id: OrgId,
     repository: Repo,
     include_total: IncludeTotal,
+    state: Annotated[IncidentState | None, Query()] = None,
+    monitor_id: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     cursor: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> IncidentPage:
-    """List the caller's incidents one page at a time.
+    """List the caller's incidents one page at a time, the latest to start first.
 
     Args:
         org_id: The caller's org.
         repository: The incident repository.
-        include_total: Whether to count the list on the first page, `?include_total`.
+        include_total: Whether to answer the list's total on the first page, `?include_total`.
+        state: `open` or `resolved` incidents only, or None for both.
+        monitor_id: The monitor the incidents belong to, or None for every incident.
         limit: The page size.
-        cursor: The `next_cursor` of the previous page, or None for the first.
+        cursor: The `next_cursor` of the previous page, issued for the same filters, or None
+            for the first.
 
     Returns:
         One page of incidents, the next cursor and, on the first page, the list's total.
+
+    Raises:
+        HTTPException: 400 when the cursor is malformed or was issued for another list.
     """
-    incidents, last_key = repository.list_page(org_id, limit=limit, start_key=_start_key(cursor, org_id))
-    page = PageResult(items=incidents, next_cursor=encode_start_key(last_key, scope=org_id))
+    wanted = IncidentFilter(state=state, monitor_id=monitor_id)
+    scope = wanted.scope(org_id)
+    start_key = _start_key(cursor, scope)
+    try:
+        after = IncidentPosition.from_key(start_key) if start_key is not None else None
+    except InvalidStartKey as error:
+        raise _error(status.HTTP_400_BAD_REQUEST, INVALID_CURSOR, str(error)) from error
+    listed = newest_first(repository.matching(org_id, wanted), limit=limit, after=after)
+    page = PageResult(
+        items=listed.incidents,
+        next_cursor=encode_start_key(listed.last.to_key() if listed.last is not None else None, scope=scope),
+    )
     return IncidentPage.from_result(
-        page, request_cursor=cursor, total=partial(repository.total, org_id), include_total=include_total
+        page, request_cursor=cursor, total=lambda: listed.total, include_total=include_total
     )
 
 
