@@ -45,6 +45,8 @@ if TYPE_CHECKING:
     from webbpulse.e2e.client import E2EClient
     from webbpulse.tenancy.core import Org
 
+pytestmark = [pytest.mark.xdist_group("isolation")]
+
 
 @dataclass(frozen=True)
 class ProbeAccount:

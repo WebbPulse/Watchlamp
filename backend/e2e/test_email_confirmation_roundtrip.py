@@ -46,6 +46,8 @@ if TYPE_CHECKING:
     from webbpulse.e2e import E2EEnvironment
     from webbpulse.e2e.client import E2EClient
 
+pytestmark = [pytest.mark.xdist_group("isolation")]
+
 MAIL_ENVIRONMENT: Final = "staging"
 """The one stage that receives mail."""
 

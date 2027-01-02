@@ -196,13 +196,18 @@ jobs:
           "AWS_SECRET_ACCESS_KEY": "local",
           "AWS_DEFAULT_REGION": "us-west-2",
           "DYNAMODB_ENDPOINT_URL": "http://127.0.0.1:8001",
-          "DYNAMODB_TABLE_PREFIX": "watchlamp-e2e-local"
+          "DYNAMODB_TABLE_PREFIX": "watchlamp-e2e-local",
+          "E2E_LOCAL_USER_EMAIL": "e2e-local@e2e.invalid",
+          "E2E_LOCAL_USER_PASSWORD": "e2e-local-stack-password"
         }
       backend-start-command: >-
-        uv run --no-sync uvicorn app.main:app --host 127.0.0.1 --port 8000
+        uv run --no-sync uvicorn --factory e2e.local_app:build --host 127.0.0.1 --port 8000
       api-base-url: http://127.0.0.1:8000
       health-path: /health
-      table-bootstrap-command: uv run --no-sync webbpulse-tables create-local --specs app.db:ALL_TABLES --no-identity
+      table-bootstrap-command: >-
+        uv run --no-sync webbpulse-tables create-local --specs app.db:ALL_TABLES &&
+        uv run --no-sync webbpulse-tables seed-user --email e2e-local@e2e.invalid
+        --password-env E2E_LOCAL_USER_PASSWORD --set org_id=01KE0000000000000000000000
       dynamodb-port: 8001
       check-name: "e2e (local)"
       read-only: true

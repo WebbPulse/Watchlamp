@@ -46,10 +46,14 @@ jobs:
       actions: read
       id-token: write
       checks: write
+    concurrency:
+      group: ${{ (github.event.workflow_run.head_branch || github.ref_name) == 'main' && 'e2e-production-accounts' || format('e2e-call-{0}-{1}', github.run_id, github.run_attempt) }}
+      cancel-in-progress: false
     uses: WebbPulse/.github/.github/workflows/e2e.yml@v3
     with:
       sha: ${{ inputs.sha }}
       deploy-workflows: "Deploy Backend, Deploy Frontend"
+      newest-commit-only: true
       working-directory: backend
       install-command: >-
         uv sync --locked --group e2e &&
