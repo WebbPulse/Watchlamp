@@ -20,6 +20,18 @@ export const FIXTURE_REFUSALS: ReadonlyMap<
   ['broken@example.com', { status: 503, code: 'SERVICE_UNAVAILABLE' }],
 ]);
 
+/** The claims of the fixture's access token, naming its one account. */
+const FIXTURE_CLAIMS = { sub: 'fixture-user' } as const;
+
+/**
+ * The fixture's access token: unsigned, in the three-part shape the auth
+ * client reads an account from.
+ */
+const FIXTURE_ACCESS_TOKEN = [{ alg: 'none' }, FIXTURE_CLAIMS]
+  .map((part) => btoa(JSON.stringify(part)).replace(/=+$/, ''))
+  .concat('fixture')
+  .join('.');
+
 /** What {@link createFixtureAuth} plays. */
 export interface FixtureAuthOptions {
   /** Whether a session exists at load. Defaults to true. */
@@ -62,7 +74,7 @@ export function createFixtureAuth(
     return Promise.resolve(
       signedIn
         ? Response.json({
-            access_token: 'fixture',
+            access_token: FIXTURE_ACCESS_TOKEN,
             token_type: 'bearer',
             expires_in: 900,
           })

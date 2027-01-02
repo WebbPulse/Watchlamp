@@ -44,14 +44,16 @@ export const unusedChecksApi: ChecksApi = {
  * @param api - The client the pages read through.
  * @param path - The path to open.
  * @param auth - The session.
+ * @param reloadPage - Stands in for the browser's page reload.
  * @returns The render result.
  */
 export function renderDashboard(
   api: WatchlampApi,
   path = '/',
-  auth: AuthClient<unknown> = signedInStub()
+  auth: AuthClient<unknown> = signedInStub(),
+  reloadPage?: () => void
 ): RenderResult {
-  return render(dashboardAt(api, path, auth));
+  return render(dashboardAt(api, path, auth, reloadPage));
 }
 
 /**
@@ -61,16 +63,23 @@ export function renderDashboard(
  * @param api - The client the pages read through.
  * @param path - The path to open.
  * @param auth - The session.
+ * @param reloadPage - Stands in for the browser's page reload.
  * @returns The element.
  */
 export function dashboardAt(
   api: WatchlampApi,
   path = '/',
-  auth: AuthClient<unknown> = signedInStub()
+  auth: AuthClient<unknown> = signedInStub(),
+  reloadPage?: () => void
 ): ReactElement {
   return (
     <MemoryRouter initialEntries={[path]}>
-      <App api={api} auth={auth} apiBaseUrl={TEST_API_BASE_URL} />
+      <App
+        api={api}
+        auth={auth}
+        apiBaseUrl={TEST_API_BASE_URL}
+        {...(reloadPage === undefined ? {} : { reloadPage })}
+      />
     </MemoryRouter>
   );
 }

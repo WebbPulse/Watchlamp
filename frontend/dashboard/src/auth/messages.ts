@@ -19,6 +19,8 @@ export const SIGN_IN_MESSAGES = {
   unknown: 'Sign-in failed. Try again.',
   secondFactor:
     'This account needs a second sign-in step, which the dashboard does not support yet.',
+  accountUnknown:
+    'Sign-in could not be completed because Watchlamp could not tell which account it was for. Try again, and contact support if it keeps happening.',
   sessionExpired: 'Your session ended. Sign in again to carry on.',
   signedOut: 'You are signed out.',
 } as const;
@@ -67,6 +69,12 @@ function countOf(count: number, unit: 'second' | 'minute'): string {
  * @returns The sentence to show.
  */
 export function describeSignInError(error: Error): string {
+  if (
+    error instanceof AuthSessionEndedError &&
+    error.reason === 'account-unknown'
+  ) {
+    return SIGN_IN_MESSAGES.accountUnknown;
+  }
   const cause =
     error instanceof AuthSessionEndedError && error.cause instanceof Error
       ? error.cause

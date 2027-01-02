@@ -13,6 +13,7 @@ describe('createFixtureAuth', () => {
     await Promise.all([signedIn.initialize(), signedOut.initialize()]);
 
     expect(signedIn.getAccessToken()).not.toBeNull();
+    expect(signedIn.getAccountId()).toBe('fixture-user');
     expect(signedOut.getAccessToken()).toBeNull();
   });
 

@@ -1,5 +1,5 @@
 import { clearPolledQueryCache } from '@webbpulse/api-client/react';
-import type { AuthClient } from '@webbpulse/auth';
+import type { AuthClient, AuthSessionEndedError } from '@webbpulse/auth';
 import { AuthProvider } from '@webbpulse/auth/react';
 import { RequireAuth, RequireGuest } from '@webbpulse/auth/react-router';
 import { Navigate, Route, Routes } from 'react-router-dom';
@@ -59,20 +59,47 @@ export interface AppProps {
   readonly auth: AuthClient<unknown>;
   /** The API origin this build talks to. */
   readonly apiBaseUrl: string;
+  /** Loads the page again. Defaults to reloading the browser's page. */
+  readonly reloadPage?: () => void;
+}
+
+/** Loads the browser's page again. */
+function reloadBrowserPage(): void {
+  window.location.reload();
 }
 
 /**
  * The Watchlamp dashboard: the frame and its routes behind sign-in,
  * and the public privacy, terms and contact pages.
  * A router must be provided above it. What one session read is dropped from
- * the shared cache when it ends, so the next one never sees it.
+ * the shared cache when it ends, so the next one never sees it. When the
+ * browser's session moved to another account, the page also loads again, which
+ * drops everything else held in memory and starts as that account.
  *
- * @param props - The clients and the API origin.
+ * @param props - The clients, the API origin and how to load the page again.
  * @returns The routed application.
  */
-export function App({ api, auth, apiBaseUrl }: AppProps) {
+export function App({
+  api,
+  auth,
+  apiBaseUrl,
+  reloadPage = reloadBrowserPage,
+}: AppProps) {
+  /**
+   * Drops what the ended session had read, and loads the page again when the
+   * session ended because the account changed.
+   *
+   * @param ending - Why the session ended.
+   */
+  const handleSessionEnded = (ending: AuthSessionEndedError) => {
+    clearPolledQueryCache();
+    if (ending.reason === 'account-changed') {
+      reloadPage();
+    }
+  };
+
   return (
-    <AuthProvider client={auth} onSessionEnded={clearPolledQueryCache}>
+    <AuthProvider client={auth} onSessionEnded={handleSessionEnded}>
       <WatchlampApiContext value={api}>
         <Routes>
           <Route path={PRIVACY_PATH} element={<PrivacyPage />} />

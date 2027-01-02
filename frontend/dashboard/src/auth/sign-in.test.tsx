@@ -1,16 +1,20 @@
 import { createApiClient } from '@webbpulse/api-client';
-import { clearPolledQueryCache } from '@webbpulse/api-client/react';
+import {
+  clearPolledQueryCache,
+  getPolledQueryData,
+} from '@webbpulse/api-client/react';
 import {
   createStubAuthClient,
   jsonResponse,
   mockFetch,
+  stubAccessToken,
   stubAuthClient,
   tokenResponse,
   unauthorizedResponse,
   type RouteTable,
 } from '@webbpulse/auth/testing';
 import { act, fireEvent, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createLiveApi } from '../api/client';
 import { fixtureMonitors } from '../fixtures/fixtureApi';
@@ -25,13 +29,18 @@ afterEach(() => {
 const MONITORS = { items: fixtureMonitors().slice(0, 1), next_cursor: null };
 const MONITOR_NAME = MONITORS.items[0]!.name;
 
+const ADA_TOKEN = stubAccessToken('ada', 'a1');
+const ADA_RENEWED_TOKEN = stubAccessToken('ada', 'a2');
+const GRACE_TOKEN = stubAccessToken('grace', 'g1');
+const UNREADABLE_TOKEN = 'names-no-account';
+
 /**
  * Opens the whole dashboard over a stubbed network, wired as the entry point
  * wires it: the reads share the auth client's session.
  *
  * @param routes - What each route answers.
  * @param path - The path to open.
- * @returns The network double and the auth client.
+ * @returns The network double, the auth client and the page reload spy.
  */
 function openDashboard(routes: RouteTable, path = '/') {
   const network = mockFetch(routes, { baseUrl: TEST_API_BASE_URL });
@@ -47,8 +56,9 @@ function openDashboard(routes: RouteTable, path = '/') {
     probePath: null,
     shareReads: false,
   });
-  renderDashboard(createLiveApi({ http }), path, auth);
-  return { network, auth };
+  const reloadPage = vi.fn<() => void>();
+  renderDashboard(createLiveApi({ http }), path, auth, reloadPage);
+  return { network, auth, reloadPage };
 }
 
 /**
@@ -101,13 +111,13 @@ describe('the route guard', () => {
 
   it('restores a session from the refresh cookie and reads with its token', async () => {
     const { network } = openDashboard({
-      'POST /api/auth/refresh': () => tokenResponse('t1'),
+      'POST /api/auth/refresh': () => tokenResponse(ADA_TOKEN),
       'GET /v1/monitors': { body: MONITORS },
     });
 
     expect(await screen.findByText(MONITOR_NAME)).toBeInTheDocument();
     const read = network.requests.find((r) => r.path === '/v1/monitors');
-    expect(read?.headers.get('authorization')).toBe('Bearer t1');
+    expect(read?.headers.get('authorization')).toBe(`Bearer ${ADA_TOKEN}`);
   });
 
   it('shows neither the form nor the dashboard while the session is unknown', () => {
@@ -282,10 +292,10 @@ describe('a session in use', () => {
     const { network } = openDashboard({
       'POST /api/auth/refresh': () => {
         refreshes += 1;
-        return tokenResponse(`t${String(refreshes)}`);
+        return tokenResponse(refreshes === 1 ? ADA_TOKEN : ADA_RENEWED_TOKEN);
       },
       'GET /v1/monitors': (request) =>
-        request.headers.get('authorization') === 'Bearer t2'
+        request.headers.get('authorization') === `Bearer ${ADA_RENEWED_TOKEN}`
           ? jsonResponse(MONITORS)
           : unauthorizedResponse(),
     });
@@ -320,7 +330,7 @@ describe('a session in use', () => {
     const { network, auth } = openDashboard({
       'POST /api/auth/refresh': () => tokenResponse(),
       'POST /api/auth/logout': { status: 204 },
-      'POST /api/auth/login': () => tokenResponse('t2'),
+      'POST /api/auth/login': () => tokenResponse(GRACE_TOKEN),
       'GET /v1/monitors': () => {
         reads += 1;
         return reads === 1
@@ -362,5 +372,99 @@ describe('a session in use', () => {
       auth.moveTo('signed-out');
     });
     expect(await screen.findByLabelText('Email')).toBeInTheDocument();
+  });
+});
+
+describe('a session tied to one account', () => {
+  it.each([
+    ['another account', GRACE_TOKEN],
+    ['no readable account', UNREADABLE_TOKEN],
+  ])(
+    'drops what it read and reloads once when a refresh names %s',
+    async (_case, renewedToken) => {
+      let refreshes = 0;
+      const { network, auth, reloadPage } = openDashboard({
+        'POST /api/auth/refresh': () => {
+          refreshes += 1;
+          return tokenResponse(refreshes === 1 ? ADA_TOKEN : renewedToken);
+        },
+        'GET /v1/monitors': { body: MONITORS },
+      });
+      await screen.findByText(MONITOR_NAME);
+      expect(getPolledQueryData(['monitors', 'live'])).toBeDefined();
+
+      await act(async () => {
+        await auth.refresh();
+      });
+
+      expect(reloadPage).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(MONITOR_NAME)).not.toBeInTheDocument();
+      expect(getPolledQueryData(['monitors', 'live'])).toBeUndefined();
+      expect(auth.getAccessToken()).toBeNull();
+      expect(network.requests.map((request) => request.path)).toEqual([
+        '/api/auth/refresh',
+        '/v1/monitors',
+        '/api/auth/refresh',
+      ]);
+    }
+  );
+
+  it('does not resend a refused read as another account', async () => {
+    let refreshes = 0;
+    const { network, reloadPage } = openDashboard({
+      'POST /api/auth/refresh': () => {
+        refreshes += 1;
+        return tokenResponse(refreshes === 1 ? ADA_TOKEN : GRACE_TOKEN);
+      },
+      'GET /v1/monitors': () => unauthorizedResponse(),
+    });
+
+    await vi.waitFor(() => {
+      expect(reloadPage).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      network.requests.map((request) => [
+        request.path,
+        request.headers.get('authorization'),
+      ])
+    ).toEqual([
+      ['/api/auth/refresh', null],
+      ['/v1/monitors', `Bearer ${ADA_TOKEN}`],
+      ['/api/auth/refresh', `Bearer ${ADA_TOKEN}`],
+    ]);
+  });
+
+  it('says why a sign-in that names no account was refused, and stays put', async () => {
+    const { network, auth, reloadPage } = openDashboard({
+      'POST /api/auth/refresh': () => unauthorizedResponse(),
+      'POST /api/auth/login': () => tokenResponse(UNREADABLE_TOKEN),
+    });
+    await submitCredentials();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      SIGN_IN_MESSAGES.accountUnknown
+    );
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    expect(auth.getAccessToken()).toBeNull();
+    expect(reloadPage).not.toHaveBeenCalled();
+    expect(network.requests.map((request) => request.path)).toEqual([
+      '/api/auth/refresh',
+      '/api/auth/login',
+    ]);
+  });
+
+  it('lands on sign in, saying why, when a page load names no account', async () => {
+    const { network, reloadPage } = openDashboard({
+      'POST /api/auth/refresh': () => tokenResponse(UNREADABLE_TOKEN),
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      SIGN_IN_MESSAGES.accountUnknown
+    );
+    expect(screen.getByLabelText('Email')).toBeInTheDocument();
+    expect(reloadPage).not.toHaveBeenCalled();
+    expect(network.requests.map((request) => request.path)).toEqual([
+      '/api/auth/refresh',
+    ]);
   });
 });
