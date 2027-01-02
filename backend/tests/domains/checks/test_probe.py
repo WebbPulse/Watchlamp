@@ -867,6 +867,94 @@ async def test_shard_within_budget_returns_every_real_result() -> None:
     assert [result.outcome for result in results] == ["up", "up", "up"]
 
 
+def failing_beside_healthy(fail: Handler) -> Handler:
+    """Build a handler that fails on /bad at once and answers 200 slowly elsewhere.
+
+    Args:
+        fail: Answers /bad.
+
+    Returns:
+        The handler.
+    """
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        """Delegate /bad, and answer the rest after the failure has happened.
+
+        Args:
+            request: The request.
+
+        Returns:
+            The response.
+        """
+        if request.url.path == "/bad":
+            result = fail(request)
+            return result if isinstance(result, httpx.Response) else await result
+        await asyncio.sleep(0.05)
+        return httpx.Response(200)
+
+    return handle
+
+
+@pytest.mark.parametrize("follow_redirects", [True, False])
+@pytest.mark.parametrize("location", ["/next", "https://www.example.com/"])
+async def test_redirect_with_a_non_ascii_cookie_fails_only_its_own_check(
+    location: str,
+    follow_redirects: bool,  # noqa: FBT001
+) -> None:
+    """A redirect cookie httpx cannot encode is classified without its value, and the shard carries on."""
+    cookie = "s=café-secret; Path=/; Domain=example.com".encode()
+
+    def redirect(_request: httpx.Request) -> httpx.Response:
+        """Redirect while setting the cookie.
+
+        Args:
+            _request: The request, unused.
+
+        Returns:
+            A 302 response.
+        """
+        return httpx.Response(302, headers=[(b"Location", location.encode()), (b"Set-Cookie", cookie)])
+
+    probe, factory, _ = prober(failing_beside_healthy(redirect))
+    bad = make_config(url="https://example.com/bad", follow_redirects=follow_redirects)
+    results = await probe.run_shard([bad, make_config()])
+    assert [result.outcome for result in results] == ["down", "up"]
+    assert results[0].error_kind == "connect"
+    assert results[0].error_detail == "the response redirects with a cookie that is not plain ASCII"
+    assert results[1].status_code == 200
+    assert len(factory.requests) == 2
+
+
+def raise_unexpected(_request: httpx.Request) -> httpx.Response:
+    """Raise an error the probe does not classify.
+
+    Args:
+        _request: The request, unused.
+
+    Raises:
+        RuntimeError: Always.
+    """
+    msg = "session=c-secret"
+    raise RuntimeError(msg)
+
+
+async def test_unexpected_error_in_one_check_leaves_the_rest_of_the_shard_alone(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An unclassified error is one check's `down` result, logged by class; a healthy check keeps its own."""
+    probe, _, _ = prober(failing_beside_healthy(raise_unexpected))
+    results = await probe.run_shard([make_config(url="https://example.com/bad"), make_config()])
+    assert [result.outcome for result in results] == ["down", "up"]
+    assert results[0].error_kind == "connect"
+    assert results[0].error_detail == "the check could not be completed because of an unexpected error"
+    assert results[0].final_url == "https://example.com/bad"
+    assert results[1].status_code == 200
+    assert [record.getMessage() for record in caplog.records if record.name == "app.domains.checks.probe"] == [
+        "a check failed with an unexpected RuntimeError"
+    ]
+    assert "c-secret" not in caplog.text
+
+
 async def test_empty_shard_returns_no_results() -> None:
     """An empty shard returns an empty list."""
     probe, _, _ = prober(ok)
