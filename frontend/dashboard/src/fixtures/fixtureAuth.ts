@@ -20,6 +20,12 @@ export const FIXTURE_REFUSALS: ReadonlyMap<
   ['broken@example.com', { status: 503, code: 'SERVICE_UNAVAILABLE' }],
 ]);
 
+/** The email whose fixture sign-up finds registration closed. */
+export const FIXTURE_CLOSED_EMAIL = 'closed@example.com';
+
+/** The one link token the fixture accepts; every other one is dead. */
+export const FIXTURE_LINK_TOKEN = 'fixture-link';
+
 /** What {@link createFixtureAuth} plays. */
 export interface FixtureAuthOptions {
   /** Whether a session exists at load. Defaults to true. */
@@ -52,8 +58,12 @@ export function createFixtureAuth(
       signedIn = false;
       return Promise.resolve(new Response(null, { status: 204 }));
     }
+    const accountAnswer = answerAccountRequest(path, init?.body);
+    if (accountAnswer !== null) {
+      return Promise.resolve(accountAnswer);
+    }
     if (path.endsWith('/login')) {
-      const refusal = FIXTURE_REFUSALS.get(emailOf(init?.body));
+      const refusal = FIXTURE_REFUSALS.get(fieldOf(init?.body, 'email'));
       if (refusal !== undefined) {
         return Promise.resolve(refuse(refusal.status, refusal.code));
       }
@@ -87,19 +97,47 @@ export function fixtureSignedInFrom(search: string): boolean {
 }
 
 /**
- * Reads the email out of a sign-in body.
+ * Answers the sign-up and email link requests, which hold no session. A
+ * sign-up is answered as the API answers it while registration is open, except
+ * for {@link FIXTURE_CLOSED_EMAIL}.
+ *
+ * @param path - The request's path.
+ * @param body - The request body.
+ * @returns The response, or null when the request is not one of these.
+ */
+function answerAccountRequest(path: string, body: unknown): Response | null {
+  if (path.endsWith('/register')) {
+    return fieldOf(body, 'email') === FIXTURE_CLOSED_EMAIL
+      ? refuse(403, 'REGISTRATION_DISABLED')
+      : refuse(403, 'EMAIL_VERIFICATION_REQUIRED');
+  }
+  if (path.endsWith('/verify-email')) {
+    return Response.json({ sent: true });
+  }
+  if (path.endsWith('/verify-email/confirm')) {
+    return fieldOf(body, 'token') === FIXTURE_LINK_TOKEN
+      ? Response.json({ verified: true, user_id: 'fixture' })
+      : refuse(400, 'INVALID_LINK');
+  }
+  return null;
+}
+
+/**
+ * Reads one text field out of a request body.
  *
  * @param body - The request body.
- * @returns The email, or an empty string.
+ * @param field - The field's name.
+ * @returns The field, or an empty string.
  */
-function emailOf(body: unknown): string {
+function fieldOf(body: unknown, field: string): string {
   const parsed: unknown = typeof body === 'string' ? JSON.parse(body) : null;
-  return typeof parsed === 'object' &&
-    parsed !== null &&
-    'email' in parsed &&
-    typeof parsed.email === 'string'
-    ? parsed.email
-    : '';
+  if (typeof parsed !== 'object' || parsed === null) {
+    return '';
+  }
+  const value: unknown = Object.entries(parsed).find(
+    ([name]) => name === field
+  )?.[1];
+  return typeof value === 'string' ? value : '';
 }
 
 /**
